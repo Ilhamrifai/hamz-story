@@ -1,0 +1,693 @@
+import { randomUUID } from 'node:crypto'
+import { copyFileSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { readFile } from 'node:fs/promises'
+import { basename, dirname, extname } from 'node:path'
+import { estimateWordTimings } from '@shared/captions'
+import { stripVoiceTags } from '@shared/speech'
+import { getImageModel, getVideoModel, imageBody, maxRefs, promptLimit, videoBody, type HfModel } from '@shared/higgsfield'
+import { getStyle } from '@shared/styles'
+import type { AspectRatio, Asset, AssetMeta, Character, Clip, CreditEstimate, Job, Project, WordTiming } from '@shared/types'
+import { getDb } from './db'
+import { emit } from './events'
+import { runJob, type TaskCtx } from './jobs'
+import { assetAbsPath } from './paths'
+import {
+  activeJobFor,
+  charactersOf,
+  clipsOf,
+  getAsset,
+  getCharacter,
+  getClip,
+  getJob,
+  getProject,
+  insertAsset,
+  insertJob,
+  patchClip,
+  setCharacterSheet,
+  touchProject,
+  unfinishedJobs,
+  updateAssetMeta,
+  updateJob
+} from './repo'
+import { dropCache, getSettings, readCache, writeCache } from './settings'
+import { probeDurationMs, probeSize } from './services/audio'
+import * as eleven from './services/elevenlabs'
+import * as gemini from './services/gemini'
+import * as hf from './services/higgsfield'
+import * as openaiImage from './services/openaiImage'
+import { downloadTo, sleep } from './services/http'
+import { writeShotPrompts } from './story'
+
+const DAY = 24 * 60 * 60 * 1000
+
+function extFromType(contentType: string, url: string, fallback: string): string {
+  if (/png/.test(contentType)) return '.png'
+  if (/jpe?g/.test(contentType)) return '.jpg'
+  if (/webp/.test(contentType)) return '.webp'
+  if (/mp4/.test(contentType)) return '.mp4'
+  const m = /\.(png|jpe?g|webp|mp4|mov)(\?|$)/i.exec(url)
+  return m ? `.${m[1].toLowerCase()}` : fallback
+}
+
+function saveFile(projectId: string, folder: string, ext: string, bytes: Buffer): string {
+  const rel = `${folder}/${randomUUID()}${ext}`
+  const abs = assetAbsPath(projectId, rel)
+  mkdirSync(dirname(abs), { recursive: true })
+  writeFileSync(abs, bytes)
+  return rel
+}
+
+/** A URL Higgsfield can fetch for a stored asset: its own recent result URL, or a fresh upload. */
+async function publicUrlFor(asset: Asset, signal: AbortSignal): Promise<string> {
+  if (asset.remoteUrl && asset.provider === 'higgsfield' && Date.now() - asset.createdAt < 6 * DAY) return asset.remoteUrl
+  const up = asset.meta.uploadedUrl as string | undefined
+  const at = asset.meta.uploadedAt as number | undefined
+  if (up && at && Date.now() - at < 0.5 * DAY) return up
+  const url = await hf.uploadFile(assetAbsPath(asset.projectId, asset.localPath), signal)
+  updateAssetMeta(asset.id, { ...asset.meta, uploadedUrl: url, uploadedAt: Date.now() })
+  return url
+}
+
+function imageProgress(ctx: TaskCtx, what: string) {
+  return (status: hf.HfStatus, elapsed: number): void => {
+    if (status === 'queued') ctx.progress(0.12, 'Mengantre di Higgsfield')
+    else ctx.progress(0.15 + 0.75 * (1 - Math.exp(-elapsed / 45_000)), what)
+  }
+}
+
+// ---------- prompts ----------
+
+function characterLine(c: Character): string {
+  return `${c.name}: ${c.description}`
+}
+
+/** Splits the storyboard's "Avoid:" line off the scene, so it can be phrased as a clear instruction. */
+function splitAvoid(visual: string): { scene: string; avoid: string } {
+  const lines = visual.split('\n')
+  const i = lines.findIndex((l) => /^\s*avoid\s*:/i.test(l))
+  if (i < 0) return { scene: visual.trim(), avoid: '' }
+  const avoid = lines[i].replace(/^\s*avoid\s*:\s*/i, '').replace(/\.$/, '').trim()
+  lines.splice(i, 1)
+  return { scene: lines.join('\n').trim(), avoid }
+}
+
+/**
+ * The image prompt for a clip. The scene comes first so the model gets the content right, then who the
+ * characters are, then the art style. Clothing follows the scene's Wardrobe line when it has one, so a
+ * character can change out of the outfit on their reference sheet (no spacesuit indoors).
+ */
+function clipPrompt(project: Project, clip: Clip, chars: Character[], refNames: string[], limit: number, aspect: AspectRatio = project.aspectRatio): string {
+  const style = getStyle(project.styleId)
+  const { scene, avoid } = splitAvoid(clip.visualPrompt)
+  const wardrobe = /^\s*wardrobe\s*:/im.test(scene)
+  const parts = [`Scene:\n${scene}`]
+  if (chars.length)
+    parts.push(
+      `Recurring characters in this scene. Keep each one's body, face, hair and skin exactly as described${refNames.length ? ' and as on their reference sheet' : ''}.` +
+        (wardrobe
+          ? ' Their clothing follows the Wardrobe line of the scene: the default outfit only where it says so, otherwise the custom outfit.'
+          : ' They wear their default outfit.') +
+        `\n${chars.map(characterLine).join('\n')}`
+    )
+  if (refNames.length)
+    parts.push(
+      `Reference images are character sheets, in this order: ${refNames.join(', ')}. Use them for each character's identity, proportions and colors. ` +
+        (wardrobe ? 'Copy the costume from a sheet only for characters whose Wardrobe line says "default outfit". ' : 'Match the costume to the sheet. ') +
+        'Do not copy the sheet layout, poses or plain background.'
+    )
+  parts.push(`Art style: ${style.prompt}`)
+  if (avoid) parts.push(`Must not appear in the image: ${avoid}.`)
+  parts.push(
+    aspect === '9:16'
+      ? 'Frame format 9:16 (vertical, for Shorts/Reels), full-bleed composition with the main subject in the middle of the frame.'
+      : `Frame format ${aspect}, full-bleed composition.`
+  )
+  const full = parts.join('\n\n')
+  if (full.length <= limit) return full
+  // Models with short prompt limits get the scene first, so trimming only loses style detail.
+  return [scene, chars.map(characterLine).join('; '), avoid && `Must not appear: ${avoid}.`, style.prompt].filter(Boolean).join('\n\n')
+}
+
+function sheetPrompt(project: Project, c: Character): string {
+  const style = getStyle(project.styleId)
+  return [
+    style.prompt,
+    `Character reference sheet for "${c.name}": ${c.description}. The character is ${style.characterHint}.`,
+    'Show the SAME character three times side by side: front view, three-quarter view and side view, full body, neutral standing pose, evenly spaced, on a plain light neutral background (this overrides any background instruction above). Consistent proportions, costume and colors in all three views.'
+  ].join('\n\n')
+}
+
+// ---------- waiting for character sheets ----------
+
+async function waitForSheets(characterIds: string[], signal: AbortSignal): Promise<void> {
+  const started = Date.now()
+  while (Date.now() - started < 15 * 60 * 1000) {
+    const pending = characterIds.some((id) => activeJobFor({ characterId: id }, 'sheet'))
+    if (!pending) return
+    await sleep(2000, signal)
+  }
+}
+
+/**
+ * Up to `limit` character sheets (after any that are still being drawn), in the order of `chars`, each turned
+ * into whatever the image service reads: a public URL for Higgsfield, a data URL for the OpenAI endpoint.
+ */
+async function collectSheets(
+  limit: number,
+  chars: Character[],
+  signal: AbortSignal,
+  toRef: (sheet: Asset) => Promise<string>
+): Promise<{ urls: string[]; names: string[] }> {
+  if (limit === 0) return { urls: [], names: [] }
+  await waitForSheets(
+    chars.map((c) => c.id),
+    signal
+  )
+  const urls: string[] = []
+  const names: string[] = []
+  for (const c of chars) {
+    const fresh = getCharacter(c.id)
+    const sheet = getAsset(fresh.sheetAssetId)
+    if (!sheet || urls.length >= limit) continue
+    urls.push(await toRef(sheet))
+    names.push(fresh.name)
+  }
+  return { urls, names }
+}
+
+function referenceUrls(model: HfModel, chars: Character[], signal: AbortSignal): Promise<{ urls: string[]; names: string[] }> {
+  return collectSheets(maxRefs(model), chars, signal, (sheet) => publicUrlFor(sheet, signal))
+}
+
+const IMAGE_MIME: Record<string, string> = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp' }
+
+/** The OpenAI endpoint (usually 9router on this machine) takes sheets inline, so nothing is uploaded anywhere. */
+async function sheetDataUrl(sheet: Asset): Promise<string> {
+  const bytes = await readFile(assetAbsPath(sheet.projectId, sheet.localPath))
+  return `data:${IMAGE_MIME[extname(sheet.localPath).toLowerCase()] ?? 'image/png'};base64,${bytes.toString('base64')}`
+}
+
+// ---------- finishing a Higgsfield request (also used to resume after a restart) ----------
+
+interface HfPayload {
+  target: 'clip-image' | 'sheet' | 'clip-video' | 'thumbnail'
+  model: string
+  prompt: string
+  /** Frame format of a picture; a clip picture in another format than the project's is kept as a version only. */
+  aspect?: AspectRatio
+}
+
+async function finishHiggsfield(ctx: TaskCtx, job: Job, requestId: string, payload: HfPayload): Promise<string> {
+  const isVideo = payload.target === 'clip-video'
+  const result = await hf.waitForResult(
+    requestId,
+    imageProgress(ctx, isVideo ? 'Membuat video' : payload.target === 'sheet' ? 'Membuat lembar karakter' : 'Membuat gambar'),
+    ctx.signal,
+    isVideo ? 30 * 60 * 1000 : 15 * 60 * 1000
+  )
+  const url = isVideo ? result.video?.url : result.images?.[0]?.url
+  if (!url) throw new Error('Higgsfield selesai tanpa file hasil')
+  ctx.progress(0.93, 'Mengunduh hasil')
+  const { bytes, contentType } = await downloadTo(url, ctx.signal)
+  const rel = saveFile(job.projectId, isVideo ? 'videos' : 'images', extFromType(contentType, url, isVideo ? '.mp4' : '.png'), bytes)
+  const abs = assetAbsPath(job.projectId, rel)
+  const size = await probeSize(abs)
+  const durationMs = isVideo ? await probeDurationMs(abs).catch(() => null) : null
+  const asset = insertAsset({
+    projectId: job.projectId,
+    clipId: job.clipId,
+    characterId: job.characterId,
+    kind: isVideo ? 'video' : 'image',
+    provider: 'higgsfield',
+    model: payload.model,
+    prompt: payload.prompt,
+    remoteId: requestId,
+    remoteUrl: url,
+    localPath: rel,
+    durationMs,
+    width: size?.width ?? null,
+    height: size?.height ?? null,
+    meta: imageMeta(job, payload.aspect)
+  })
+  emit.asset(asset)
+  attachResult(job, asset)
+  return asset.id
+}
+
+/** A clip picture's format, and whether it is one of the clip's further pictures (kept out of its version list). */
+function imageMeta(job: Job, aspect?: AspectRatio): AssetMeta | undefined {
+  if (!aspect && !job.shotId) return undefined
+  return { ...(aspect ? { aspect } : {}), ...(job.shotId ? { shot: true } : {}) }
+}
+
+/** A finished image or video becomes its character's sheet or its clip's visual. */
+function attachResult(job: Job, asset: Asset): void {
+  if (job.characterId) {
+    setCharacterSheet(job.characterId, asset.id)
+    emit.character({ characterId: job.characterId, patch: { sheetAssetId: asset.id } })
+  } else if (job.clipId && job.shotId) {
+    attachToShot(job.clipId, job.shotId, asset.id)
+  } else if (job.clipId) {
+    // A picture made in the other frame format (9:16 for Shorts in a 16:9 video, or the reverse) is kept as a
+    // version to download or use in a copy of the project; swapping it in would crop it badly in this video.
+    const aspect = asset.meta.aspect
+    if (!(asset.kind === 'image' && aspect && aspect !== getProject(job.projectId).aspectRatio)) attachToClip(job.projectId, job.clipId, asset)
+  }
+  touchProject(job.projectId)
+}
+
+// GPT Image reads long prompts; 4000 also fits DALL·E 3, the shortest common limit on these endpoints.
+const OPENAI_PROMPT_LIMIT = 4000
+
+/** Clip images and character sheets from the OpenAI-compatible endpoint (e.g. ChatGPT through 9router). */
+function startOpenAiImage(job: Job, build: (ctx: TaskCtx) => Promise<{ prompt: string; aspect: AspectRatio; refs?: string[] }>): Job {
+  emit.job(job)
+  return runJob(job, 'image', async (ctx) => {
+    ctx.progress(0.05, 'Menyiapkan prompt')
+    const { prompt, aspect, refs } = await build(ctx)
+    // One request with no progress reports; GPT Image usually takes 30–90 seconds.
+    ctx.progress(0.15, 'Membuat gambar')
+    const { bytes, contentType, model } = await openaiImage.generate(prompt, aspect, ctx.signal, refs)
+    ctx.progress(0.93, 'Menyimpan hasil')
+    const rel = saveFile(job.projectId, 'images', extFromType(contentType, '', '.png'), bytes)
+    const size = await probeSize(assetAbsPath(job.projectId, rel))
+    if (!size) throw new Error('Endpoint gambar mengirim file yang bukan gambar.')
+    const asset = insertAsset({
+      projectId: job.projectId,
+      clipId: job.clipId,
+      characterId: job.characterId,
+      kind: 'image',
+      provider: 'openai',
+      model,
+      prompt,
+      localPath: rel,
+      width: size.width,
+      height: size.height,
+      meta: imageMeta(job, aspect)
+    })
+    emit.asset(asset)
+    attachResult(job, asset)
+    return asset.id
+  })
+}
+
+const usesOpenAiImages = (): boolean => getSettings().imageProvider === 'openai'
+
+/** Makes a new image or video the clip's visual; shared by Higgsfield results and imported files. */
+export function attachToClip(projectId: string, clipId: string, asset: Asset): void {
+  if (asset.kind === 'image') {
+    patchClip(clipId, { imageAssetId: asset.id })
+    emit.clip({ clipId, patch: { imageAssetId: asset.id } })
+    const project = getProject(projectId)
+    const first = clipsOf(projectId)[0]
+    if (!project.coverAssetId || first?.id === clipId) touchProject(projectId, { coverAssetId: asset.id })
+  } else if (asset.kind === 'video') {
+    const patch = { videoAssetId: asset.id, motionType: 'video' as const, mediaInMs: 0 }
+    patchClip(clipId, patch)
+    emit.clip({ clipId, patch })
+  }
+}
+
+/** Makes a picture the clip's further picture `shotId`; nothing happens when that picture was removed meanwhile. */
+export function attachToShot(clipId: string, shotId: string, assetId: string): void {
+  const clip = getClip(clipId)
+  if (!clip.shots.some((s) => s.id === shotId)) return
+  const shots = clip.shots.map((s) => (s.id === shotId ? { ...s, imageAssetId: assetId } : s))
+  patchClip(clipId, { shots })
+  emit.clip({ clipId, patch: { shots } })
+}
+
+/** Only formats both the preview (Chromium) and the export (FFmpeg) handle. */
+export const IMPORT_EXTENSIONS = { image: ['png', 'jpg', 'jpeg', 'webp'], video: ['mp4'] } as const
+
+/**
+ * A picture or video made elsewhere (e.g. in ChatGPT) becomes the clip's visual, exactly like a generated one;
+ * with `shotId`, the picture becomes that further picture of the clip instead.
+ */
+export async function importClipMedia(clipId: string, kind: 'image' | 'video', src: string, shotId?: string): Promise<Asset> {
+  const clip = getClip(clipId)
+  const ext = extname(src).toLowerCase()
+  if (!(IMPORT_EXTENSIONS[kind] as readonly string[]).includes(ext.slice(1)))
+    throw new Error(kind === 'video' ? 'Pakai file video MP4.' : 'Pakai file gambar PNG, JPG, atau WebP.')
+  const rel = `${kind === 'video' ? 'videos' : 'images'}/${randomUUID()}${ext}`
+  const abs = assetAbsPath(clip.projectId, rel)
+  mkdirSync(dirname(abs), { recursive: true })
+  copyFileSync(src, abs)
+  const size = await probeSize(abs).catch(() => null)
+  const durationMs = kind === 'video' ? await probeDurationMs(abs).catch(() => null) : null
+  if (!size || (kind === 'video' && !durationMs)) {
+    rmSync(abs, { force: true })
+    throw new Error(kind === 'video' ? 'Video tidak bisa dibaca. Coba ekspor ulang sebagai MP4.' : 'Gambar tidak bisa dibaca. Pakai file PNG, JPG, atau WebP.')
+  }
+  const asset = insertAsset({
+    projectId: clip.projectId,
+    clipId,
+    kind,
+    provider: 'local',
+    prompt: basename(src),
+    localPath: rel,
+    durationMs,
+    width: size.width,
+    height: size.height,
+    meta: shotId ? { shot: true } : undefined
+  })
+  emit.asset(asset)
+  if (shotId) attachToShot(clipId, shotId, asset.id)
+  else attachToClip(clip.projectId, clipId, asset)
+  touchProject(clip.projectId)
+  return asset
+}
+
+function startHiggsfield(job: Job, build: (ctx: TaskCtx) => Promise<{ endpoint: string; body: Record<string, unknown>; payload: HfPayload }>): Job {
+  emit.job(job)
+  return runJob(job, 'higgsfield', async (ctx) => {
+    ctx.progress(0.04, 'Menyiapkan prompt')
+    const { endpoint, body, payload } = await build(ctx)
+    ctx.progress(0.08, 'Mengirim ke Higgsfield')
+    const requestId = await hf.submit(endpoint, body, ctx.signal)
+    ctx.setRemote(requestId)
+    updateJobPayload(job.id, payload)
+    return finishHiggsfield(ctx, job, requestId, payload)
+  })
+}
+
+function updateJobPayload(jobId: string, payload: HfPayload): void {
+  getDb().prepare('UPDATE jobs SET payload_json = ? WHERE id = ?').run(JSON.stringify(payload), jobId)
+}
+
+// ---------- public entry points ----------
+
+/** The clip's picture in the project's format, or in `aspect` (e.g. a 9:16 version for Shorts, kept as a version). */
+export function generateClipImage(clipId: string, aspect?: AspectRatio): Job {
+  const existing = activeJobFor({ clipId }, 'image')
+  if (existing) return existing
+  const clip = getClip(clipId)
+  if (usesOpenAiImages()) {
+    const job = insertJob({ projectId: clip.projectId, clipId, kind: 'image', provider: 'openai' })
+    return startOpenAiImage(job, async (ctx) => {
+      const fresh = getClip(clipId)
+      const project = getProject(fresh.projectId)
+      const chars = charactersOf(project.id).filter((c) => fresh.characterIds.includes(c.id))
+      const refs = await collectSheets(await openaiImage.referenceLimit(), chars, ctx.signal, sheetDataUrl)
+      const frame = aspect ?? project.aspectRatio
+      return { prompt: clipPrompt(project, fresh, chars, refs.names, OPENAI_PROMPT_LIMIT, frame), aspect: frame, refs: refs.urls }
+    })
+  }
+  const job = insertJob({ projectId: clip.projectId, clipId, kind: 'image', provider: 'higgsfield' })
+  return startHiggsfield(job, async (ctx) => {
+    const fresh = getClip(clipId)
+    const project = getProject(fresh.projectId)
+    const model = getImageModel(project.imageModel)
+    const chars = charactersOf(project.id).filter((c) => fresh.characterIds.includes(c.id))
+    const refs = await referenceUrls(model, chars, ctx.signal)
+    const frame = aspect ?? project.aspectRatio
+    const prompt = clipPrompt(project, fresh, chars, refs.names, promptLimit(model), frame)
+    return {
+      endpoint: model.id,
+      body: imageBody(model, prompt, frame, refs.urls),
+      payload: { target: 'clip-image', model: model.id, prompt, aspect: frame }
+    }
+  })
+}
+
+/**
+ * One of the clip's further pictures: the same scene, characters and style as the clip, showing its part of the
+ * narration. Its description is written first (story model) when it has none yet.
+ */
+export function generateShotImage(clipId: string, shotId: string): Job {
+  const existing = activeJobFor({ clipId, shotId }, 'image')
+  if (existing) return existing
+  const clip = getClip(clipId)
+  if (!clip.shots.some((s) => s.id === shotId)) throw new Error('Gambar ini sudah dihapus dari klip.')
+  const scene = async (): Promise<{ clip: Clip; project: Project; chars: Character[] }> => {
+    const shot = (await writeShotPrompts(clipId)).find((s) => s.id === shotId)
+    if (!shot) throw new Error('Gambar ini sudah dihapus dari klip.')
+    const fresh = getClip(clipId)
+    const project = getProject(fresh.projectId)
+    const chars = charactersOf(project.id).filter((c) => fresh.characterIds.includes(c.id))
+    return { clip: { ...fresh, visualPrompt: shot.prompt }, project, chars }
+  }
+  if (usesOpenAiImages()) {
+    const job = insertJob({ projectId: clip.projectId, clipId, shotId, kind: 'image', provider: 'openai' })
+    return startOpenAiImage(job, async (ctx) => {
+      const { clip: c, project, chars } = await scene()
+      const refs = await collectSheets(await openaiImage.referenceLimit(), chars, ctx.signal, sheetDataUrl)
+      return { prompt: clipPrompt(project, c, chars, refs.names, OPENAI_PROMPT_LIMIT), aspect: project.aspectRatio, refs: refs.urls }
+    })
+  }
+  const job = insertJob({ projectId: clip.projectId, clipId, shotId, kind: 'image', provider: 'higgsfield' })
+  return startHiggsfield(job, async (ctx) => {
+    const { clip: c, project, chars } = await scene()
+    const model = getImageModel(project.imageModel)
+    const refs = await referenceUrls(model, chars, ctx.signal)
+    const prompt = clipPrompt(project, c, chars, refs.names, promptLimit(model))
+    return {
+      endpoint: model.id,
+      body: imageBody(model, prompt, project.aspectRatio, refs.urls),
+      payload: { target: 'clip-image', model: model.id, prompt, aspect: project.aspectRatio }
+    }
+  })
+}
+
+/**
+ * The picture behind a thumbnail's title: the user's (or the AI idea's) prompt in the project's style, with room
+ * left for the big text that is drawn on top later.
+ */
+function thumbnailPrompt(project: Project, prompt: string, chars: Character[], refNames: string[], limit: number): string {
+  const style = getStyle(project.styleId)
+  const parts = [`YouTube thumbnail picture, 16:9.\n${prompt.trim()}`]
+  if (chars.length)
+    parts.push(
+      `Recurring characters. Keep each one's body, face, hair and outfit exactly as described${refNames.length ? ' and as on their reference sheet' : ''}.\n${chars.map(characterLine).join('\n')}`
+    )
+  if (refNames.length)
+    parts.push(`Reference images are character sheets, in this order: ${refNames.join(', ')}. Do not copy the sheet layout, poses or plain background.`)
+  parts.push(
+    'Composition: one clear focal subject with a strong, readable emotion, high contrast and saturated colors that still read at a small size. Keep the left third calmer, a big title is added there later.',
+    `Art style: ${style.prompt}`,
+    'No text, no letters, no logos.'
+  )
+  const full = parts.join('\n\n')
+  return full.length <= limit ? full : [prompt.trim(), chars.map(characterLine).join('; '), style.prompt].filter(Boolean).join('\n\n')
+}
+
+/** A new thumbnail background (16:9) from a prompt; the job's result asset is the picture. */
+export function generateThumbnailImage(projectId: string, prompt: string, characterIds: string[]): Job {
+  if (!prompt.trim()) throw new Error('Tulis dulu prompt gambar thumbnail-nya.')
+  const project = getProject(projectId)
+  const pick = (): Character[] => charactersOf(projectId).filter((c) => characterIds.includes(c.id))
+  if (usesOpenAiImages()) {
+    const job = insertJob({ projectId, kind: 'image', provider: 'openai' })
+    return startOpenAiImage(job, async (ctx) => {
+      const chars = pick()
+      const refs = await collectSheets(await openaiImage.referenceLimit(), chars, ctx.signal, sheetDataUrl)
+      return { prompt: thumbnailPrompt(project, prompt, chars, refs.names, OPENAI_PROMPT_LIMIT), aspect: '16:9', refs: refs.urls }
+    })
+  }
+  const job = insertJob({ projectId, kind: 'image', provider: 'higgsfield' })
+  return startHiggsfield(job, async (ctx) => {
+    const model = getImageModel(project.imageModel)
+    const chars = pick()
+    const refs = await referenceUrls(model, chars, ctx.signal)
+    const full = thumbnailPrompt(project, prompt, chars, refs.names, promptLimit(model))
+    return { endpoint: model.id, body: imageBody(model, full, '16:9', refs.urls), payload: { target: 'thumbnail', model: model.id, prompt: full } }
+  })
+}
+
+export function generateCharacterSheet(characterId: string): Job {
+  const existing = activeJobFor({ characterId }, 'sheet')
+  if (existing) return existing
+  const c = getCharacter(characterId)
+  if (usesOpenAiImages()) {
+    const job = insertJob({ projectId: c.projectId, characterId, kind: 'sheet', provider: 'openai' })
+    return startOpenAiImage(job, async () => ({ prompt: sheetPrompt(getProject(c.projectId), getCharacter(characterId)), aspect: '16:9' }))
+  }
+  const job = insertJob({ projectId: c.projectId, characterId, kind: 'sheet', provider: 'higgsfield' })
+  return startHiggsfield(job, async () => {
+    const project = getProject(c.projectId)
+    const model = getImageModel(project.imageModel)
+    const prompt = sheetPrompt(project, getCharacter(characterId))
+    return {
+      endpoint: model.id,
+      body: imageBody(model, prompt, '16:9', []),
+      payload: { target: 'sheet', model: model.id, prompt }
+    }
+  })
+}
+
+export function generateClipVideo(clipId: string): Job {
+  const existing = activeJobFor({ clipId }, 'video')
+  if (existing) return existing
+  const clip = getClip(clipId)
+  if (!clip.imageAssetId) throw new Error('Buat gambar klip ini dulu sebelum membuat video AI.')
+  const job = insertJob({ projectId: clip.projectId, clipId, kind: 'video', provider: 'higgsfield' })
+  return startHiggsfield(job, async (ctx) => {
+    const fresh = getClip(clipId)
+    const image = getAsset(fresh.imageAssetId)
+    if (!image) throw new Error('Gambar klip tidak ditemukan')
+    const project = getProject(fresh.projectId)
+    const model = getVideoModel(project.videoModel)
+    ctx.progress(0.05, 'Menyiapkan gambar awal')
+    const url = await publicUrlFor(image, ctx.signal)
+    let prompt =
+      fresh.videoPrompt.trim() ||
+      `${splitAvoid(fresh.visualPrompt).scene.replace(/\.$/, '')}. Subtle natural motion of the characters and environment, the camera slowly pushes in. Keep the art style of the first frame.`
+    if (model.input.mode === 'reference')
+      prompt = `Open on the exact scene of the reference image and keep its art style, characters and composition. ${prompt}`
+    return {
+      endpoint: model.id,
+      body: videoBody(model, prompt, url, fresh.durationMs / 1000, project.aspectRatio, project.videoResolution),
+      payload: { target: 'clip-video', model: model.id, prompt }
+    }
+  })
+}
+
+export function generateClipTts(clipId: string): Job {
+  const existing = activeJobFor({ clipId }, 'tts')
+  if (existing) return existing
+  const clip = getClip(clipId)
+  const project = getProject(clip.projectId)
+  const job = insertJob({ projectId: clip.projectId, clipId, kind: 'tts', provider: project.ttsProvider })
+  emit.job(job)
+  return runJob(job, 'tts', async (ctx) => {
+    const fresh = getClip(clipId)
+    const p = getProject(fresh.projectId)
+    const text = fresh.narration.trim()
+    if (!text) throw new Error('Naskah klip ini masih kosong')
+    ctx.progress(0.2, 'Membuat suara')
+    let rel: string
+    let words: WordTiming[] | undefined
+    let estimated = false
+    const voice = p.ttsVoice || (p.ttsProvider === 'gemini' ? 'Charon' : '')
+    if (p.ttsProvider === 'elevenlabs') {
+      if (!voice) throw new Error('Pilih suara ElevenLabs dulu di langkah Ide cerita.')
+      const out = await eleven.speak(text, voice, p.language, ctx.signal)
+      rel = saveFile(p.id, 'audio', '.mp3', out.audio)
+      words = out.words
+    } else {
+      const wav = await gemini.speak(text, voice, p.language, ctx.signal)
+      rel = saveFile(p.id, 'audio', '.wav', wav)
+    }
+    ctx.progress(0.85, 'Mengukur durasi')
+    const audioMs = await probeDurationMs(assetAbsPath(p.id, rel))
+    if (!words?.length) {
+      words = estimateWordTimings(stripVoiceTags(text), audioMs / 1000)
+      estimated = true
+    }
+    const asset = insertAsset({
+      projectId: p.id,
+      clipId,
+      kind: 'audio',
+      provider: p.ttsProvider,
+      model: p.ttsProvider === 'gemini' ? getSettings().geminiTtsModel : getSettings().elevenModel,
+      prompt: text,
+      localPath: rel,
+      durationMs: audioMs,
+      meta: { words, estimatedTimings: estimated, voice }
+    })
+    emit.asset(asset)
+    const durationMs = Math.max(1500, audioMs + 400)
+    const patch = { audioAssetId: asset.id, durationMs, voiceInMs: 0, voiceOutMs: null, voiceStartMs: 0 }
+    patchClip(clipId, patch)
+    emit.clip({ clipId, patch })
+    touchProject(p.id)
+    return asset.id
+  })
+}
+
+export async function generateMissingImages(projectId: string): Promise<Job[]> {
+  const jobs: Job[] = []
+  const project = getProject(projectId)
+  // Sheets come first, but only when the image model takes them as references; clip jobs then wait for them.
+  const refs = usesOpenAiImages() ? await openaiImage.referenceLimit().catch(() => 0) : maxRefs(getImageModel(project.imageModel))
+  if (refs > 0) {
+    const needed = new Set(clipsOf(projectId).flatMap((c) => c.characterIds))
+    for (const c of charactersOf(projectId)) {
+      if (needed.has(c.id) && !c.sheetAssetId) jobs.push(generateCharacterSheet(c.id))
+    }
+  }
+  for (const clip of clipsOf(projectId)) {
+    if (!clip.imageAssetId) jobs.push(generateClipImage(clip.id))
+    // Further pictures only show over a still clip, never over its AI video.
+    if (clip.motionType === 'video' && clip.videoAssetId) continue
+    for (const s of clip.shots) if (!s.imageAssetId) jobs.push(generateShotImage(clip.id, s.id))
+  }
+  return jobs
+}
+
+/** Turns every clip that has an image but no AI video yet into a video. */
+export function generateMissingVideos(projectId: string): Job[] {
+  const clips = clipsOf(projectId)
+  if (clips.some((c) => !c.imageAssetId)) throw new Error('Buat gambar semua klip dulu sebelum menjadikannya video.')
+  return clips.filter((c) => !c.videoAssetId).map((c) => generateClipVideo(c.id))
+}
+
+export function generateMissingTts(projectId: string): Job[] {
+  return clipsOf(projectId)
+    .filter((c) => !c.audioAssetId && c.narration.trim())
+    .map((c) => generateClipTts(c.id))
+}
+
+/** After a restart, keep polling Higgsfield requests that were already submitted; fail the rest. */
+export function resumeJobs(): void {
+  for (const row of unfinishedJobs()) {
+    const payload = JSON.parse(row.payload_json || '{}') as Partial<HfPayload>
+    if (row.provider === 'higgsfield' && row.remote_id && payload.target) {
+      const job = getJob(row.id)!
+      runJob(job, 'higgsfield', (ctx) => finishHiggsfield(ctx, job, row.remote_id, payload as HfPayload))
+    } else {
+      emit.job(updateJob(row.id, { status: 'failed', error: 'Terhenti karena aplikasi ditutup. Coba lagi.', message: null }))
+    }
+  }
+}
+
+export async function setActiveAsset(clipId: string, assetId: string): Promise<void> {
+  const asset = getAsset(assetId)
+  if (!asset || asset.clipId !== clipId) throw new Error('Aset tidak cocok dengan klip ini')
+  const patch: Partial<Clip> =
+    asset.kind === 'image'
+      ? { imageAssetId: asset.id }
+      : asset.kind === 'video'
+        ? { videoAssetId: asset.id, mediaInMs: 0 }
+        : asset.kind === 'audio'
+          ? { audioAssetId: asset.id, durationMs: Math.max(1500, (asset.durationMs ?? 0) + 400), voiceInMs: 0, voiceOutMs: null, voiceStartMs: 0 }
+          : {}
+  patchClip(clipId, patch)
+  emit.clip({ clipId, patch })
+}
+
+/** Estimates that failed recently (no key, or a model the account cannot use), so pickers do not keep asking. */
+const failedEstimates = new Map<string, number>()
+
+/**
+ * Credits for one image, or one clip video of about `seconds`. The model pickers ask for every model,
+ * so answers are kept for a day and failures for ten minutes.
+ */
+export async function estimateCredits(
+  kind: 'image' | 'video',
+  modelId: string,
+  aspect: AspectRatio,
+  seconds = 5,
+  resolution?: string | null
+): Promise<CreditEstimate | null> {
+  const model = kind === 'image' ? getImageModel(modelId) : getVideoModel(modelId)
+  const body =
+    kind === 'image'
+      ? imageBody(model, 'estimate', aspect, [])
+      : videoBody(model, 'estimate', 'https://example.com/frame.png', seconds, aspect, resolution)
+  const key = `estimate:${model.id}:${JSON.stringify(body)}`
+  const hit = readCache<CreditEstimate>(key)
+  if (hit && Date.now() - hit.updatedAt < DAY) return hit.value
+  const failedAt = failedEstimates.get(key)
+  if (failedAt && Date.now() - failedAt < 10 * 60 * 1000) return null
+  const value = await hf.estimate(model.id, body)
+  if (value) writeCache(key, value)
+  else failedEstimates.set(key, Date.now())
+  return value
+}
+
+/** Prices can differ per account, so a new Higgsfield key starts from fresh estimates. */
+export function forgetEstimates(): void {
+  failedEstimates.clear()
+  dropCache('estimate:')
+}

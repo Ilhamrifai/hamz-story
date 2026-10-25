@@ -1,0 +1,503 @@
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { Check, Lightbulb, Plus, Save, Sparkles, Trash2, Upload } from 'lucide-react'
+import { CAPTION_FONTS, getCaptionFont } from '@shared/captions'
+import { TEXT_COLORS } from '@shared/overlays'
+import type { Asset, ThumbnailDesign, ThumbnailIdea, ThumbnailText } from '@shared/types'
+import { AutoTextarea } from '../../components/AutoTextarea'
+import { CharacterAvatar } from '../../components/CharacterAvatar'
+import { Select } from '../../components/Select'
+import { Button, Progress, Switch, cx, inputCls } from '../../components/ui'
+import { errorText } from '../../lib/format'
+import {
+  THUMB_H,
+  THUMB_W,
+  defaultThumbnailDesign,
+  drawThumbnail,
+  loadThumbnailFonts,
+  newThumbnailText,
+  renderThumbnail,
+  textBoxes,
+  twoLines
+} from '../../lib/thumbnail'
+import { useApp } from '../../store/app'
+import { isRunning, useProject } from '../../store/project'
+
+const OUTLINES: { value: string | null; label: string }[] = [
+  { value: '#1F1D1A', label: 'Garis tepi hitam' },
+  { value: '#FFFFFF', label: 'Garis tepi putih' },
+  { value: '#E4572E', label: 'Garis tepi oranye' },
+  { value: null, label: 'Tanpa garis tepi' }
+]
+
+// Pictures drawn on the canvas come in as data URLs (see assetDataUrl), loaded once per asset.
+const images = new Map<string, HTMLImageElement>()
+
+function useAssetImage(assetId: string | null): HTMLImageElement | null {
+  const [img, setImg] = useState<HTMLImageElement | null>(assetId ? (images.get(assetId) ?? null) : null)
+  useEffect(() => {
+    if (!assetId) return setImg(null)
+    const cached = images.get(assetId)
+    if (cached) return setImg(cached)
+    let alive = true
+    void window.api.assets
+      .dataUrl(assetId)
+      .then((url) => {
+        const el = new Image()
+        el.onload = () => {
+          images.set(assetId, el)
+          if (alive) setImg(el)
+        }
+        el.src = url
+      })
+      .catch(() => alive && setImg(null))
+    return () => {
+      alive = false
+    }
+  }, [assetId])
+  return img
+}
+
+function Section({ title, action, children }: { title: string; action?: ReactNode; children: ReactNode }) {
+  return (
+    <section className="flex flex-col gap-2.5 border-b border-line px-5 py-4">
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-sm font-semibold">{title}</span>
+        {action}
+      </div>
+      {children}
+    </section>
+  )
+}
+
+function Slider({ label, value, min, max, step, onChange, format }: { label: string; value: number; min: number; max: number; step: number; onChange: (v: number) => void; format: (v: number) => string }) {
+  return (
+    <label className="flex items-center gap-3 text-[13px]">
+      <span className="w-24 shrink-0 text-ink-2">{label}</span>
+      <input type="range" min={min} max={max} step={step} value={value} onChange={(e) => onChange(Number(e.target.value))} aria-label={label} className="flex-1" />
+      <span className="w-12 text-right font-mono text-xs">{format(value)}</span>
+    </label>
+  )
+}
+
+function Swatch({ color, on, label, onClick }: { color: string | null; on: boolean; label: string; onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      title={label}
+      aria-pressed={on}
+      onClick={onClick}
+      className={cx('flex size-8 items-center justify-center rounded-full border', on ? 'border-2 border-accent' : 'border-line-2')}
+      style={{ background: color ?? 'transparent' }}
+    >
+      {color === null && <span className="h-[2px] w-5 rotate-45 bg-bad-ink" />}
+      {on && color !== null && <Check className={cx('size-4', color === '#FFFFFF' || color === '#FFD43B' ? 'text-ink' : 'text-paper')} />}
+    </button>
+  )
+}
+
+/** Step 5: a YouTube thumbnail from a clip picture or a new one, with big title text the user can drag. */
+export function ThumbnailStep() {
+  const { project, clips, characters, assets, jobs, updateEditor, upsertJob, flush } = useProject()
+  const { toast } = useApp()
+  const canvas = useRef<HTMLCanvasElement>(null)
+  const drag = useRef<{ id: string; dx: number; dy: number } | null>(null)
+  const [selectedId, setSelectedId] = useState<string | null>(null)
+  const [prompt, setPrompt] = useState('')
+  const [charIds, setCharIds] = useState<string[]>([])
+  const [ideas, setIdeas] = useState<ThumbnailIdea[] | null>(null)
+  const [busy, setBusy] = useState<'ideas' | 'save' | null>(null)
+  const [jobId, setJobId] = useState<string | null>(null)
+  const [fontsLoaded, setFontsLoaded] = useState(0)
+
+  const firstImage = clips.find((c) => c.imageAssetId)?.imageAssetId ?? null
+  const design: ThumbnailDesign = useMemo(
+    () => project?.editor.thumbnail ?? defaultThumbnailDesign(project?.title ?? '', project?.coverAssetId ?? firstImage),
+    [project?.editor.thumbnail, project?.title, project?.coverAssetId, firstImage]
+  )
+  const bg = useAssetImage(design.bgAssetId)
+  const setDesign = (patch: Partial<ThumbnailDesign>): void => updateEditor({ thumbnail: { ...design, ...patch } })
+  const setText = (id: string, patch: Partial<ThumbnailText>): void => setDesign({ texts: design.texts.map((t) => (t.id === id ? { ...t, ...patch } : t)) })
+  const selected = design.texts.find((t) => t.id === selectedId) ?? design.texts[0] ?? null
+
+  const fontKey = design.texts.map((t) => t.font).join(',')
+  useEffect(() => {
+    void loadThumbnailFonts(design).then(() => setFontsLoaded((n) => n + 1))
+  }, [fontKey])
+
+  useEffect(() => {
+    const ctx = canvas.current?.getContext('2d')
+    if (ctx) drawThumbnail(ctx, THUMB_W, THUMB_H, design, bg, selected?.id)
+  }, [design, bg, selected?.id, fontsLoaded])
+
+  // A finished background job becomes the picture right away.
+  const job = jobId ? (jobs[jobId] ?? null) : null
+  useEffect(() => {
+    if (job?.status === 'done') {
+      if (job.resultAssetId) setDesign({ bgAssetId: job.resultAssetId })
+      toast('success', 'Gambar latar baru siap.')
+      setJobId(null)
+    } else if (job?.status === 'failed' || job?.status === 'canceled') {
+      if (job.status === 'failed') toast('error', job.error ?? 'Gagal membuat gambar latar')
+      setJobId(null)
+    }
+  }, [job?.status])
+
+  if (!project) return null
+
+  const versions = Object.values(assets)
+    .filter((a) => a.kind === 'thumbnail' && a.projectId === project.id)
+    .sort((a, b) => b.createdAt - a.createdAt)
+  const chosen = versions.find((v) => v.id === design.chosenAssetId) ?? versions[0] ?? null
+  // Pictures made for the thumbnail first (newest first), then every clip picture in story order.
+  const backgrounds: Asset[] = [
+    ...Object.values(assets)
+      .filter((a) => a.kind === 'image' && a.projectId === project.id && !a.clipId && !a.characterId)
+      .sort((a, b) => b.createdAt - a.createdAt),
+    ...clips.map((c) => (c.imageAssetId ? assets[c.imageAssetId] : undefined)).filter((a): a is Asset => !!a)
+  ].filter((a, i, all) => all.findIndex((x) => x.id === a.id) === i)
+
+  const point = (e: React.PointerEvent<HTMLCanvasElement>): { x: number; y: number } => {
+    const r = e.currentTarget.getBoundingClientRect()
+    return { x: ((e.clientX - r.left) / r.width) * THUMB_W, y: ((e.clientY - r.top) / r.height) * THUMB_H }
+  }
+  const onPointerDown = (e: React.PointerEvent<HTMLCanvasElement>): void => {
+    const ctx = e.currentTarget.getContext('2d')
+    if (!ctx) return
+    const p = point(e)
+    const pad = THUMB_H * 0.02
+    // The topmost text under the pointer wins, as it is drawn last.
+    const hit = textBoxes(ctx, THUMB_W, THUMB_H, design)
+      .reverse()
+      .find((b) => p.x >= b.x0 - pad && p.x <= b.x1 + pad && p.y >= b.y0 - pad && p.y <= b.y1 + pad)
+    if (!hit) return
+    const t = design.texts.find((x) => x.id === hit.id)!
+    setSelectedId(hit.id)
+    drag.current = { id: hit.id, dx: p.x / THUMB_W - t.x, dy: p.y / THUMB_H - t.y }
+    e.currentTarget.setPointerCapture(e.pointerId)
+  }
+  const onPointerMove = (e: React.PointerEvent<HTMLCanvasElement>): void => {
+    const d = drag.current
+    const ctx = e.currentTarget.getContext('2d')
+    if (!d || !ctx) return
+    const p = point(e)
+    // Store the position the drawing will use (the block stays inside the frame), so dragging back has no dead zone.
+    const box = textBoxes(ctx, THUMB_W, THUMB_H, design).find((b) => b.id === d.id)
+    const hw = box ? (box.x1 - box.x0) / 2 / THUMB_W + 0.01 : 0.02
+    const hh = box ? (box.y1 - box.y0) / 2 / THUMB_H + 0.01 : 0.02
+    const keep = (v: number, half: number): number => (half >= 0.5 ? 0.5 : Math.min(1 - half, Math.max(half, v)))
+    setText(d.id, { x: keep(p.x / THUMB_W - d.dx, hw), y: keep(p.y / THUMB_H - d.dy, hh) })
+  }
+
+  const askIdeas = async (): Promise<void> => {
+    setBusy('ideas')
+    try {
+      await flush()
+      setIdeas(await window.api.story.thumbnailIdeas(project.id))
+    } catch (e) {
+      toast('error', errorText(e))
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  const applyIdea = (idea: ThumbnailIdea): void => {
+    const first = design.texts[0] ?? newThumbnailText('')
+    setDesign({ texts: [{ ...first, text: twoLines(idea.text) }, ...design.texts.slice(1)] })
+    setSelectedId(first.id)
+    setPrompt(idea.prompt)
+    setCharIds(characters.filter((c) => idea.characters.some((n) => n.trim().toLowerCase() === c.name.trim().toLowerCase())).map((c) => c.id))
+    toast('success', 'Teks dan prompt dari ide sudah dipasang. Klik Buat gambar untuk latarnya, atau pakai gambar klip.')
+  }
+
+  const generate = async (): Promise<void> => {
+    try {
+      await flush()
+      const j = await window.api.generate.thumbnail(project.id, prompt, charIds)
+      upsertJob(j)
+      setJobId(j.id)
+    } catch (e) {
+      toast('error', errorText(e))
+    }
+  }
+
+  const importBg = async (): Promise<void> => {
+    try {
+      const a = await window.api.assets.importThumbnailBackground(project.id)
+      if (a) setDesign({ bgAssetId: a.id })
+    } catch (e) {
+      toast('error', errorText(e))
+    }
+  }
+
+  const save = async (): Promise<void> => {
+    setBusy('save')
+    try {
+      await loadThumbnailFonts(design)
+      const a = await window.api.assets.saveThumbnail(project.id, renderThumbnail(design, bg), design)
+      setDesign({ chosenAssetId: a.id })
+      toast('success', 'Thumbnail tersimpan. Versi ini ikut disimpan di samping video saat ekspor.')
+    } catch (e) {
+      toast('error', errorText(e))
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  const openVersion = (v: Asset): void => {
+    const d = v.meta.design as ThumbnailDesign | undefined
+    setDesign({ ...(d ?? design), chosenAssetId: v.id })
+    setSelectedId(null)
+  }
+
+  const addText = (): void => {
+    const t = newThumbnailText('Teks baru', 0.62)
+    setDesign({ texts: [...design.texts, { ...t, size: 0.1, font: selected?.font ?? t.font }] })
+    setSelectedId(t.id)
+  }
+
+  return (
+    <div className="grid h-full min-h-0 grid-cols-[minmax(0,1fr)_420px]">
+      <div className="scroll-thin flex min-h-0 flex-col gap-4 overflow-y-auto px-8 py-6">
+        <div className="flex items-end justify-between gap-4">
+          <div className="flex flex-col gap-1">
+            <p className="text-[13px] font-semibold text-accent">Langkah 5 dari 5</p>
+            <h1 className="font-display text-3xl font-bold">Thumbnail</h1>
+            <p className="text-sm text-ink-2">Geser teks langsung di gambar. Ukuran akhir 1280×720, di bawah batas 2 MB YouTube.</p>
+          </div>
+          <Button variant="primary" size="lg" icon={<Save className="size-[18px]" />} loading={busy === 'save'} onClick={() => void save()}>
+            Simpan thumbnail
+          </Button>
+        </div>
+        <canvas
+          ref={canvas}
+          width={THUMB_W}
+          height={THUMB_H}
+          onPointerDown={onPointerDown}
+          onPointerMove={onPointerMove}
+          onPointerUp={() => (drag.current = null)}
+          onPointerCancel={() => (drag.current = null)}
+          aria-label="Pratinjau thumbnail"
+          className="aspect-video w-full cursor-move rounded-xl border-[1.5px] border-ink bg-ink"
+        />
+        {/* YouTube often shows thumbnails small; this checks the title still reads at that size. */}
+        <div className="flex items-start gap-4">
+          <div className="flex flex-col gap-1">
+            <span className="text-xs text-muted">Ukuran kecil (daftar rekomendasi)</span>
+            <MiniPreview design={design} bg={bg} fontsLoaded={fontsLoaded} />
+          </div>
+          <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+            <span className="text-sm font-semibold">Versi tersimpan</span>
+            {versions.length === 0 ? (
+              <p className="text-[13px] text-muted">Belum ada. Klik Simpan thumbnail; versi yang dipilih ikut tersimpan di samping video saat ekspor.</p>
+            ) : (
+              <div className="flex flex-wrap gap-2">
+                {versions.map((v, i) => (
+                  <button
+                    key={v.id}
+                    type="button"
+                    onClick={() => openVersion(v)}
+                    title={v.id === chosen?.id ? 'Dipakai saat ekspor' : 'Buka versi ini'}
+                    className={cx('relative w-[132px] overflow-hidden rounded-lg', v.id === chosen?.id ? 'border-2 border-accent' : 'border border-line-2 opacity-85 hover:opacity-100')}
+                  >
+                    <img src={v.url} alt="" className="aspect-video w-full object-cover" />
+                    <span className="absolute left-1 top-1 rounded bg-ink/80 px-1.5 text-[11px] font-semibold text-paper">v{versions.length - i}</span>
+                    {v.id === chosen?.id && <span className="absolute bottom-1 right-1 rounded bg-accent px-1.5 text-[11px] font-semibold text-paper">Dipakai</span>}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+
+      <aside className="scroll-thin min-h-0 overflow-y-auto border-l border-line bg-surface">
+        <Section
+          title="Ide dari AI"
+          action={
+            <Button size="sm" icon={<Lightbulb className="size-4" />} loading={busy === 'ideas'} onClick={() => void askIdeas()}>
+              {ideas ? 'Ide lain' : 'Minta 3 ide'}
+            </Button>
+          }
+        >
+          {!ideas && <p className="text-[13px] text-muted">AI membaca naskah lalu mengusulkan teks judul dan gambar latar. Kamu tetap bisa mengubah semuanya.</p>}
+          {ideas?.map((idea, i) => (
+            <div key={i} className="flex flex-col gap-1.5 rounded-xl border border-line-2 p-3">
+              <span className="font-display text-base font-bold uppercase leading-tight">{idea.text}</span>
+              {idea.why && <span className="text-[13px] text-ink-2">{idea.why}</span>}
+              <span className="line-clamp-2 text-xs text-muted">{idea.prompt}</span>
+              <Button size="sm" className="self-start" onClick={() => applyIdea(idea)}>
+                Pakai ide ini
+              </Button>
+            </div>
+          ))}
+        </Section>
+
+        <Section title="Gambar latar">
+          {backgrounds.length > 0 && (
+            <div className="scroll-thin flex gap-2 overflow-x-auto pb-1">
+              {backgrounds.map((a) => (
+                <button
+                  key={a.id}
+                  type="button"
+                  aria-label="Pakai gambar ini"
+                  aria-pressed={a.id === design.bgAssetId}
+                  onClick={() => setDesign({ bgAssetId: a.id })}
+                  className={cx('h-[54px] w-[96px] shrink-0 overflow-hidden rounded-md', a.id === design.bgAssetId ? 'border-2 border-accent' : 'border border-line-2')}
+                >
+                  <img src={a.url} alt="" className="size-full object-cover" loading="lazy" />
+                </button>
+              ))}
+            </div>
+          )}
+          <AutoTextarea
+            minRows={3}
+            value={prompt}
+            onChange={(e) => setPrompt(e.target.value)}
+            placeholder="Atau buat gambar baru: Daeng terkejut melihat besi raksasa berkarat di dasar laut, close-up, cahaya dramatis"
+            aria-label="Prompt gambar latar"
+            className={cx(inputCls, 'py-2.5 text-[13px] leading-relaxed')}
+          />
+          {characters.length > 0 && (
+            <div className="flex flex-wrap gap-1.5">
+              {characters.map((c) => {
+                const on = charIds.includes(c.id)
+                const sheet = c.sheetAssetId ? assets[c.sheetAssetId] : null
+                return (
+                  <button
+                    key={c.id}
+                    type="button"
+                    aria-pressed={on}
+                    onClick={() => setCharIds(on ? charIds.filter((x) => x !== c.id) : [...charIds, c.id])}
+                    className={cx(
+                      'inline-flex h-8 items-center gap-1.5 rounded-full border py-0 pl-1 pr-2.5 text-[13px] font-medium',
+                      on ? 'border-ink bg-ink text-paper' : 'border-line-2 bg-surface hover:border-ink-2'
+                    )}
+                  >
+                    <CharacterAvatar name={c.name} sheetUrl={sheet?.url} size={24} />
+                    {c.name}
+                  </button>
+                )
+              })}
+            </div>
+          )}
+          <div className="flex flex-wrap gap-2">
+            <Button size="sm" variant="accent" icon={<Sparkles className="size-4" />} loading={isRunning(job)} disabled={!prompt.trim()} onClick={() => void generate()}>
+              Buat gambar
+            </Button>
+            <Button size="sm" icon={<Upload className="size-4" />} onClick={() => void importBg()}>
+              Impor gambar
+            </Button>
+          </div>
+          {job && isRunning(job) && (
+            <div className="flex flex-col gap-1">
+              <span className="text-xs text-sun-ink">
+                {job.message ?? 'Menunggu antrean'} {Math.round(job.progress * 100)}%
+              </span>
+              <Progress value={job.progress} />
+            </div>
+          )}
+          <Slider label="Perbesar" value={design.zoom} min={1} max={2.5} step={0.05} onChange={(v) => setDesign({ zoom: v })} format={(v) => `${v.toFixed(2)}×`} />
+          <Slider label="Geser kiri–kanan" value={design.focusX} min={0} max={1} step={0.01} onChange={(v) => setDesign({ focusX: v })} format={(v) => `${Math.round(v * 100)}%`} />
+          <Slider label="Geser atas–bawah" value={design.focusY} min={0} max={1} step={0.01} onChange={(v) => setDesign({ focusY: v })} format={(v) => `${Math.round(v * 100)}%`} />
+          <Slider label="Gelap sisi kiri" value={design.shade} min={0} max={1} step={0.05} onChange={(v) => setDesign({ shade: v })} format={(v) => `${Math.round(v * 100)}%`} />
+        </Section>
+
+        <Section
+          title="Teks"
+          action={
+            <Button size="sm" icon={<Plus className="size-4" />} onClick={addText}>
+              Tambah teks
+            </Button>
+          }
+        >
+          {design.texts.length > 1 && (
+            <div className="flex flex-wrap gap-1.5">
+              {design.texts.map((t, i) => (
+                <button
+                  key={t.id}
+                  type="button"
+                  aria-pressed={t.id === selected?.id}
+                  onClick={() => setSelectedId(t.id)}
+                  className={cx('max-w-[180px] truncate rounded-full border px-3 py-1 text-[13px]', t.id === selected?.id ? 'border-ink bg-ink text-paper' : 'border-line-2')}
+                >
+                  {t.text.split('\n')[0] || `Teks ${i + 1}`}
+                </button>
+              ))}
+            </div>
+          )}
+          {selected ? (
+            <>
+              <AutoTextarea
+                minRows={2}
+                value={selected.text}
+                onChange={(e) => setText(selected.id, { text: e.target.value })}
+                placeholder="Teks judul. Tekan Enter untuk baris baru."
+                aria-label="Teks thumbnail"
+                className={cx(inputCls, 'py-2.5 text-[15px] font-semibold')}
+              />
+              <Select
+                label="Font"
+                value={getCaptionFont(selected.font).id}
+                onChange={(v) => setText(selected.id, { font: v })}
+                options={CAPTION_FONTS.map((f) => ({
+                  value: f.id,
+                  label: f.name,
+                  group: f.group,
+                  labelStyle: { fontFamily: `'${f.family}', sans-serif`, fontSize: 17, fontWeight: f.id === 'poppins' ? 800 : 400 }
+                }))}
+              />
+              <Slider label="Ukuran" value={selected.size} min={0.05} max={0.32} step={0.005} onChange={(v) => setText(selected.id, { size: v })} format={(v) => `${Math.round(v * 100)}`} />
+              <div className="flex items-center gap-2">
+                <span className="w-24 shrink-0 text-[13px] text-ink-2">Warna</span>
+                {TEXT_COLORS.map((c) => (
+                  <Swatch key={c} color={c} on={selected.color === c} label={`Warna ${c}`} onClick={() => setText(selected.id, { color: c })} />
+                ))}
+              </div>
+              <div className="flex items-center gap-2">
+                <span className="w-24 shrink-0 text-[13px] text-ink-2">Garis tepi</span>
+                {OUTLINES.map((o) => (
+                  <Swatch key={o.label} color={o.value} on={selected.outline === o.value} label={o.label} onClick={() => setText(selected.id, { outline: o.value })} />
+                ))}
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[13px] text-ink-2">HURUF BESAR SEMUA</span>
+                <Switch on={selected.uppercase} onChange={(v) => setText(selected.id, { uppercase: v })} label="Huruf besar semua" />
+              </div>
+              <Button
+                size="sm"
+                variant="danger"
+                className="self-start"
+                icon={<Trash2 className="size-4" />}
+                onClick={() => {
+                  setDesign({ texts: design.texts.filter((t) => t.id !== selected.id) })
+                  setSelectedId(null)
+                }}
+              >
+                Hapus teks ini
+              </Button>
+            </>
+          ) : (
+            <p className="text-[13px] text-muted">Belum ada teks. Klik Tambah teks.</p>
+          )}
+        </Section>
+        <p className="px-5 py-4 text-xs leading-relaxed text-muted">
+          Tips: 2–5 kata besar, wajah dengan emosi jelas, dan kontras tinggi paling banyak diklik. Hindari mengulang judul video persis.
+        </p>
+      </aside>
+    </div>
+  )
+}
+
+/** The same drawing at the size YouTube shows on its home page, to check the title still reads. */
+function MiniPreview({ design, bg, fontsLoaded }: { design: ThumbnailDesign; bg: HTMLImageElement | null; fontsLoaded: number }) {
+  const ref = useRef<HTMLCanvasElement>(null)
+  useEffect(() => {
+    const ctx = ref.current?.getContext('2d')
+    if (!ctx) return
+    ctx.setTransform(1, 0, 0, 1, 0, 0)
+    ctx.scale(336 / THUMB_W, 189 / THUMB_H)
+    drawThumbnail(ctx, THUMB_W, THUMB_H, design, bg)
+  }, [design, bg, fontsLoaded])
+  return <canvas ref={ref} width={336} height={189} className="h-[94px] w-[168px] rounded-md border border-line-2" aria-label="Pratinjau kecil" />
+}

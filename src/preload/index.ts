@@ -1,0 +1,129 @@
+import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron'
+import { EVENTS, type StudioApi } from '../shared/api'
+
+const call =
+  <T>(channel: string) =>
+  (...args: unknown[]): Promise<T> =>
+    ipcRenderer.invoke(channel, ...args)
+
+const listen =
+  <T>(channel: string) =>
+  (cb: (payload: T) => void): (() => void) => {
+    const handler = (_e: IpcRendererEvent, payload: T): void => cb(payload)
+    ipcRenderer.on(channel, handler)
+    return () => ipcRenderer.removeListener(channel, handler)
+  }
+
+const api: StudioApi = {
+  projects: {
+    list: call('projects:list'),
+    create: call('projects:create'),
+    get: call('projects:get'),
+    save: call('projects:save'),
+    remove: call('projects:remove'),
+    duplicate: call('projects:duplicate')
+  },
+  presets: {
+    list: call('presets:list'),
+    save: call('presets:save'),
+    remove: call('presets:remove')
+  },
+  voiceFx: {
+    prepare: call('voiceFx:prepare')
+  },
+  shorts: {
+    suggest: call('shorts:suggest'),
+    create: call('shorts:create')
+  },
+  story: {
+    script: call('story:script'),
+    visuals: call('story:visuals'),
+    musicPrompt: call('story:musicPrompt'),
+    thumbnailIdeas: call('story:thumbnailIdeas'),
+    hooks: call('story:hooks'),
+    factCheck: call('story:factCheck')
+  },
+  generate: {
+    clipImage: call('generate:clipImage'),
+    shotImage: call('generate:shotImage'),
+    clipVideo: call('generate:clipVideo'),
+    clipTts: call('generate:clipTts'),
+    characterSheet: call('generate:characterSheet'),
+    thumbnail: call('generate:thumbnail'),
+    missingImages: call('generate:missingImages'),
+    missingVideos: call('generate:missingVideos'),
+    missingTts: call('generate:missingTts'),
+    narration: call('generate:narration'),
+    syncCaptions: call('generate:syncCaptions'),
+    cancel: call('generate:cancel'),
+    estimate: call('generate:estimate')
+  },
+  clips: {
+    split: call('clips:split'),
+    detachVoice: call('clips:detachVoice'),
+    copyVisual: call('clips:copyVisual'),
+    setShots: call('clips:setShots')
+  },
+  assets: {
+    setActive: call('assets:setActive'),
+    setWords: call('assets:setWords'),
+    pickMusic: call('assets:pickMusic'),
+    pickImage: call('assets:pickImage'),
+    importClip: call('assets:importClip'),
+    dataUrl: call('assets:dataUrl'),
+    saveAs: call('assets:saveAs'),
+    importThumbnailBackground: call('assets:importThumbnailBackground'),
+    saveThumbnail: call('assets:saveThumbnail')
+  },
+  settings: {
+    get: call('settings:get'),
+    set: call('settings:set'),
+    keys: call('settings:keys'),
+    setKey: call('settings:setKey'),
+    setCustom: call('settings:setCustom'),
+    setImageEndpoint: call('settings:setImageEndpoint'),
+    clearKey: call('settings:clearKey'),
+    testKey: call('settings:testKey'),
+    voices: call('settings:voices')
+  },
+  models: {
+    list: call('models:list')
+  },
+  exporter: {
+    start: call('export:start'),
+    defaultFolder: call('export:defaultFolder'),
+    pickFolder: call('export:pickFolder'),
+    reveal: call('export:reveal'),
+    openUploadKit: call('export:openUploadKit')
+  },
+  app: {
+    openExternal: call('app:openExternal'),
+    copyText: call('app:copyText'),
+    version: call('app:version')
+  },
+  whisper: {
+    status: call('whisper:status'),
+    download: call('whisper:download'),
+    cancel: call('whisper:cancel'),
+    remove: call('whisper:remove'),
+    openFolder: call('whisper:openFolder')
+  },
+  upscaler: {
+    status: call('upscaler:status'),
+    download: call('upscaler:download'),
+    cancel: call('upscaler:cancel'),
+    remove: call('upscaler:remove'),
+    openFolder: call('upscaler:openFolder')
+  },
+  on: {
+    whisper: listen(EVENTS.whisper),
+    upscaler: listen(EVENTS.upscaler),
+    progress: listen(EVENTS.progress),
+    job: listen(EVENTS.job),
+    clip: listen(EVENTS.clip),
+    character: listen(EVENTS.character),
+    asset: listen(EVENTS.asset)
+  }
+}
+
+contextBridge.exposeInMainWorld('api', api)

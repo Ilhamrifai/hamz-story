@@ -1,0 +1,189 @@
+import type {
+  ApiProvider,
+  AspectRatio,
+  AppSettings,
+  Asset,
+  ChannelPreset,
+  CharacterPatchEvent,
+  ClipPatchEvent,
+  ClipShot,
+  CreditEstimate,
+  WhisperStatus,
+  WordTiming,
+  ExportOptions,
+  FactCheck,
+  HookIdea,
+  Job,
+  KeyStatus,
+  KeyTestResult,
+  ModelList,
+  ModelSource,
+  MusicPrompt,
+  NewProjectInput,
+  ProjectBundle,
+  ProjectSnapshot,
+  ProjectSummary,
+  ShortsPlan,
+  TaskProgress,
+  ThumbnailDesign,
+  ThumbnailIdea,
+  TtsProvider,
+  UpscalerStatus,
+  VoiceOption
+} from './types'
+
+/** The typed surface the preload script exposes as `window.api`. */
+export interface StudioApi {
+  projects: {
+    list(): Promise<ProjectSummary[]>
+    create(input: NewProjectInput): Promise<ProjectBundle>
+    get(id: string): Promise<ProjectBundle>
+    save(snapshot: ProjectSnapshot): Promise<{ updatedAt: number }>
+    remove(id: string): Promise<void>
+    duplicate(id: string): Promise<ProjectSummary>
+  }
+  /** Channel presets: a channel look and voice (and recurring characters) reused for new projects. */
+  presets: {
+    list(): Promise<ChannelPreset[]>
+    save(projectId: string, name: string): Promise<ChannelPreset>
+    remove(id: string): Promise<void>
+  }
+  /** Narrator voice effects: every clip voice rendered with the project effect (voice asset id → URL). */
+  voiceFx: {
+    prepare(projectId: string): Promise<Record<string, string>>
+  }
+  /** Shorts/Reels: a few scenes of a long video as a new 9:16 project. */
+  shorts: {
+    suggest(projectId: string): Promise<ShortsPlan>
+    /** Returns the new project id. */
+    create(projectId: string, clipIds: string[], title: string): Promise<string>
+  }
+  story: {
+    /** Idea → scene-by-scene script (story and voice-over). */
+    script(projectId: string): Promise<ProjectBundle>
+    /** Script → one image plan per scene; "missing" skips scenes whose plan still matches their story. */
+    visuals(projectId: string, mode: 'missing' | 'all'): Promise<ProjectBundle>
+    /** A background-music prompt that fits the finished script, for use in Suno or another music AI. */
+    musicPrompt(projectId: string): Promise<MusicPrompt>
+    /** Three thumbnail concepts (title text and picture prompt) from the script. */
+    thumbnailIdeas(projectId: string): Promise<ThumbnailIdea[]>
+    /** Three alternative opening lines for scene 1. */
+    hooks(projectId: string): Promise<HookIdea[]>
+    /** The script's checkable facts with verdicts and search queries (keeps what the user already checked). */
+    factCheck(projectId: string): Promise<FactCheck>
+  }
+  generate: {
+    /** The clip picture in the project format, or in `aspect` (kept as a version when it differs from the project). */
+    clipImage(clipId: string, aspect?: AspectRatio): Promise<Job>
+    /** One of the clip's further pictures; its description is written first when it has none. */
+    shotImage(clipId: string, shotId: string): Promise<Job>
+    clipVideo(clipId: string): Promise<Job>
+    clipTts(clipId: string): Promise<Job>
+    characterSheet(characterId: string): Promise<Job>
+    /** A 16:9 thumbnail background from a prompt, with these characters' sheets as references; the job's result is the picture. */
+    thumbnail(projectId: string, prompt: string, characterIds: string[]): Promise<Job>
+    missingImages(projectId: string): Promise<Job[]>
+    /** An AI video for every clip that has an image but no video yet. */
+    missingVideos(projectId: string): Promise<Job[]>
+    missingTts(projectId: string): Promise<Job[]>
+    /** Voices scenes in one continuous take and cuts it per scene: those without a voice, or all of them. */
+    narration(projectId: string, mode: 'missing' | 'all'): Promise<Job>
+    /** Re-times caption words of voiced scenes against the audio with the local Whisper model. */
+    syncCaptions(projectId: string, mode?: 'stale' | 'all'): Promise<Job>
+    cancel(jobId: string): Promise<void>
+    /** Credits for one image, or one video of about `seconds`, with this model. Null without a working key. */
+    estimate(kind: 'image' | 'video', modelId: string, aspect: AspectRatio, seconds?: number, resolution?: string | null): Promise<CreditEstimate | null>
+  }
+  clips: {
+    /** Splits a clip at `atMs` into two clips (picture, voice and narration divided at the nearest pause). */
+    split(clipId: string, atMs: number): Promise<ProjectBundle>
+    /** Takes the voice off a clip. */
+    detachVoice(clipId: string): Promise<void>
+    /** Puts the clip picture (and its motion) on the clip before (-1) or after (1) it. */
+    copyVisual(clipId: string, direction: -1 | 1): Promise<void>
+    /** The clip's further pictures and their descriptions; their images stay as last set by the main process. */
+    setShots(clipId: string, shots: { id: string; prompt: string }[]): Promise<ClipShot[]>
+  }
+  assets: {
+    setActive(clipId: string, assetId: string): Promise<void>
+    /** Caption words of a voice clip, after the text was fixed by hand. */
+    setWords(assetId: string, words: WordTiming[]): Promise<Asset>
+    pickMusic(projectId: string): Promise<Asset | null>
+    /** A logo or watermark image for an overlay. */
+    pickImage(projectId: string): Promise<Asset | null>
+    /** The user's own image or video file as the clip's visual (or as its further picture `shotId`); null when canceled. */
+    importClip(clipId: string, kind: 'image' | 'video', shotId?: string): Promise<Asset | null>
+    /** An image (or thumbnail) as a data URL, for drawing on the thumbnail canvas. */
+    dataUrl(assetId: string): Promise<string>
+    /** Saves an image or video file wherever the user picks, at its original size; null when canceled. */
+    saveAs(assetId: string, fileName: string, scale?: 1 | 2 | 4): Promise<string | null>
+    /** A picture from disk as a thumbnail background; null when the dialog is canceled. */
+    importThumbnailBackground(projectId: string): Promise<Asset | null>
+    /** Stores a finished thumbnail (JPEG/PNG data URL) as a new version with its design. */
+    saveThumbnail(projectId: string, dataUrl: string, design: ThumbnailDesign): Promise<Asset>
+  }
+  settings: {
+    get(): Promise<AppSettings>
+    set(patch: Partial<AppSettings>): Promise<AppSettings>
+    keys(): Promise<KeyStatus[]>
+    setKey(provider: ApiProvider, key: string): Promise<KeyTestResult>
+    /** Saves an OpenAI-compatible endpoint; the key is optional for local servers. */
+    setCustom(baseUrl: string, key: string): Promise<KeyTestResult>
+    /** Saves the OpenAI-compatible image endpoint (e.g. 9router); the key is optional for local servers. */
+    setImageEndpoint(baseUrl: string, key: string): Promise<KeyTestResult>
+    clearKey(provider: ApiProvider): Promise<void>
+    testKey(provider: ApiProvider): Promise<KeyTestResult>
+    voices(provider: TtsProvider): Promise<VoiceOption[]>
+  }
+  models: {
+    /** Live model list from the provider. Served from cache unless `refresh` is set or the cache is stale. */
+    list(source: ModelSource, refresh?: boolean): Promise<ModelList>
+  }
+  exporter: {
+    start(projectId: string, options: ExportOptions): Promise<Job>
+    defaultFolder(): Promise<string>
+    pickFolder(): Promise<string | null>
+    reveal(path: string): Promise<void>
+    /** Opens <video>-upload.txt in the default text editor; false when the export wrote none. */
+    openUploadKit(videoPath: string): Promise<boolean>
+  }
+  app: {
+    openExternal(url: string): Promise<void>
+    copyText(text: string): Promise<void>
+    version(): Promise<string>
+  }
+  whisper: {
+    status(): Promise<WhisperStatus>
+    download(): Promise<void>
+    cancel(): Promise<void>
+    remove(): Promise<void>
+    openFolder(): Promise<void>
+  }
+  /** Real-ESRGAN for sharp 2K/4K exports: downloaded once, like the Whisper model. */
+  upscaler: {
+    status(): Promise<UpscalerStatus>
+    download(): Promise<void>
+    cancel(): Promise<void>
+    remove(): Promise<void>
+    openFolder(): Promise<void>
+  }
+  on: {
+    whisper(cb: (status: WhisperStatus) => void): () => void
+    upscaler(cb: (status: UpscalerStatus) => void): () => void
+    progress(cb: (p: TaskProgress) => void): () => void
+    job(cb: (job: Job) => void): () => void
+    clip(cb: (e: ClipPatchEvent) => void): () => void
+    character(cb: (e: CharacterPatchEvent) => void): () => void
+    asset(cb: (asset: Asset) => void): () => void
+  }
+}
+
+export const EVENTS = {
+  job: 'event:job',
+  clip: 'event:clip',
+  character: 'event:character',
+  asset: 'event:asset',
+  whisper: 'event:whisper',
+  upscaler: 'event:upscaler',
+  progress: 'event:progress'
+} as const

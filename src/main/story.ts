@@ -1,0 +1,710 @@
+import { randomUUID } from 'node:crypto'
+import { CAMERA_PRESETS, MOTION_STRENGTHS, TRANSITIONS } from '@shared/motion'
+import { LANGUAGES, clipCountFor } from '@shared/models'
+import { estimateNarrationMs, needsVisual } from '@shared/script'
+import { stripVoiceTags } from '@shared/speech'
+import { getStyle } from '@shared/styles'
+import type { CameraPresetId, Clip, ClipShot, FactCheck, FactClaim, HookIdea, MotionStrength, MusicPrompt, ProjectBundle, ThumbnailIdea, TransitionId } from '@shared/types'
+import { emit } from './events'
+import { applyVisuals, charactersOf, clipsOf, getBundle, getClip, getProject, patchClip, replaceScript, type SceneVisual } from './repo'
+import { generateJson } from './services/llm'
+
+const CAMERA_IDS = CAMERA_PRESETS.map((c) => c.id)
+const STRENGTH_IDS = MOTION_STRENGTHS.map((m) => m.id)
+const TRANSITION_IDS = TRANSITIONS.map((t) => t.id)
+
+const str = (v: unknown): string => (typeof v === 'string' ? v.trim() : '')
+
+/** Models behind OpenAI-compatible routers may ignore the schema and send an object or text where a list belongs. */
+const list = <T>(v: unknown): T[] => (Array.isArray(v) ? (v as T[]) : [])
+
+/** Names from a list of strings (or of {name} objects), or from one comma-separated string. */
+function namesOf(v: unknown): string[] {
+  if (typeof v === 'string') return v.split(',').map((n) => n.trim()).filter(Boolean)
+  return list<unknown>(v)
+    .map((n) => (typeof n === 'string' ? n.trim() : str((n as { name?: unknown } | null)?.name)))
+    .filter(Boolean)
+}
+
+function languageOf(code: string): string {
+  return LANGUAGES.find((l) => l.code === code)?.english ?? 'Indonesian'
+}
+
+// ---------- step 1 → 2: the script ----------
+
+/** JSON Schema written to satisfy OpenAI strict mode (every property required, no extra keys) and Gemini. */
+const SCRIPT_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  properties: {
+    title: { type: 'string', description: 'Short catchy video title in the target language, max 60 characters.' },
+    scenes: {
+      type: 'array',
+      items: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          title: { type: 'string', description: 'Short scene title in the target language.' },
+          story: {
+            type: 'string',
+            description: 'What happens in this scene, one or two sentences in the target language, so the writer can check the plot.'
+          },
+          narration: {
+            type: 'string',
+            description:
+              'Voice-over for this scene in the target language, 10 to 18 spoken words, natural spoken rhythm. May contain one or two English vocal tags in angle brackets.'
+          }
+        },
+        required: ['title', 'story', 'narration']
+      }
+    }
+  },
+  required: ['title', 'scenes']
+}
+
+interface ScriptPlan {
+  title?: string
+  scenes?: { title?: string; story?: string; narration?: string }[]
+}
+
+/** Writes the scene-by-scene script (story and voice-over) that the user reviews before any visuals exist. */
+export async function generateScript(projectId: string): Promise<ProjectBundle> {
+  const project = getProject(projectId)
+  if (!project.synopsis.trim()) throw new Error('Tulis ide cerita atau sinopsis dulu.')
+  const lang = languageOf(project.language)
+  const count = clipCountFor(project.durationSec)
+
+  const system = [
+    'You are a scriptwriter for faceless YouTube storytelling and explainer videos.',
+    'You turn an idea into a sequence of short scenes. Each scene has one line of voice-over.',
+    'The first scene is a strong hook. The story has a clear beginning, rising tension and a satisfying ending. The last scene can invite viewers to subscribe.',
+    'Keep facts accurate for history and science topics, and always call each character by the same name.',
+    'The narration is voiced by an expressive text-to-speech model. Where it helps the delivery, add a few English vocal tags in angle brackets inside the narration, such as <short pause>, <long pause>, <chuckles>, <sigh>, <gasp> or <whispers>. Use them sparingly, at most one or two per scene, and never other markup.',
+    `Write everything in ${lang}, except the vocal tags, which stay in English.`
+  ].join(' ')
+  const prompt = [
+    `Idea / synopsis:\n${project.synopsis}`,
+    `Target video length: about ${project.durationSec} seconds.`,
+    `Write exactly ${count} scenes.`
+  ].join('\n\n')
+
+  const plan = await generateJson<ScriptPlan>({ system, prompt, schema: SCRIPT_SCHEMA, name: 'script' })
+  const scenes = list<NonNullable<ScriptPlan['scenes']>[number]>(plan.scenes).filter((c) => c && (str(c.narration) || str(c.story)))
+  if (!scenes.length) throw new Error('Model tidak menghasilkan adegan. Coba lagi atau pilih model lain di Pengaturan.')
+
+  replaceScript(
+    projectId,
+    str(plan.title) || project.title,
+    scenes.map((c, i) => ({
+      title: str(c.title) || `Adegan ${i + 1}`,
+      story: str(c.story),
+      narration: str(c.narration),
+      durationMs: estimateNarrationMs(str(c.narration))
+    }))
+  )
+  return getBundle(projectId)
+}
+
+// ---------- step 2 → 3: visuals for the reviewed script ----------
+
+const VISUAL_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  properties: {
+    world: {
+      type: 'string',
+      description:
+        'One English sentence that fixes the world of the whole video: the place (planet, country, city), the era or year, the technology level and who the people are (for example "humans living in a pressurized colony on Mars around 2150"). Every setting below must agree with it.'
+    },
+    characters: {
+      type: 'array',
+      description: 'Every recurring character in the requested scenes, including the existing ones unchanged. Empty if there are none.',
+      items: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          name: { type: 'string' },
+          identity: {
+            type: 'string',
+            description:
+              'English, what the character is and looks like WITHOUT clothing: species (write "human" for people), gender, age, height and build, skin tone, face, hair, permanent body traits. No clothing, no art-style words.'
+          },
+          outfit: {
+            type: 'string',
+            description:
+              'English, the default outfit the character wears in MOST of their scenes, with colors and one signature accessory. Choose what fits most scenes: everyday indoor clothes if most scenes are indoors, a spacesuit or armor only if most scenes need it.'
+          }
+        },
+        required: ['name', 'identity', 'outfit']
+      }
+    },
+    scenes: {
+      type: 'array',
+      items: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          scene: { type: 'integer', description: 'The scene number from the script.' },
+          setting: {
+            type: 'string',
+            description:
+              'English, self-contained: where and when, always naming the world explicitly (planet or country, era) even if the story makes it obvious, indoor or outdoor, 3 to 5 concrete props or architecture details that prove the world (for example a window showing the red Martian desert), lighting, time of day, color mood.'
+          },
+          action: {
+            type: 'string',
+            description:
+              'English: the ONE moment shown. Every visible person with role, age, pose and expression, what they are doing, and the concrete visual evidence of what the narration says. Recurring characters by name plus a short role ("Leo, the colony doctor").'
+          },
+          wardrobe: {
+            type: 'array',
+            description: 'Clothing of every person visible in the image, including extras.',
+            items: {
+              type: 'object',
+              additionalProperties: false,
+              properties: {
+                name: { type: 'string', description: 'Character name, or a short label for an extra ("the teenager").' },
+                source: {
+                  type: 'string',
+                  enum: ['reference', 'custom'],
+                  description:
+                    'reference = the recurring character wears their default outfit as on the reference sheet; custom = a different outfit for this scene (always custom for extras).'
+                },
+                outfit: { type: 'string', description: 'English. For custom: the full outfit with colors. For reference: a few words naming it.' }
+              },
+              required: ['name', 'source', 'outfit']
+            }
+          },
+          framing: { type: 'string', description: 'English: shot size, camera angle and composition, e.g. "medium full shot, eye level, the height chart fully visible".' },
+          avoid: {
+            type: 'string',
+            description:
+              'English, comma-separated: 3 to 6 things an image model is likely to get wrong for THIS scene, e.g. "Earth landscape, aliens, green skin, spacesuits indoors, helmets".'
+          },
+          characters: { type: 'array', items: { type: 'string' }, description: 'Names of recurring characters visible in the image.' },
+          camera: { type: 'string', enum: CAMERA_IDS, description: 'Camera move over the still image that fits the scene mood.' },
+          strength: {
+            type: 'string',
+            enum: STRENGTH_IDS,
+            description: 'How strong the camera move is: halus (subtle, calm or emotional), sedang (medium), kuat (strong, action or big reveals).'
+          },
+          motion: {
+            type: 'string',
+            description:
+              'English direction for animating this still image into a short AI video: what each character does (gesture, expression, small action), what moves in the environment (wind, fire, water, crowd, dust) and one simple camera move. One or two sentences, no dialogue, no on-screen text, never mention music or sound.'
+          },
+          transition: {
+            type: 'string',
+            enum: TRANSITION_IDS,
+            description: 'Transition into the next scene: fade for calm or time passing, cut for fast action, slideleft for a change of place, zoomin for a dramatic reveal.'
+          }
+        },
+        required: ['scene', 'setting', 'action', 'wardrobe', 'framing', 'avoid', 'characters', 'camera', 'strength', 'motion', 'transition']
+      }
+    }
+  },
+  required: ['world', 'characters', 'scenes']
+}
+
+type VisualScene = {
+  scene?: number
+  setting?: string
+  action?: string
+  /** The schema asks for [{ name, source, outfit }]; see wardrobeLines for what else arrives. */
+  wardrobe?: unknown
+  framing?: string
+  avoid?: string
+  characters?: unknown
+  camera?: string
+  strength?: string
+  motion?: string
+  transition?: string
+}
+
+interface VisualPlan {
+  world?: string
+  characters?: { name?: string; identity?: string; outfit?: string }[]
+  scenes?: VisualScene[]
+}
+
+/** A character description for image prompts: body and face first, then the outfit shown on the reference sheet. */
+function characterLook(c: { identity?: string; outfit?: string }): string {
+  const who = str(c.identity).replace(/\.$/, '')
+  const outfit = str(c.outfit).replace(/\.$/, '')
+  return [who && `${who}.`, outfit && `Default outfit: ${outfit}.`].filter(Boolean).join(' ')
+}
+
+/**
+ * The scene's image prompt as labelled lines the user can read and edit in the storyboard. The image
+ * generator reads the Wardrobe and Avoid lines (see clipPrompt in generation.ts).
+ */
+function wardrobeEntry(w: { name?: unknown; source?: unknown; outfit?: unknown }): string {
+  const name = str(w.name)
+  if (!name) return ''
+  return w.source === 'reference'
+    ? `${name} - default outfit as on the reference sheet${str(w.outfit) ? ` (${str(w.outfit)})` : ''}`
+    : `${name} - custom for this scene: ${str(w.outfit)}`
+}
+
+/**
+ * Wardrobe lines from whatever shape the model sent: the schema's [{ name, source, outfit }], plain strings,
+ * one "A - …; B - …" string, or a name → outfit map. Gemini keeps to the schema; models behind routers often don't.
+ */
+function wardrobeLines(v: unknown): string[] {
+  if (typeof v === 'string') return v.split(/;|\n/).map((s) => s.trim()).filter(Boolean)
+  if (Array.isArray(v)) return v.map((w) => (typeof w === 'string' ? w.trim() : w && typeof w === 'object' ? wardrobeEntry(w) : '')).filter(Boolean)
+  if (v && typeof v === 'object')
+    return Object.entries(v)
+      .map(([name, w]) => (typeof w === 'string' ? `${name} - ${w.trim()}` : w && typeof w === 'object' ? wardrobeEntry({ name, ...w }) : ''))
+      .filter(Boolean)
+  return []
+}
+
+function visualText(a: VisualScene): string {
+  const wardrobe = wardrobeLines(a.wardrobe)
+  return [
+    str(a.setting) && `Setting: ${str(a.setting)}`,
+    str(a.action) && `Action: ${str(a.action)}`,
+    wardrobe.length > 0 && `Wardrobe: ${wardrobe.join('; ')}`,
+    str(a.framing) && `Framing: ${str(a.framing)}`,
+    str(a.avoid) && `Avoid: ${str(a.avoid)}`
+  ]
+    .filter(Boolean)
+    .join('\n')
+}
+
+/**
+ * Designs one image per scene (plus camera move, transition and AI-video direction) from the reviewed
+ * script. "missing" only covers scenes without a plan or whose story changed since; "all" redoes every scene.
+ */
+export async function generateVisuals(projectId: string, mode: 'missing' | 'all'): Promise<ProjectBundle> {
+  const clips = clipsOf(projectId)
+  if (!clips.length) throw new Error('Naskah masih kosong. Tambahkan adegan dulu.')
+  const empty = clips.findIndex((c) => !c.story.trim() && !c.narration.trim())
+  if (empty >= 0) throw new Error(`Adegan ${empty + 1} masih kosong. Isi alur atau narasinya dulu.`)
+  const targets = clips.map((c, i) => ({ clip: c, n: i + 1 })).filter((t) => mode === 'all' || needsVisual(t.clip))
+  if (!targets.length) return getBundle(projectId)
+
+  // A long video in one answer (55 scenes × 11 fields) outruns slower models' time or output limit, so scenes
+  // go in batches. Each batch is saved at once and sees the characters found before it, so looks stay the same
+  // and a failed batch can be resumed with "missing" without redoing the rest.
+  for (let i = 0; i < targets.length; i += VISUAL_BATCH) {
+    const batch = targets.slice(i, i + VISUAL_BATCH)
+    emit.progress({ projectId, task: 'visuals', done: i, total: targets.length })
+    try {
+      await visualBatch(projectId, clips, batch)
+    } catch (e) {
+      const range = `${batch[0].n}–${batch[batch.length - 1].n}`
+      throw new Error(
+        i === 0
+          ? (e as Error).message
+          : `Visual adegan ${range} gagal: ${(e as Error).message} Adegan sebelumnya sudah tersimpan. Klik Buat visual lagi untuk melanjutkan.`
+      )
+    }
+  }
+  return getBundle(projectId)
+}
+
+const VISUAL_BATCH = 10
+
+async function visualBatch(projectId: string, clips: Clip[], targets: { clip: Clip; n: number }[]): Promise<void> {
+  const project = getProject(projectId)
+  const known = charactersOf(projectId)
+  const system = [
+    'You are the storyboard artist for a faceless YouTube video. The script is final; you design the pictures.',
+    'For each requested scene you describe ONE still image, choose the camera move and its strength over that image, the transition into the next scene, and write how the image would move if it is animated as an AI video.',
+    'Rules for the image descriptions, which go to a text-to-image model that never sees the script:',
+    '1. Every scene is self-contained. Always name the world (planet or country, era, technology) in the setting, even when the story makes it obvious, and add background details that prove it. Without this the model falls back to present-day Earth.',
+    '2. Turn narration into a literal, showable moment. When the narration is a general statement ("after generations, children grow taller"), invent one concrete situation that shows it with visible evidence (a height chart, a comparison with an adult, an old photo), never a symbol or a vague mood.',
+    '3. Describe people plainly as humans. Do not use words an image model may read literally or as fantasy, such as Martian, alien, native, creature, mutant, hybrid or "-born", unless they really are not human; describe the difference concretely instead ("a human teenager, about 2.1 m tall, very slender, long limbs, normal human face").',
+    '4. Clothing must suit the place and action: no spacesuits or helmets inside a pressurized room, a spacesuit outside on an airless surface, period clothing for history. A recurring character keeps their default outfit (source "reference") unless the scene needs something else; then use "custom" and describe the new outfit in full. Describe the clothing of every extra too.',
+    '5. Keep every recurring character visually consistent: reuse the existing characters exactly as given (same name, identity and outfit) and only add characters that are missing. Characters are only people who appear in several scenes; one-off people are extras described inside the scene.',
+    '6. No readable text, signs, captions or labels in the image. Vary shot sizes, angles and camera moves across scenes so the video never feels repetitive.',
+    'Write "world", "identity", "outfit", "setting", "action", "wardrobe", "framing", "avoid" and "motion" in English.'
+  ].join('\n')
+  const script = clips
+    .map((c, i) => `Scene ${i + 1}: ${c.title}\nStory: ${c.story || '(none)'}\nNarration (${languageOf(project.language)}): ${c.narration || '(none)'}`)
+    .join('\n\n')
+  const prompt = [
+    `Visual style of the video (for your framing choices only, do not repeat it in the descriptions): ${getStyle(project.styleId).name}.`,
+    `Frame format: ${project.aspectRatio === '9:16' ? 'vertical 9:16' : 'horizontal 16:9'}.`,
+    `Idea of the video: ${project.synopsis}`,
+    known.length ? `Existing characters (keep them exactly):\n${known.map((c) => `- ${c.name}: ${c.description}`).join('\n')}` : 'There are no existing characters yet.',
+    `Full script:\n${script}`,
+    `Write visuals for these scenes only: ${targets.map((t) => t.n).join(', ')}.`,
+    `Allowed camera values: ${CAMERA_IDS.join(', ')}. Allowed strength values: ${STRENGTH_IDS.join(', ')}. Allowed transition values: ${TRANSITION_IDS.join(', ')}.`
+  ].join('\n\n')
+
+  const plan = await generateJson<VisualPlan>({ system, prompt, schema: VISUAL_SCHEMA, name: 'visuals' })
+  const answers = list<VisualScene>(plan.scenes).filter((s) => s && (str(s.setting) || str(s.action)))
+  if (!answers.length) throw new Error('Model tidak menghasilkan visual. Coba lagi atau pilih model lain di Pengaturan.')
+
+  // Match answers to scenes by number; anything unnumbered fills the remaining targets in order.
+  const byNumber = new Map<number, (typeof answers)[number]>()
+  const loose: typeof answers = []
+  for (const a of answers) {
+    const n = Number(a.scene)
+    if (Number.isInteger(n) && targets.some((t) => t.n === n) && !byNumber.has(n)) byNumber.set(n, a)
+    else loose.push(a)
+  }
+  const updates: SceneVisual[] = []
+  for (const t of targets) {
+    const a = byNumber.get(t.n) ?? loose.shift()
+    if (!a) continue
+    updates.push(toSceneVisual(t.clip, a))
+  }
+
+  applyVisuals(
+    projectId,
+    list<NonNullable<VisualPlan['characters']>[number]>(plan.characters)
+      .filter((c) => c && str(c.name))
+      .map((c) => ({ name: str(c.name), description: characterLook(c) })),
+    updates
+  )
+}
+
+function toSceneVisual(clip: Clip, a: NonNullable<VisualPlan['scenes']>[number]): SceneVisual {
+  const camera = str(a.camera) as CameraPresetId
+  const strength = str(a.strength) as MotionStrength
+  const transition = str(a.transition) as TransitionId
+  return {
+    clipId: clip.id,
+    visualPrompt: visualText(a),
+    characterNames: namesOf(a.characters),
+    cameraPreset: CAMERA_IDS.includes(camera) ? camera : clip.cameraPreset,
+    motionStrength: STRENGTH_IDS.includes(strength) ? strength : clip.motionStrength,
+    videoPrompt: str(a.motion),
+    transition: TRANSITION_IDS.includes(transition) ? transition : clip.transition
+  }
+}
+
+// ---------- further pictures inside a clip ----------
+
+const SHOTS_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  properties: {
+    pictures: {
+      type: 'array',
+      items: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          picture: { type: 'integer', description: 'The picture number asked for.' },
+          action: { type: 'string', description: 'English. Who does what in this picture, concrete and showable, matching its part of the narration.' },
+          framing: { type: 'string', description: 'English. Shot size and angle, different from the other pictures of the scene.' }
+        },
+        required: ['picture', 'action', 'framing']
+      }
+    }
+  },
+  required: ['pictures']
+}
+
+// Used when the story model is not available, so a picture can still be drawn.
+const FALLBACK_FRAMING = ['Close-up on the main subject, showing detail and emotion', 'Wide shot showing the whole place and its surroundings']
+
+/** The scene's labelled visual lines with the Action and Framing lines replaced (or added). */
+function withActionFraming(visual: string, action: string, framing: string): string {
+  const lines = visual.split('\n').filter((l) => l.trim() && !/^\s*(action|framing)\s*:/i.test(l))
+  let at = lines.findIndex((l) => /^\s*(wardrobe|avoid)\s*:/i.test(l))
+  if (at < 0) at = lines.length
+  return [...lines.slice(0, at), `Action: ${action}`, `Framing: ${framing}`, ...lines.slice(at)].join('\n')
+}
+
+/** The narration cut into `n` parts of about equal length, as the pictures share the clip's time evenly. */
+function narrationParts(text: string, n: number): string[] {
+  const words = stripVoiceTags(text).split(/\s+/).filter(Boolean)
+  return Array.from({ length: n }, (_, k) => words.slice(Math.round((words.length * k) / n), Math.round((words.length * (k + 1)) / n)).join(' '))
+}
+
+const writingShots = new Map<string, Promise<ClipShot[]>>()
+
+/**
+ * Describes the clip's further pictures that have no description yet: same place, characters and clothing as the
+ * scene, but each one shows what its part of the narration says, in another shot size. Concurrent calls for one
+ * clip share the work, so drawing pictures 2 and 3 at once asks the model once.
+ */
+export function writeShotPrompts(clipId: string): Promise<ClipShot[]> {
+  const running = writingShots.get(clipId)
+  if (running) return running
+  const work = (async (): Promise<ClipShot[]> => {
+    const clip = getClip(clipId)
+    const todo = clip.shots.map((s, i) => ({ s, n: i + 2 })).filter((x) => !x.s.prompt.trim())
+    if (!todo.length) return clip.shots
+    const project = getProject(clip.projectId)
+    const base = clip.visualPrompt.trim() || `Setting: ${clip.story || clip.title}`
+    const parts = narrationParts(clip.narration || clip.story, clip.shots.length + 1)
+    let answers: { picture?: unknown; action?: unknown; framing?: unknown }[] = []
+    try {
+      const plan = await generateJson<{ pictures?: unknown }>({
+        system: [
+          'You are the storyboard artist for a faceless YouTube video. One scene shows several still pictures one after another while the narrator speaks.',
+          'Picture 1 already exists. For each requested picture, describe the action and framing of a new still in the same scene: same place, same characters with the same clothing, same time of day.',
+          'Each picture shows what its part of the narration says, as a literal, showable moment. Use a clearly different shot size or angle from the other pictures (for example a close-up of hands or a face, a wide shot, an over-the-shoulder view), so the change is visible.',
+          'No readable text, signs or captions. Write in English.'
+        ].join('\n'),
+        prompt: [
+          `Visual style of the video: ${getStyle(project.styleId).name}. Frame format: ${project.aspectRatio === '9:16' ? 'vertical 9:16' : 'horizontal 16:9'}.`,
+          `Scene: ${clip.title}\nStory: ${clip.story || '(none)'}`,
+          `Picture 1 (already drawn):\n${base}`,
+          `Narration by picture (${languageOf(project.language)}):\n${parts.map((p, i) => `Picture ${i + 1}: ${p || '(silence)'}`).join('\n')}`,
+          `Describe pictures: ${todo.map((t) => t.n).join(', ')}.`
+        ].join('\n\n'),
+        schema: SHOTS_SCHEMA,
+        name: 'pictures'
+      })
+      answers = list(plan.pictures)
+    } catch {
+      // Without a story model the pictures still get a different framing of the same scene.
+    }
+    const fresh = getClip(clipId)
+    const shots = fresh.shots.map((s, i) => {
+      if (s.prompt.trim() || !todo.some((t) => t.s.id === s.id)) return s
+      const n = i + 2
+      const a = answers.find((x) => Number(x.picture) === n) ?? answers[todo.findIndex((t) => t.s.id === s.id)]
+      const action = str(a?.action) || (parts[n - 1] ? `Shows: ${parts[n - 1]}` : '')
+      const framing = str(a?.framing) || FALLBACK_FRAMING[(n - 2) % FALLBACK_FRAMING.length]
+      return { ...s, prompt: withActionFraming(base, action || 'The same moment from another angle', framing) }
+    })
+    patchClip(clipId, { shots })
+    emit.clip({ clipId, patch: { shots } })
+    return shots
+  })().finally(() => writingShots.delete(clipId))
+  writingShots.set(clipId, work)
+  return work
+}
+
+// ---------- background music ----------
+
+const MUSIC_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  properties: {
+    title: { type: 'string', description: 'Short English track title, max 40 characters.' },
+    style: {
+      type: 'string',
+      description:
+        'Suno "Style of Music" field: 6 to 12 comma-separated English tags covering genre, mood, main instruments, tempo in BPM and "instrumental". Max 180 characters.'
+    },
+    exclude: { type: 'string', description: 'Suno "Exclude styles" field: comma-separated English tags to avoid, such as vocals or anything that would fight the voice-over. Max 80 characters.' },
+    description: {
+      type: 'string',
+      description:
+        'One English paragraph (50 to 90 words) for any text-to-music AI: genre, mood, instruments, tempo, how the energy moves from the opening to the ending, instrumental with no vocals, sits under a narrator, and the target length.'
+    },
+    reason: { type: 'string', description: 'One sentence in Indonesian telling the creator why this music suits the video.' }
+  },
+  required: ['title', 'style', 'exclude', 'description', 'reason']
+}
+
+/** A prompt for background music that suits the story, to paste into Suno or another music AI. */
+export async function generateMusicPrompt(projectId: string): Promise<MusicPrompt> {
+  const b = getBundle(projectId)
+  const p = b.project
+  const clips = b.clips
+  if (!clips.some((c) => c.narration.trim() || c.story.trim()) && !p.synopsis.trim()) throw new Error('Naskah masih kosong.')
+  const durationSec = Math.max(10, Math.round(clips.reduce((n, c) => n + c.durationMs, 0) / 1000) || p.durationSec)
+  const style = getStyle(p.styleId)
+  const system = [
+    'You are a music supervisor for faceless YouTube storytelling videos.',
+    'You pick background music that supports a voice-over without competing with it: instrumental, no vocals or choirs with words, clear space in the mid range where the voice sits.',
+    'Match the setting and era of the story (for example gamelan or kendang colours for an old Javanese kingdom, orchestral for epic history, lo-fi for a calm explainer) and follow its emotional arc from the hook to the ending.',
+    'Write the music fields in English, because music AIs understand English best. Never name real artists or copyrighted songs.'
+  ].join(' ')
+  const scenes = clips
+    .map((c, i) => `${i + 1}. ${c.title}: ${c.story || c.narration}`.slice(0, 260))
+    .join('\n')
+  const prompt = [
+    `Video title: ${p.title || '(untitled)'}`,
+    `Idea: ${p.synopsis}`,
+    `Visual style: ${style.name}.`,
+    `Video length: about ${durationSec} seconds.`,
+    `Scenes:\n${scenes}`
+  ].join('\n\n')
+  const r = await generateJson<Partial<MusicPrompt>>({ system, prompt, schema: MUSIC_SCHEMA, name: 'music' })
+  const out: MusicPrompt = {
+    title: str(r.title),
+    style: str(r.style),
+    exclude: str(r.exclude),
+    description: str(r.description),
+    reason: str(r.reason),
+    durationSec
+  }
+  if (!out.style && !out.description) throw new Error('Model tidak menghasilkan prompt musik. Coba lagi.')
+  return out
+}
+
+// ---------- thumbnail ideas ----------
+
+const THUMBNAIL_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  properties: {
+    ideas: {
+      type: 'array',
+      description: 'Exactly 3 different thumbnail concepts.',
+      items: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          text: { type: 'string', description: 'Big title text on the thumbnail: 2 to 5 punchy words in the video language, no emoji, not the full video title.' },
+          prompt: {
+            type: 'string',
+            description:
+              'English prompt for the picture behind the text: one focal subject in a dramatic, curious moment from the story, a clear facial emotion, the setting and era, close or medium framing. No text in the image.'
+          },
+          characters: { type: 'array', items: { type: 'string' }, description: 'Names of recurring characters that appear in the picture.' },
+          why: { type: 'string', description: 'One short sentence in the video language: why this makes people click.' }
+        },
+        required: ['text', 'prompt', 'characters', 'why']
+      }
+    }
+  },
+  required: ['ideas']
+}
+
+/** Three thumbnail concepts (title text and picture prompt) from the script, for Step 5. */
+export async function generateThumbnailIdeas(projectId: string): Promise<ThumbnailIdea[]> {
+  const project = getProject(projectId)
+  const clips = clipsOf(projectId)
+  if (!clips.length) throw new Error('Naskah masih kosong. Susun naskahnya dulu.')
+  const known = charactersOf(projectId)
+  const system = [
+    'You design YouTube thumbnails that make people curious enough to click, without lying about the video.',
+    'Each concept pairs a very short title text with one picture. The text adds to the picture instead of describing it.',
+    `Write "text" and "why" in ${languageOf(project.language)} and "prompt" in English. Make the three concepts clearly different.`
+  ].join(' ')
+  const prompt = [
+    `Video title: ${project.title}`,
+    `Idea: ${project.synopsis.slice(0, 1500)}`,
+    known.length ? `Recurring characters:\n${known.map((c) => `- ${c.name}: ${c.description}`).join('\n')}` : 'There are no recurring characters.',
+    `Scenes:\n${clips.map((c, i) => `${i + 1}. ${c.title}: ${c.story || c.narration}`.slice(0, 220)).join('\n')}`
+  ].join('\n\n')
+  const r = await generateJson<{ ideas?: unknown }>({ system, prompt, schema: THUMBNAIL_SCHEMA, name: 'thumbnail_ideas' })
+  const ideas = list<Record<string, unknown>>(r.ideas)
+    .filter((i) => i && str(i.text) && str(i.prompt))
+    .map((i) => ({ text: str(i.text), prompt: str(i.prompt), characters: namesOf(i.characters), why: str(i.why) }))
+  if (!ideas.length) throw new Error('Model tidak menghasilkan ide thumbnail. Coba lagi atau pilih model lain di Pengaturan.')
+  return ideas.slice(0, 3)
+}
+
+// ---------- opening hook ----------
+
+const HOOK_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  properties: {
+    hooks: {
+      type: 'array',
+      description: 'Exactly 3 alternative opening lines, each a different kind.',
+      items: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          text: {
+            type: 'string',
+            description: 'The narration for scene 1: at most 2 short sentences and about 25 words, spoken in 5 to 8 seconds. No vocal tags, no emoji.'
+          },
+          kind: { type: 'string', description: 'Kind of hook in the video language, 1 to 3 words, e.g. a question, a surprising fact, a mystery, a bold promise.' },
+          why: { type: 'string', description: 'One short sentence in the video language: why it keeps viewers watching.' }
+        },
+        required: ['text', 'kind', 'why']
+      }
+    }
+  },
+  required: ['hooks']
+}
+
+/** Three opening lines for scene 1: most viewers leave in the first seconds, so the first line has to pull them in. */
+export async function generateHooks(projectId: string): Promise<HookIdea[]> {
+  const project = getProject(projectId)
+  const clips = clipsOf(projectId)
+  if (!clips.length) throw new Error('Naskah masih kosong. Susun naskahnya dulu.')
+  const system = [
+    'You write the first line of a faceless YouTube video: the 5 seconds that decide whether people keep watching.',
+    'Each option opens a curiosity gap the next scenes really answer. Never promise or claim what the story does not contain.',
+    `Write in ${languageOf(project.language)}, in the same voice as the narration. Make the three options clearly different kinds.`
+  ].join(' ')
+  const prompt = [
+    `Video title: ${project.title}`,
+    `Idea: ${project.synopsis.slice(0, 1500)}`,
+    `Current opening narration (scene 1): ${stripVoiceTags(clips[0].narration) || '(empty)'}`,
+    `The story that follows:\n${clips
+      .slice(0, 8)
+      .map((c, i) => `${i + 1}. ${c.title}: ${c.story || stripVoiceTags(c.narration)}`.slice(0, 220))
+      .join('\n')}`
+  ].join('\n\n')
+  const r = await generateJson<{ hooks?: unknown }>({ system, prompt, schema: HOOK_SCHEMA, name: 'hooks' })
+  const hooks = list<Record<string, unknown>>(r.hooks)
+    .filter((h) => h && str(h.text))
+    .map((h) => ({ text: str(h.text), kind: str(h.kind) || 'Pembuka', why: str(h.why) }))
+  if (!hooks.length) throw new Error('Model tidak menghasilkan pilihan pembuka. Coba lagi atau pilih model lain di Pengaturan.')
+  return hooks.slice(0, 3)
+}
+
+// ---------- fact check ----------
+
+const FACT_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  properties: {
+    claims: {
+      type: 'array',
+      description: 'Every checkable factual statement in the script, in scene order. Empty when there is none.',
+      items: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          scene: { type: 'integer', description: 'Scene number where the statement appears.' },
+          claim: { type: 'string', description: 'The statement as the script makes it, short, in the video language.' },
+          verdict: {
+            type: 'string',
+            enum: ['likely', 'check', 'doubtful'],
+            description: 'likely = matches well-established knowledge; check = plausible but worth looking up; doubtful = probably wrong, disputed or unknowable.'
+          },
+          note: { type: 'string', description: 'In the video language: what is known about it, or what is wrong or uncertain. One or two sentences.' },
+          query: { type: 'string', description: 'A web search query to verify it, with the key names, places and dates.' }
+        },
+        required: ['scene', 'claim', 'verdict', 'note', 'query']
+      }
+    }
+  },
+  required: ['claims']
+}
+
+const VERDICTS = ['likely', 'check', 'doubtful'] as const
+
+/**
+ * The script's checkable facts (dates, names, numbers, places, events) with a verdict and a search query, so a
+ * history or science video can be verified before upload. Links are left to the user: models invent them.
+ * Claims the user already checked keep their source and tick when they come back unchanged.
+ */
+export async function generateFactCheck(projectId: string): Promise<FactCheck> {
+  const project = getProject(projectId)
+  const clips = clipsOf(projectId)
+  if (!clips.length) throw new Error('Naskah masih kosong. Susun naskahnya dulu.')
+  const system = [
+    'You are a careful fact checker for an educational YouTube video. List the statements a viewer could look up:',
+    'dates and years, names of people and places, numbers, events, cause and effect, and scientific or historical facts.',
+    'Skip what is clearly dramatized or invented for the story (a character\'s thoughts, made-up dialogue) unless it is presented as fact.',
+    'Judge each one honestly; say "doubtful" when it is wrong, disputed or cannot be known. Never give links or cite sources you are unsure of.',
+    `Write "claim" and "note" in ${languageOf(project.language)}.`
+  ].join(' ')
+  const prompt = [
+    `Video title: ${project.title}`,
+    `Script:\n${clips.map((c, i) => `Scene ${i + 1}: ${c.title}\nStory: ${c.story || '(none)'}\nNarration: ${stripVoiceTags(c.narration) || '(none)'}`).join('\n\n')}`
+  ].join('\n\n')
+  const r = await generateJson<{ claims?: unknown }>({ system, prompt, schema: FACT_SCHEMA, name: 'fact_check' })
+  const before = project.editor.factCheck?.claims ?? []
+  const claims: FactClaim[] = list<Record<string, unknown>>(r.claims)
+    .filter((c) => c && str(c.claim))
+    .map((c) => {
+      const claim = str(c.claim)
+      const scene = Math.min(clips.length, Math.max(1, Math.round(Number(c.scene)) || 1))
+      const verdict = VERDICTS.find((v) => v === str(c.verdict)) ?? 'check'
+      const old = before.find((b) => b.claim.trim().toLowerCase() === claim.toLowerCase())
+      return { id: old?.id ?? randomUUID(), scene, claim, verdict, note: str(c.note), query: str(c.query) || claim, source: old?.source ?? '', done: old?.done ?? false }
+    })
+    .sort((a, b) => a.scene - b.scene)
+  return { checkedAt: Date.now(), claims }
+}

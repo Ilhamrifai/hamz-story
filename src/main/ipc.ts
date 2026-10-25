@@ -1,0 +1,362 @@
+import { randomUUID } from 'node:crypto'
+import { copyFileSync, existsSync, mkdirSync } from 'node:fs'
+import { basename, dirname, extname, join } from 'node:path'
+import { app, BrowserWindow, clipboard, dialog, ipcMain, shell } from 'electron'
+import type {
+  ApiProvider,
+  AppSettings,
+  AspectRatio,
+  ExportOptions,
+  KeyTestResult,
+  ModelSource,
+  NewProjectInput,
+  ProjectSnapshot,
+  ThumbnailDesign,
+  TtsProvider,
+  VoiceOption,
+  WordTiming
+} from '@shared/types'
+import { startExport } from './exporter'
+import { uploadKitPath } from './uploadKit'
+import { createFromPreset, listPresets, removePreset, savePreset } from './presets'
+import { createShorts, suggestShorts } from './shorts'
+import { prepareVoiceFx } from './voiceFx'
+import {
+  estimateCredits,
+  forgetEstimates,
+  generateCharacterSheet,
+  generateClipImage,
+  generateClipTts,
+  generateClipVideo,
+  generateMissingImages,
+  generateShotImage,
+  generateMissingVideos,
+  generateMissingTts,
+  generateThumbnailImage,
+  IMPORT_EXTENSIONS,
+  importClipMedia,
+  setActiveAsset
+} from './generation'
+import { cancelJob } from './jobs'
+import { generateNarration, syncCaptions } from './narration'
+import { cancelDownload, downloadModel, openModelFolder, removeModel, whisperStatus } from './whisper'
+import { cancelUpscalerDownload, downloadUpscaler, openUpscalerFolder, removeUpscaler, upscaleBy, upscalerStatus } from './upscaler'
+import { getStyle } from '@shared/styles'
+import { assetAbsPath } from './paths'
+import { copyVisual, detachVoice, setShots, splitClip } from './editing'
+import { emit } from './events'
+import {
+  createProject,
+  duplicateProject,
+  getAsset,
+  getBundle,
+  getProject,
+  insertAsset,
+  listProjects,
+  removeProject,
+  saveSnapshot,
+  updateAssetMeta
+} from './repo'
+import { clearSecret, keyStatuses, recordCheck, setSecret } from './secrets'
+import { dropCache, getSettings, setSettings } from './settings'
+import { probeDurationMs, probeSize } from './services/audio'
+import * as eleven from './services/elevenlabs'
+import * as gemini from './services/gemini'
+import * as hf from './services/higgsfield'
+import { KEY_OVER_HTTP, sendsKeySafely } from './services/http'
+import * as llm from './services/llm'
+import * as openaiImage from './services/openaiImage'
+import { generateFactCheck, generateHooks, generateScript, generateVisuals, generateMusicPrompt, generateThumbnailIdeas } from './story'
+import { assetDataUrl, importThumbnailBackground, saveThumbnail } from './thumbnail'
+
+
+type Handler = (...args: any[]) => unknown
+
+function handle(channel: string, fn: Handler): void {
+  ipcMain.handle(channel, async (_e, ...args) => {
+    try {
+      return await fn(...args)
+    } catch (e) {
+      // Only the message crosses the IPC boundary; keep it readable for the user.
+      throw new Error((e as Error)?.message ?? String(e))
+    }
+  })
+}
+
+async function testProvider(provider: ApiProvider, key?: string): Promise<KeyTestResult> {
+  if (provider === 'higgsfield') return hf.testCredentials(key)
+  if (provider === 'elevenlabs') return eleven.testKey(key)
+  if (provider === 'gemini-tts') return gemini.testKey(key, 'tts')
+  if (provider === 'openai-image') return openaiImage.testEndpoint(undefined, key)
+  return llm.testLlm(provider, key)
+}
+
+/** Narration models and voices are listed with whichever Gemini key narration uses, so either key change can alter them. */
+function forgetNarrationLists(provider: ApiProvider): void {
+  if (provider !== 'gemini' && provider !== 'gemini-tts') return
+  dropCache('models:gemini-tts')
+  dropCache('voices:gemini')
+}
+
+function defaultExportFolder(): string {
+  return getSettings().exportFolder ?? join(app.getPath('videos'), 'Bang Story')
+}
+
+export function registerIpc(): void {
+  handle('projects:list', () => listProjects())
+  handle('projects:create', async (input: NewProjectInput) => getBundle((input.presetId ? await createFromPreset(input) : createProject(input)).id))
+  handle('presets:list', () => listPresets())
+  handle('voiceFx:prepare', (projectId: string) => prepareVoiceFx(projectId))
+  handle('shorts:suggest', (projectId: string) => suggestShorts(projectId))
+  handle('shorts:create', (projectId: string, clipIds: string[], title: string) =>
+    createShorts(projectId, Array.isArray(clipIds) ? clipIds.map(String) : [], String(title ?? ''))
+  )
+  handle('presets:save', (projectId: string, name: string) => savePreset(projectId, String(name ?? '')))
+  handle('presets:remove', (id: string) => removePreset(id))
+  handle('projects:get', (id: string) => getBundle(id))
+  handle('projects:save', (snap: ProjectSnapshot) => ({ updatedAt: saveSnapshot(snap) }))
+  handle('projects:remove', (id: string) => removeProject(id))
+  handle('projects:duplicate', (id: string) => duplicateProject(id))
+
+  handle('story:script', (projectId: string) => generateScript(projectId))
+  handle('story:musicPrompt', (projectId: string) => generateMusicPrompt(projectId))
+  handle('story:thumbnailIdeas', (projectId: string) => generateThumbnailIdeas(projectId))
+  handle('story:hooks', (projectId: string) => generateHooks(projectId))
+  handle('story:factCheck', (projectId: string) => generateFactCheck(projectId))
+  handle('generate:thumbnail', (projectId: string, prompt: string, characterIds: string[]) =>
+    generateThumbnailImage(projectId, String(prompt ?? ''), Array.isArray(characterIds) ? characterIds.map(String) : [])
+  )
+  handle('assets:dataUrl', (assetId: string) => assetDataUrl(String(assetId)))
+  handle('assets:saveAs', async (assetId: string, fileName: string, scale?: number) => {
+    const a = getAsset(String(assetId))
+    if (!a || !['image', 'video', 'thumbnail'].includes(a.kind)) throw new Error('File tidak ditemukan')
+    const by: 1 | 2 | 4 = a.kind === 'image' && (scale === 2 || scale === 4) ? scale : 1
+    // Real-ESRGAN writes PNG, so a sharpened copy is saved as PNG whatever the source was.
+    const ext = by > 1 ? '.png' : extname(a.localPath).toLowerCase()
+    // Only a plain name from the renderer; the folder comes from the save dialog.
+    const name = (String(fileName || 'gambar').replace(/[<>:"/\\|?*]+/g, '-').trim() || 'gambar') + (by > 1 ? `-${by}x` : '') + ext
+    // Ask where first, so a canceled dialog does not cost an upscale.
+    const res = await dialog.showSaveDialog(BrowserWindow.getFocusedWindow()!, {
+      title: a.kind === 'video' ? 'Simpan video' : 'Simpan gambar',
+      defaultPath: join(app.getPath('downloads'), name),
+      filters: [{ name: a.kind === 'video' ? 'Video' : 'Gambar', extensions: [ext.slice(1)] }]
+    })
+    if (res.canceled || !res.filePath) return null
+    const realistic = getStyle(getProject(a.projectId).styleId).category === 'realistis'
+    const src = by === 1 ? assetAbsPath(a.projectId, a.localPath) : await upscaleBy(a, by, realistic)
+    copyFileSync(src, res.filePath)
+    return res.filePath
+  })
+  handle('assets:saveThumbnail', (projectId: string, dataUrl: string, design: ThumbnailDesign) => saveThumbnail(projectId, String(dataUrl), design))
+  handle('assets:importThumbnailBackground', async (projectId: string) => {
+    const win = BrowserWindow.getFocusedWindow()
+    const res = await dialog.showOpenDialog(win!, {
+      title: 'Pilih gambar latar thumbnail',
+      filters: [{ name: 'Gambar', extensions: [...IMPORT_EXTENSIONS.image] }],
+      properties: ['openFile']
+    })
+    if (res.canceled || !res.filePaths[0]) return null
+    return importThumbnailBackground(projectId, res.filePaths[0])
+  })
+  handle('story:visuals', (projectId: string, mode: 'missing' | 'all') => generateVisuals(projectId, mode === 'all' ? 'all' : 'missing'))
+
+  handle('generate:clipImage', (clipId: string, aspect?: AspectRatio) =>
+    generateClipImage(clipId, aspect === '16:9' || aspect === '9:16' ? aspect : undefined)
+  )
+  handle('generate:shotImage', (clipId: string, shotId: string) => generateShotImage(clipId, String(shotId)))
+  handle('generate:clipVideo', (clipId: string) => generateClipVideo(clipId))
+  handle('generate:clipTts', (clipId: string) => generateClipTts(clipId))
+  handle('generate:characterSheet', (characterId: string) => generateCharacterSheet(characterId))
+  handle('generate:missingImages', (projectId: string) => generateMissingImages(projectId))
+  handle('generate:missingVideos', (projectId: string) => generateMissingVideos(projectId))
+  handle('generate:missingTts', (projectId: string) => generateMissingTts(projectId))
+  handle('generate:narration', (projectId: string, mode: 'missing' | 'all') => generateNarration(projectId, mode === 'all' ? 'all' : 'missing'))
+  handle('generate:syncCaptions', (projectId: string, mode?: 'stale' | 'all') => syncCaptions(projectId, mode === 'all' ? 'all' : 'stale'))
+
+  handle('whisper:status', () => whisperStatus())
+  // The download runs in the background and reports through whisper events.
+  handle('whisper:download', () => {
+    void downloadModel().catch(() => {})
+  })
+  handle('whisper:cancel', () => cancelDownload())
+  handle('whisper:remove', () => removeModel())
+  handle('whisper:openFolder', () => openModelFolder())
+  handle('upscaler:status', () => upscalerStatus())
+  // Like Whisper's: the download runs in the background and reports through upscaler events.
+  handle('upscaler:download', () => {
+    void downloadUpscaler().catch(() => {})
+  })
+  handle('upscaler:cancel', () => cancelUpscalerDownload())
+  handle('upscaler:remove', () => removeUpscaler())
+  handle('upscaler:openFolder', () => openUpscalerFolder())
+  handle('generate:cancel', (jobId: string) => cancelJob(jobId))
+  handle('generate:estimate', (kind: 'image' | 'video', modelId: string, aspect: AspectRatio, seconds?: number, resolution?: string | null) =>
+    estimateCredits(kind, modelId, aspect, seconds, resolution)
+  )
+
+  handle('assets:setActive', (clipId: string, assetId: string) => setActiveAsset(clipId, assetId))
+  handle('clips:split', (clipId: string, atMs: number) => splitClip(clipId, Number(atMs)))
+  handle('clips:detachVoice', (clipId: string) => detachVoice(clipId))
+  handle('clips:copyVisual', (clipId: string, direction: number) => copyVisual(clipId, direction < 0 ? -1 : 1))
+  handle('clips:setShots', (clipId: string, shots: { id: string; prompt: string }[]) => setShots(clipId, Array.isArray(shots) ? shots : []))
+  // Caption text fixed by hand in the editor; the words keep their times.
+  handle('assets:setWords', (assetId: string, words: WordTiming[]) => {
+    const a = getAsset(assetId)
+    if (!a || a.kind !== 'audio') throw new Error('Suara klip tidak ditemukan')
+    const clean = (Array.isArray(words) ? words : [])
+      .filter((w) => w && typeof w.text === 'string' && w.text.trim() && Number.isFinite(w.start) && Number.isFinite(w.end))
+      .map((w) => ({ text: w.text.trim(), start: Math.max(0, w.start), end: Math.max(w.start, w.end) }))
+    updateAssetMeta(a.id, { ...a.meta, words: clean, editedWords: true })
+    const fresh = getAsset(a.id)!
+    emit.asset(fresh)
+    return fresh
+  })
+  handle('assets:pickMusic', async (projectId: string) => {
+    const win = BrowserWindow.getFocusedWindow()
+    const res = await dialog.showOpenDialog(win!, {
+      title: 'Pilih musik latar',
+      filters: [{ name: 'Audio', extensions: ['mp3', 'wav', 'm4a', 'ogg'] }],
+      properties: ['openFile']
+    })
+    if (res.canceled || !res.filePaths[0]) return null
+    getProject(projectId)
+    const src = res.filePaths[0]
+    const rel = `music/${randomUUID()}${extname(src).toLowerCase()}`
+    const abs = assetAbsPath(projectId, rel)
+    mkdirSync(dirname(abs), { recursive: true })
+    copyFileSync(src, abs)
+    const durationMs = await probeDurationMs(abs).catch(() => null)
+    return insertAsset({
+      projectId,
+      kind: 'music',
+      provider: 'local',
+      prompt: src.split(/[\\/]/).pop() ?? 'musik',
+      localPath: rel,
+      durationMs
+    })
+  })
+
+  handle('assets:importClip', async (clipId: string, kind: 'image' | 'video', shotId?: string) => {
+    // A further picture of a clip is always a still.
+    const video = kind === 'video' && !shotId
+    const win = BrowserWindow.getFocusedWindow()
+    const res = await dialog.showOpenDialog(win!, {
+      title: video ? 'Pilih video untuk klip ini' : 'Pilih gambar untuk klip ini',
+      filters: [{ name: video ? 'Video' : 'Gambar', extensions: [...IMPORT_EXTENSIONS[video ? 'video' : 'image']] }],
+      properties: ['openFile']
+    })
+    if (res.canceled || !res.filePaths[0]) return null
+    return importClipMedia(clipId, video ? 'video' : 'image', res.filePaths[0], typeof shotId === 'string' ? shotId : undefined)
+  })
+
+  handle('assets:pickImage', async (projectId: string) => {
+    const win = BrowserWindow.getFocusedWindow()
+    const res = await dialog.showOpenDialog(win!, {
+      title: 'Pilih gambar logo atau watermark',
+      filters: [{ name: 'Gambar', extensions: ['png', 'jpg', 'jpeg', 'webp'] }],
+      properties: ['openFile']
+    })
+    if (res.canceled || !res.filePaths[0]) return null
+    getProject(projectId)
+    const src = res.filePaths[0]
+    const rel = `overlays/${randomUUID()}${extname(src).toLowerCase()}`
+    const abs = assetAbsPath(projectId, rel)
+    mkdirSync(dirname(abs), { recursive: true })
+    copyFileSync(src, abs)
+    const size = await probeSize(abs).catch(() => null)
+    if (!size) throw new Error('Gambar tidak bisa dibaca. Pakai file PNG, JPG, atau WebP.')
+    return insertAsset({
+      projectId,
+      kind: 'overlay',
+      provider: 'local',
+      prompt: basename(src),
+      localPath: rel,
+      width: size.width,
+      height: size.height
+    })
+  })
+
+  handle('settings:get', () => getSettings())
+  handle('settings:set', (patch: Partial<AppSettings>) => setSettings(patch))
+  handle('settings:keys', () => keyStatuses())
+  handle('settings:setKey', async (provider: ApiProvider, key: string) => {
+    const clean = key.trim()
+    if (!clean) throw new Error('Kunci masih kosong')
+    setSecret(provider, clean)
+    dropCache(`models:${provider}`)
+    forgetNarrationLists(provider)
+    if (provider === 'higgsfield') forgetEstimates()
+    const result = await testProvider(provider, clean)
+    recordCheck(provider, result.ok, result.message)
+    return result
+  })
+  handle('settings:setCustom', async (baseUrl: string, key: string) => {
+    const url = baseUrl.trim().replace(/\/+$/, '')
+    if (!/^https?:\/\/[^\s]+$/i.test(url)) throw new Error('Alamat endpoint harus diawali http:// atau https://')
+    if (key.trim() && !sendsKeySafely(url)) throw new Error(KEY_OVER_HTTP)
+    setSettings({ customBaseUrl: url })
+    if (key.trim()) setSecret('custom', key.trim())
+    dropCache('models:custom')
+    const result = await llm.testLlm('custom', key.trim() || undefined, url)
+    recordCheck('custom', result.ok, result.message)
+    return result
+  })
+  handle('settings:setImageEndpoint', async (baseUrl: string, key: string) => {
+    const url = baseUrl.trim().replace(/\/+$/, '')
+    if (!/^https?:\/\/[^\s]+$/i.test(url)) throw new Error('Alamat endpoint harus diawali http:// atau https://')
+    if (key.trim() && !sendsKeySafely(url)) throw new Error(KEY_OVER_HTTP)
+    setSettings({ imageBaseUrl: url })
+    if (key.trim()) setSecret('openai-image', key.trim())
+    dropCache(`models:openai-image:${url}`)
+    const result = await openaiImage.testEndpoint(url, key.trim() || undefined)
+    recordCheck('openai-image', result.ok, result.message)
+    return result
+  })
+  handle('settings:clearKey', (provider: ApiProvider) => {
+    clearSecret(provider)
+    dropCache(`models:${provider}`)
+    forgetNarrationLists(provider)
+    if (provider === 'higgsfield') forgetEstimates()
+    if (provider === 'custom') setSettings({ customBaseUrl: '' })
+    if (provider === 'openai-image') setSettings({ imageBaseUrl: '' })
+  })
+  handle('models:list', (source: ModelSource, refresh?: boolean) => llm.listModels(source, !!refresh))
+  handle('settings:testKey', async (provider: ApiProvider) => {
+    const result = await testProvider(provider).catch((e): KeyTestResult => ({ ok: false, message: (e as Error).message }))
+    recordCheck(provider, result.ok, result.message)
+    return result
+  })
+  handle('settings:voices', async (provider: TtsProvider): Promise<VoiceOption[]> => {
+    if (provider === 'gemini') return gemini.listVoices()
+    return eleven.listVoices()
+  })
+
+  handle('export:start', (projectId: string, opts: ExportOptions) => startExport(projectId, opts))
+  handle('export:defaultFolder', () => defaultExportFolder())
+  handle('export:pickFolder', async () => {
+    const win = BrowserWindow.getFocusedWindow()
+    const res = await dialog.showOpenDialog(win!, {
+      title: 'Pilih folder ekspor',
+      defaultPath: defaultExportFolder(),
+      properties: ['openDirectory', 'createDirectory']
+    })
+    if (res.canceled || !res.filePaths[0]) return null
+    setSettings({ exportFolder: res.filePaths[0] })
+    return res.filePaths[0]
+  })
+  handle('export:reveal', (path: string) => shell.showItemInFolder(path))
+  // Only the kit beside an exported video, never an arbitrary path from the renderer.
+  handle('export:openUploadKit', async (videoPath: string) => {
+    if (!/\.mp4$/i.test(String(videoPath))) return false
+    const kit = uploadKitPath(videoPath)
+    if (!existsSync(kit)) return false
+    return (await shell.openPath(kit)) === ''
+  })
+
+  handle('app:version', () => app.getVersion())
+  handle('app:copyText', (text: string) => clipboard.writeText(String(text)))
+  handle('app:openExternal', (url: string) => {
+    if (/^https:\/\//i.test(url)) return shell.openExternal(url)
+    return undefined
+  })
+}

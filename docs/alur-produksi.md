@@ -1,0 +1,160 @@
+# Alur produksi
+
+Satu proyek melewati empat langkah (`Project.step`): **1 Ide → 2 Naskah → 3 Storyboard → 4 Editor**, lalu ekspor.
+
+```
+Ide cerita ──LLM──► Naskah (adegan + narasi) ──LLM──► Rencana visual per adegan
+                                                     │
+            ┌────────────────────────────────────────┼─────────────────────────┐
+            ▼                                         ▼                         ▼
+   Lembar karakter (Higgsfield)          Gambar klip (Higgsfield)       Narasi satu rekaman (TTS)
+            └────────── referensi ──────────────────►│                         │
+                                                     ▼                         ▼
+                                          Video AI (opsional)        Potong per adegan + Whisper
+                                                     └──────────► Editor ◄─────┘
+                                                                     │
+                                                                  FFmpeg → MP4
+```
+
+## 1. Ide → naskah (`generateScript`, `src/main/story.ts`)
+
+- Masukan: sinopsis, target durasi, bahasa.
+- Jumlah adegan: `clipCountFor(durasi)` = sekitar satu adegan per 5,5 detik (minimal 3).
+- Skema JSON keluaran: `{ title, scenes: [{ title, story, narration }] }`.
+- Narasi 10–18 kata per adegan dan boleh memakai satu dua tag ekspresi berbahasa Inggris (`<short pause>`,
+  `<long pause>`, `<chuckles>`, `<sigh>`, `<gasp>`, `<whispers>`). Daftar tag: `VOICE_TAGS` di `shared/speech.ts`.
+- Hasil disimpan dengan `replaceScript`. Durasi awal tiap klip diperkirakan dari jumlah kata
+  (`estimateNarrationMs`: sekitar 2,6 kata per detik).
+
+Di langkah **Naskah** pengguna boleh mengubah, menambah, menghapus, dan mengurutkan adegan.
+
+## 2. Naskah → rencana visual (`generateVisuals`)
+
+Skema JSON keluaran:
+
+```
+world                         satu kalimat dunia cerita (tempat, era, teknologi, siapa orangnya)
+characters[]                  { name, identity (tubuh/wajah, tanpa baju), outfit (baju bawaan) }
+scenes[]                      { scene, setting, action, wardrobe[{name, source: reference|custom, outfit}],
+                                framing, avoid, characters[], camera, strength, motion, transition }
+```
+
+Aturan penting di system prompt (dibuat setelah gambar keluar tidak sesuai cerita):
+
+1. Setiap adegan berdiri sendiri: dunia/planet/era selalu disebut, karena model gambar tidak membaca naskah.
+2. Narasi yang umum diubah jadi momen konkret yang bisa digambar.
+3. Orang disebut "human"; kata yang bisa dibaca sebagai makhluk fantasi ("Martian", "alien", "-born") dilarang.
+4. Baju harus cocok dengan tempatnya; "custom" untuk baju khusus adegan, "reference" untuk baju bawaan pemeran.
+
+`visualText()` menyusun prompt berlabel yang disimpan di `clip.visualPrompt` dan bisa diedit pengguna:
+
+```
+Setting: ...
+Action: ...
+Wardrobe: Leo - custom for this scene: light-blue scrubs; the teenager - custom for this scene: grey tunic
+Framing: ...
+Avoid: Earth landscape, aliens, spacesuits indoors
+```
+
+Mode `missing` hanya menyusun adegan yang naskahnya berubah sejak rencana terakhir (`needsVisual`); mode `all`
+menyusun ulang semuanya. Pemeran lama tidak ditimpa; pemeran baru ditambahkan berdasarkan nama.
+
+## 3. Gambar, lembar karakter, video (`src/main/generation.ts`)
+
+- **Lembar karakter** (`sheetPrompt`): gaya + deskripsi pemeran, tampak depan/tiga perempat/samping, latar polos.
+  Dibuat lebih dulu kalau model gambar menerima referensi (`maxRefs(model) > 0`).
+- **Gambar klip** (`clipPrompt`): adegan dulu, lalu pemeran (tubuh dari lembar karakter, baju mengikuti baris
+  `Wardrobe`), lalu gaya visual, lalu baris `Avoid` sebagai "Must not appear", lalu format frame. Lembar karakter
+  dikirim sebagai gambar referensi.
+- **Video AI** (`generateClipVideo`): gambar klip + `videoPrompt` (atau prompt cadangan). Setiap prompt video
+  diakhiri `NO_MUSIC` ("Silent clip: no background music...") dan audio dimatikan lewat parameter kalau
+  modelnya punya (`sound: off`, `generate_audio: false`). Durasi video = durasi terpendek model yang menutup
+  panjang klip (`fitDuration`), resolusi dari `project.videoResolution`.
+- Hasil diunduh ke folder proyek, dicatat di `assets`, lalu klip diperbarui lewat `attachToClip` (`patchClip` +
+  `emit.clip`; gambar klip pertama jadi sampul, video memindah klip ke mode `video`).
+- **Versi format lain** (`generateClipImage(clipId, aspect)`): gambar klip bisa dibuat dalam format lain (9:16 untuk
+  Shorts di proyek 16:9, atau sebaliknya). Formatnya dicatat di `asset.meta.aspect`; gambar yang formatnya tidak sama
+  dengan proyek **tidak** dipasang ke klip (`attachResult`), hanya disimpan sebagai versi untuk diunduh atau dipakai di
+  salinan proyek berformat itu. Strip versi di Storyboard hanya menampilkan gambar berformat proyek.
+- **Salin visual** (`copyVisual` di `editing.ts`, IPC `clips:copyVisual`): gambar klip (plus video AI-nya, atau gerak
+  kameranya) dipasang ke klip kiri/kanan sebagai aset baru yang memakai file yang sama (file hanya dihapus bersama
+  proyeknya).
+- **Unduh** (IPC `assets:saveAs`, menu `DownloadMenu`): file asli ke folder pilihan pengguna, atau gambar 2×/4× yang
+  digambar ulang Real-ESRGAN (`upscaleBy` di `upscaler.ts`, PNG, di-cache di `upscaled/`). Dialog simpan dibuka dulu
+  supaya batal tidak membuang waktu upscale. Gaya realistis memakai `realesrgan-x4plus` (hanya 4×; 2× = hasil 4×
+  diperkecil) dan jauh lebih lambat daripada model ilustrasi.
+- **Impor sendiri** (`importClipMedia`, IPC `assets:importClip`): tombol *Impor gambar* / *Impor video* di panel
+  klip Storyboard, untuk gambar atau video buatan aplikasi lain (misalnya ChatGPT/Sora) tanpa kunci Higgsfield.
+  File disalin ke `images/` atau `videos/` dengan `provider: 'local'` dan dipasang lewat `attachToClip` yang
+  sama, jadi masuk riwayat versi dan diekspor seperti hasil generate. Format dibatasi ke yang bisa diputar
+  pratinjau dan ekspor (`IMPORT_EXTENSIONS`: PNG/JPG/WebP, MP4); file yang tidak terbaca FFmpeg dihapus lagi.
+
+- **Beberapa gambar dalam satu klip** (`Clip.shots`, panel *Gambar dalam klip* di `ClipShots.tsx`): klip diam bisa
+  menampilkan 2 atau 3 gambar bergantian. Gambar ke-2/ke-3 dibuat dengan `generateShotImage` (job `image` dengan
+  `shotId`) atau diimpor (`importClipMedia(..., shotId)`). Kalau prompt-nya masih kosong, `writeShotPrompts`
+  (`story.ts`) meminta LLM menulis baris `Action`/`Framing` baru dari bagian narasi gambar itu, sementara `Setting`,
+  `Wardrobe`, dan `Avoid` tetap dari prompt klip. Kalau LLM gagal, dipakai framing cadangan (close-up, wide shot).
+  Rencana visual baru mengosongkan prompt gambar tambahan (`applyVisuals`) agar ditulis ulang dari rencana baru.
+  *Generate N gambar* di toolbar juga membuat gambar tambahan yang belum ada.
+
+Detail API dan katalog model: [layanan-ai.md](layanan-ai.md).
+
+## 4. Narasi (`src/main/narration.ts`)
+
+Suara dibuat **dalam satu rekaman utuh** untuk banyak adegan sekaligus, lalu dipotong per adegan, supaya suara
+dan intonasinya konsisten. (Rekaman per klip menghasilkan suara yang sedikit berbeda tiap klip.)
+
+- **Gemini TTS**: adegan digabung dengan `<long pause>` di antaranya, per bagian maksimal sekitar 240 detik
+  (`GEMINI_PART_SEC`).
+- **ElevenLabs**: per bagian maksimal 2.400 karakter (`ELEVEN_PART_CHARS`), dengan `previous_text`/`next_text`
+  agar intonasi bersambung. Waktu per kata datang dari API (alignment).
+- **Titik potong antar-adegan**:
+  - dengan Whisper: `cutsFromWords` (`cuts.ts`) memotong di jeda yang tumpang-tindih dengan celah antara kata
+    terakhir satu adegan dan kata pertama adegan berikutnya, tidak pernah di tengah kata;
+  - tanpa Whisper: `chooseCuts`, pemrograman dinamis atas jeda dari `silencedetect` FFmpeg dan perkiraan posisi
+    dari panjang teks.
+- Setiap potongan disimpan sebagai WAV dengan `meta.words`, dan durasi klip diatur ke panjang potongannya.
+  Potongan suara (`voiceInMs` dll.) direset.
+
+## 5. Caption akurat (Whisper lokal)
+
+- `src/main/whisper.ts` menjalankan `whisper-cli.exe` dengan model **Whisper Small** (487.601.967 byte, dicek
+  SHA-256, diunduh ke `models/whisper`).
+- Argumen: `-ml 1 -sow` (satu kata per segmen), `-ojf` (JSON lengkap), `-nfa -dtw small` (waktu kata dari
+  DTW). **Tanpa `--prompt`**: prompt berisi naskah membuat Whisper berhalusinasi mengulang kata.
+- `align.ts` mencocokkan kata **naskah** ke kata yang didengar Whisper (edit distance). Ejaan caption tetap dari
+  naskah; hanya waktunya dari Whisper.
+- Berjalan otomatis setelah narasi Gemini (`whisperAuto`), atau manual lewat tab Caption
+  (`syncCaptions`, mode `stale`/`all`). Hasil ditandai `meta.timedBy = 'whisper-dtw'`.
+
+## Alat naskah (`src/main/story.ts`, `renderer/.../ScriptTools.tsx`)
+
+- **Pembuka 5 detik** (`generateHooks`, IPC `story:hooks`): 3 kalimat pembuka alternatif untuk adegan 1 (pertanyaan,
+  fakta mengejutkan, misteri, …). Dipakai dengan mengganti narasi adegan 1; yang lama bisa dikembalikan.
+- **Cek fakta** (`generateFactCheck`, IPC `story:factCheck`): klaim yang bisa diverifikasi per adegan dengan `verdict`
+  dan kata kunci pencarian. AI sengaja tidak diminta link (sering mengarang); pengguna mencari lewat tombol Cari,
+  menandai sudah dicek, dan mengisi sumbernya. Klaim yang sama di pemeriksaan ulang mempertahankan sumber dan tandanya.
+  Hasil disimpan di `editor.factCheck`; sumber yang diisi masuk ke deskripsi paket upload, dan klaim yang belum dicek
+  disebut di catatan upload.
+
+## Shorts/Reels (`src/main/shorts.ts`, `ShortsDialog.tsx`)
+
+- `suggestShorts`: LLM memilih adegan berdekatan yang berdiri sendiri (hook di depan, payoff di akhir), dipangkas ke
+  ±58 detik.
+- `createShorts`: proyek baru 9:16 (langkah 3) dari adegan terpilih. Suara, kata caption, pemeran (+ lembar), musik, dan
+  gaya caption ikut; overlay tidak (posisinya bergantung format). Versi 9:16 terbaru tiap klip (`meta.aspect`) menjadi
+  gambarnya; yang belum punya memakai gambar 16:9 (terpotong di tengah) sampai dibuat ulang. Hanya file yang dipakai
+  yang disalin. Maksimal 3 menit.
+
+## 6. Prompt musik (`generateMusicPrompt`)
+
+LLM membuat `{ title, style, exclude, description, reason }` untuk dipakai di Suno, Udio, atau ElevenLabs Music.
+Hasilnya disimpan di `editor.musicPrompt`. File musik hasil AI itu lalu dipilih lewat tab Musik.
+
+## Menambah atau mengubah prompt
+
+- Prompt LLM ada di `story.ts`; prompt gambar dan video di `generation.ts`.
+- Skema JSON harus memenuhi mode strict OpenAI (semua properti `required`, `additionalProperties: false`) dan
+  tetap bisa dipakai Gemini.
+- Uji dengan beberapa ide nyata. Kalau model gambar salah tafsir, perbaiki aturan di system prompt (umum),
+  jangan menambal satu kasus.

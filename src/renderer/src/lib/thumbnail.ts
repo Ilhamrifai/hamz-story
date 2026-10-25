@@ -1,0 +1,140 @@
+import { getCaptionFont } from '@shared/captions'
+import type { ThumbnailDesign, ThumbnailText } from '@shared/types'
+
+/**
+ * Thumbnail drawing. The preview canvas and the saved file both go through drawThumbnail, so what the user sees
+ * is exactly what YouTube gets.
+ */
+
+// YouTube's recommended thumbnail size; files must stay under 2 MB.
+export const THUMB_W = 1280
+export const THUMB_H = 720
+export const THUMB_MAX_BYTES = 2 * 1024 * 1024
+
+export function newThumbnailText(text: string, y = 0.3): ThumbnailText {
+  return { id: crypto.randomUUID(), text, font: 'anton', size: 0.17, color: '#FFFFFF', outline: '#1F1D1A', x: 0.3, y, uppercase: true }
+}
+
+/** More than two words go on two short lines, so the title can stay big. Text that already has line breaks is kept. */
+export function twoLines(text: string): string {
+  if (text.includes('\n')) return text
+  const words = text.trim().split(/\s+/).filter(Boolean)
+  if (words.length <= 2) return words.join(' ')
+  const half = Math.ceil(words.length / 2)
+  return `${words.slice(0, half).join(' ')}\n${words.slice(half).join(' ')}`
+}
+
+export function defaultThumbnailDesign(title: string, bgAssetId: string | null): ThumbnailDesign {
+  // A thumbnail title works best as a few big words, not the whole video title.
+  const text = twoLines(title.trim().split(/\s+/).slice(0, 4).join(' '))
+  return { bgAssetId, zoom: 1, focusX: 0.5, focusY: 0.5, shade: 0.5, texts: [newThumbnailText(text || 'Judul')], chosenAssetId: null }
+}
+
+function fontOf(t: ThumbnailText, px: number): string {
+  const f = getCaptionFont(t.font)
+  return `${f.id === 'poppins' ? 800 : 400} ${px}px '${f.family}', sans-serif`
+}
+
+/** Waits for every font the design uses, so the first draw does not fall back to a system font. */
+export async function loadThumbnailFonts(design: ThumbnailDesign): Promise<void> {
+  await Promise.all(design.texts.map((t) => document.fonts.load(fontOf(t, 40)).catch(() => [])))
+}
+
+interface TextBox {
+  id: string
+  x0: number
+  y0: number
+  x1: number
+  y1: number
+}
+
+/** Each text block's lines, size and box on a w×h canvas; shared by drawing and by hit testing for drags. */
+function layout(ctx: CanvasRenderingContext2D, w: number, h: number, t: ThumbnailText): { lines: string[]; px: number; lineH: number; box: TextBox } {
+  const lines = (t.uppercase ? t.text.toLocaleUpperCase('id') : t.text).split('\n')
+  let px = Math.max(8, t.size * h)
+  ctx.font = fontOf(t, px)
+  let width = Math.max(1, ...lines.map((l) => ctx.measureText(l).width))
+  // A long line shrinks to fit the frame instead of running off its edges.
+  const maxW = w * 0.92
+  if (width > maxW) {
+    px *= maxW / width
+    width = maxW
+  }
+  const lineH = px * 1.08
+  const height = lineH * lines.length
+  // The block always stays inside the frame, wherever it was dragged.
+  const keep = (v: number, half: number, size: number): number => (half * 2 >= size ? size / 2 : Math.min(size - half, Math.max(half, v)))
+  const cx = keep(t.x * w, width / 2 + w * 0.01, w)
+  const cy = keep(t.y * h, height / 2 + h * 0.01, h)
+  return { lines, px, lineH, box: { id: t.id, x0: cx - width / 2, y0: cy - height / 2, x1: cx + width / 2, y1: cy + height / 2 } }
+}
+
+export function textBoxes(ctx: CanvasRenderingContext2D, w: number, h: number, design: ThumbnailDesign): TextBox[] {
+  return design.texts.map((t) => layout(ctx, w, h, t).box)
+}
+
+export function drawThumbnail(ctx: CanvasRenderingContext2D, w: number, h: number, design: ThumbnailDesign, bg: HTMLImageElement | null, selectedId?: string | null): void {
+  ctx.save()
+  ctx.fillStyle = '#1F1D1A'
+  ctx.fillRect(0, 0, w, h)
+  if (bg && bg.naturalWidth) {
+    // Cover the frame, then zoom; focus 0..1 slides the crop from one edge to the other.
+    const s = Math.max(w / bg.naturalWidth, h / bg.naturalHeight) * Math.max(1, design.zoom)
+    const dw = bg.naturalWidth * s
+    const dh = bg.naturalHeight * s
+    ctx.drawImage(bg, (w - dw) * design.focusX, (h - dh) * design.focusY, dw, dh)
+  }
+  if (design.shade > 0) {
+    const g = ctx.createLinearGradient(0, 0, w * 0.7, 0)
+    g.addColorStop(0, `rgba(0,0,0,${0.78 * design.shade})`)
+    g.addColorStop(1, 'rgba(0,0,0,0)')
+    ctx.fillStyle = g
+    ctx.fillRect(0, 0, w, h)
+  }
+  for (const t of design.texts) {
+    if (!t.text.trim()) continue
+    const { lines, px, lineH, box } = layout(ctx, w, h, t)
+    ctx.font = fontOf(t, px)
+    ctx.textAlign = 'center'
+    ctx.textBaseline = 'middle'
+    ctx.lineJoin = 'round'
+    const cx = (box.x0 + box.x1) / 2
+    lines.forEach((line, i) => {
+      const y = box.y0 + lineH * (i + 0.5)
+      if (t.outline) {
+        // A thick outline with a soft shadow keeps the title readable on any picture, even at phone size.
+        ctx.shadowColor = 'rgba(0,0,0,0.45)'
+        ctx.shadowBlur = px * 0.12
+        ctx.shadowOffsetY = px * 0.05
+        ctx.lineWidth = px * 0.16
+        ctx.strokeStyle = t.outline
+        ctx.strokeText(line, cx, y)
+        ctx.shadowColor = 'transparent'
+      }
+      ctx.fillStyle = t.color
+      ctx.fillText(line, cx, y)
+    })
+    if (t.id === selectedId) {
+      ctx.setLineDash([w * 0.008, w * 0.006])
+      ctx.lineWidth = Math.max(1, w * 0.002)
+      ctx.strokeStyle = '#E4572E'
+      const pad = px * 0.15
+      ctx.strokeRect(box.x0 - pad, box.y0 - pad, box.x1 - box.x0 + pad * 2, box.y1 - box.y0 + pad * 2)
+      ctx.setLineDash([])
+    }
+  }
+  ctx.restore()
+}
+
+/** The finished 1280×720 file as a JPEG data URL under YouTube's 2 MB limit (no selection frame). */
+export function renderThumbnail(design: ThumbnailDesign, bg: HTMLImageElement | null): string {
+  const canvas = document.createElement('canvas')
+  canvas.width = THUMB_W
+  canvas.height = THUMB_H
+  drawThumbnail(canvas.getContext('2d')!, THUMB_W, THUMB_H, design, bg)
+  for (const q of [0.92, 0.85, 0.75, 0.6]) {
+    const url = canvas.toDataURL('image/jpeg', q)
+    if (url.length * 0.75 < THUMB_MAX_BYTES) return url
+  }
+  return canvas.toDataURL('image/jpeg', 0.5)
+}
