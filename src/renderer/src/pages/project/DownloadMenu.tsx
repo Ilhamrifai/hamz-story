@@ -1,16 +1,17 @@
 import { useEffect, useState } from 'react'
 import { ChevronDown, Download, Image as ImageIcon, Sparkles } from 'lucide-react'
 import type { Asset } from '@shared/types'
-import { Button, Menu } from '../../components/ui'
+import { Button, IconButton, Menu, Spinner } from '../../components/ui'
 import { errorText } from '../../lib/format'
 import { useElapsed } from '../../lib/progress'
 import { useApp } from '../../store/app'
 
 /**
  * Downloads a clip picture at its own size, or 2×/4× redrawn by Real-ESRGAN (sharper detail than a plain resize,
- * cached so a second download is instant). `compact` is the small link under a 9:16 version.
+ * cached so a second download is instant). `compact` is the small link under a 9:16 version; `icon` is a small
+ * icon button named `icon` (the picture slots of a clip).
  */
-export function DownloadMenu({ asset, fileBase, compact }: { asset: Asset; fileBase: string; compact?: boolean }) {
+export function DownloadMenu({ asset, fileBase, compact, icon }: { asset: Asset; fileBase: string; compact?: boolean; icon?: string }) {
   const { toast } = useApp()
   const [ready, setReady] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -50,7 +51,11 @@ export function DownloadMenu({ asset, fileBase, compact }: { asset: Asset; fileB
     <Menu
       items={items}
       trigger={(open) =>
-        compact ? (
+        icon ? (
+          <IconButton label={icon} title={busy ? label : icon} size={28} disabled={busy} onClick={open}>
+            {busy ? <Spinner className="size-3.5" /> : <Download className="size-3.5" />}
+          </IconButton>
+        ) : compact ? (
           <button
             type="button"
             disabled={busy}

@@ -20,7 +20,12 @@ Ide cerita ──LLM──► Naskah (adegan + narasi) ──LLM──► Rencan
 
 - Masukan: sinopsis, target durasi, bahasa.
 - Jumlah adegan: `clipCountFor(durasi)` = sekitar satu adegan per 5,5 detik (minimal 3).
-- Skema JSON keluaran: `{ title, scenes: [{ title, story, narration }] }`.
+- Sampai 20 adegan: satu jawaban dengan skema `{ title, scenes: [{ title, story, narration }] }`.
+- Lebih dari 20 adegan (`writeLongScript`): kerangka dulu per 40 adegan (`OUTLINE_SCHEMA`: judul + satu kalimat alur,
+  tiap bagian melanjutkan kerangka sebelumnya),
+  lalu narasi per 15 adegan (`NARRATION_SCHEMA`), 3 kelompok sekaligus, masing-masing melihat seluruh kerangka.
+  Kelompok yang gagal dicoba sekali lagi; kemajuan dilaporkan lewat `emit.progress` (`task: 'script'`) ke tombol
+  Susun naskah.
 - Narasi 10–18 kata per adegan dan boleh memakai satu dua tag ekspresi berbahasa Inggris (`<short pause>`,
   `<long pause>`, `<chuckles>`, `<sigh>`, `<gasp>`, `<whispers>`). Daftar tag: `VOICE_TAGS` di `shared/speech.ts`.
 - Hasil disimpan dengan `replaceScript`. Durasi awal tiap klip diperkirakan dari jumlah kata
@@ -95,7 +100,28 @@ menyusun ulang semuanya. Pemeran lama tidak ditimpa; pemeran baru ditambahkan be
   (`story.ts`) meminta LLM menulis baris `Action`/`Framing` baru dari bagian narasi gambar itu, sementara `Setting`,
   `Wardrobe`, dan `Avoid` tetap dari prompt klip. Kalau LLM gagal, dipakai framing cadangan (close-up, wide shot).
   Rencana visual baru mengosongkan prompt gambar tambahan (`applyVisuals`) agar ditulis ulang dari rencana baru.
-  *Generate N gambar* di toolbar juga membuat gambar tambahan yang belum ada.
+  *Generate N gambar* di toolbar juga membuat gambar tambahan yang belum ada. Setiap gambar (termasuk gambar 1) punya tombol unduh
+  sendiri (`DownloadMenu icon`, file `<proyek>-klip-NN-gambar-K`).
+  Setiap gambar juga punya arahan gerak video sendiri (`ClipShot.videoPrompt`, ditulis LLM bersama prompt gambarnya)
+  dan tombol *Salin prompt video* (`CopyVideoPrompt`) untuk ditempel di AI video lain. Teks yang disalin
+  = `videoPromptFor` (`shared/script.ts`, aturan yang sama dengan permintaan ke Higgsfield) + `NO_MUSIC`.
+  Setiap gambar juga bisa diganti video impor (menu ⬆ di kotak gambar: Impor gambar / Impor video / Lepas video).
+  Gambar 2/3 menyimpan videonya di `ClipShot.videoAssetId` (`attachToShot`, IPC `clips:removeShotVideo`); gambar 1
+  memakai video klip sendiri (mode Video). Klip yang punya gambar tambahan (`usesShots`) memutar urutan gambar,
+  dan video klipnya menjadi gambar 1 saja.
+  Klik gambar di panel *Gambar dalam klip* membuka *Gerak gambar N* (Storyboard `ShotMotion`): gambar 2/3 punya
+  `motionType`, gerak kamera (atau *Otomatis* = `shotCamera`), dan kekuatan sendiri; jadwal per gambar
+  (`ShotSpan.cameraPreset`/`motionStrength`) dipakai pratinjau dan ekspor. Video AI gambar 1 di klip seperti ini
+  hanya sepanjang giliran gambar 1 (`videoSeconds`).
+- **Susun alur gambar** (`src/main/pictures.ts`, `writePictureStory` di `story.ts`, IPC `story:pictures` /
+  `story:allPictures`): LLM menulis ulang Action/Framing/gerak video gambar 1–3 sekaligus sebagai satu urutan
+  (pembuka → detail → penutup). Narasi tiap gambar diambil dari kata-kata suara di dalam gilirannya (`plannedShots` +
+  waktu kata; tanpa suara dibagi rata), dengan adegan sebelum/sesudah sebagai konteks. `keepFirst` mempertahankan
+  gambar 1. Gambar yang prompt-nya berubah dibuat ulang (yang sedang memakai video dilewati); versi semua klip
+  berjalan 3 klip sekaligus dan melapor lewat `emit.progress` (`task: 'pictures'`).
+- **Gambar 1 sebagai referensi**: `generateShotImage` mengirim gambar 1 klip sebagai referensi pertama (sisa slot untuk
+  lembar karakter; `clipPrompt(..., sceneRef)` menjelaskannya ke model). Kalau gambar 1 sedang dibuat ulang, job gambar
+  2/3 menunggu (`sceneReference`) supaya memakai versi barunya.
 
 Detail API dan katalog model: [layanan-ai.md](layanan-ai.md).
 

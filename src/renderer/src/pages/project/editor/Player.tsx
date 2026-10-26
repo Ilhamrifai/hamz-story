@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent, type RefObject } from 'react'
 import { Pause, Play, SkipBack, SkipForward } from 'lucide-react'
 import {
   CAPTION_BOX_PAD,
@@ -26,36 +26,8 @@ function hexA(hex: string, a: number): string {
   return `rgba(${parseInt(h.slice(0, 2), 16)}, ${parseInt(h.slice(2, 4), 16)}, ${parseInt(h.slice(4, 6), 16)}, ${a})`
 }
 
-/**
- * A still clip's pictures: the one for this moment cross-fades in over the one before, each with its own camera
- * move, as the export renders them. All stay mounted so a picture is already decoded when its turn comes.
- */
-function Shots({ item, local }: { item: TimelineItem; local: number }) {
-  const looks = shotStyles(item.shots, local, item.clip.cameraPreset, item.clip.motionStrength)
-  return (
-    <>
-      {item.shots.map((s, i) =>
-        s.asset ? (
-          <img
-            key={`${i}-${s.assetId}`}
-            src={s.asset.url}
-            alt=""
-            draggable={false}
-            className="absolute inset-0 size-full object-cover will-change-transform"
-            style={looks[i]}
-          />
-        ) : null
-      )}
-    </>
-  )
-}
-
-function Frame({ item, local, playing, style }: { item: TimelineItem; local: number; playing: boolean; style?: CSSProperties }) {
-  const video = useRef<HTMLVideoElement>(null)
-  const useVideo = item.clip.motionType === 'video' && !!item.video
-  // A video trimmed on the timeline starts that far into its file.
-  const vt = (item.clip.mediaInMs ?? 0) / 1000 + local
-
+/** Keeps a video element at `vt` seconds into its file, playing along with the timeline or paused on that frame. */
+function useVideoSync(video: RefObject<HTMLVideoElement | null>, vt: number, playing: boolean): void {
   useEffect(() => {
     const v = video.current
     if (!v) return
@@ -70,6 +42,54 @@ function Frame({ item, local, playing, style }: { item: TimelineItem; local: num
       if (Math.abs(v.currentTime - vt) > 0.04) v.currentTime = Math.min(vt, Math.max(0, (v.duration || Infinity) - 0.05))
     }
   })
+}
+
+/** A picture's imported video: it plays only while that picture is on screen, from its in-point. */
+function ShotVideo({ url, vt, playing, style }: { url: string; vt: number; playing: boolean; style: CSSProperties }) {
+  const ref = useRef<HTMLVideoElement>(null)
+  useVideoSync(ref, vt, playing)
+  return <video ref={ref} src={url} muted playsInline preload="auto" className="absolute inset-0 size-full object-cover" style={style} />
+}
+
+/**
+ * A clip's pictures: the one for this moment cross-fades in over the one before, each still with its own camera
+ * move and each video playing as it is, as the export renders them. All stay mounted so a picture is already
+ * decoded when its turn comes.
+ */
+function Shots({ item, local, playing }: { item: TimelineItem; local: number; playing: boolean }) {
+  const looks = shotStyles(item.shots, local)
+  return (
+    <>
+      {item.shots.map((s, i) =>
+        !s.asset ? null : s.videoAssetId ? (
+          <ShotVideo
+            key={`${i}-${s.assetId}`}
+            url={s.asset.url}
+            vt={s.mediaInSec + Math.max(0, local - s.start)}
+            playing={playing && looks[i].opacity > 0}
+            style={looks[i]}
+          />
+        ) : (
+          <img
+            key={`${i}-${s.assetId}`}
+            src={s.asset.url}
+            alt=""
+            draggable={false}
+            className="absolute inset-0 size-full object-cover will-change-transform"
+            style={looks[i]}
+          />
+        )
+      )}
+    </>
+  )
+}
+
+function Frame({ item, local, playing, style }: { item: TimelineItem; local: number; playing: boolean; style?: CSSProperties }) {
+  const video = useRef<HTMLVideoElement>(null)
+  // One AI video for the whole clip; with further pictures the video is picture 1 of Shots instead.
+  const useVideo = item.clip.motionType === 'video' && !!item.video && item.shots.length === 0
+  // A video trimmed on the timeline starts that far into its file.
+  useVideoSync(video, (item.clip.mediaInMs ?? 0) / 1000 + local, playing && useVideo)
 
   const own = item.clip.durationMs / 1000
   const p = Math.min(1, local / own)
@@ -90,7 +110,7 @@ function Frame({ item, local, playing, style }: { item: TimelineItem; local: num
           style={{ transform: cameraCss(videoCam), opacity: (item.clip.videoCamera ?? 'static') === 'static' ? 1 : 0.999 }}
         />
       ) : item.shots.length > 0 ? (
-        <Shots item={item} local={local} />
+        <Shots item={item} local={local} playing={playing} />
       ) : (
         <div className="flex size-full items-center justify-center text-sm text-muted">Klip {item.index + 1} belum punya gambar</div>
       )}

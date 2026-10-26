@@ -20,10 +20,12 @@ import type {
   ModelSource,
   MusicPrompt,
   NewProjectInput,
+  PicturesResult,
   ProjectBundle,
   ProjectSnapshot,
   ProjectSummary,
   ShortsPlan,
+  ShotEdit,
   TaskProgress,
   ThumbnailDesign,
   ThumbnailIdea,
@@ -63,6 +65,13 @@ export interface StudioApi {
     script(projectId: string): Promise<ProjectBundle>
     /** Script → one image plan per scene; "missing" skips scenes whose plan still matches their story. */
     visuals(projectId: string, mode: 'missing' | 'all'): Promise<ProjectBundle>
+    /**
+     * Rewrites a clip's pictures as one sequence from the narration heard during each, then draws them again
+     * (`keepFirst`: picture 1 stays and the others continue from it).
+     */
+    pictures(clipId: string, keepFirst: boolean): Promise<ProjectBundle>
+    /** The same for every clip with several pictures. */
+    allPictures(projectId: string, keepFirst: boolean): Promise<PicturesResult>
     /** A background-music prompt that fits the finished script, for use in Suno or another music AI. */
     musicPrompt(projectId: string): Promise<MusicPrompt>
     /** Three thumbnail concepts (title text and picture prompt) from the script. */
@@ -102,7 +111,9 @@ export interface StudioApi {
     /** Puts the clip picture (and its motion) on the clip before (-1) or after (1) it. */
     copyVisual(clipId: string, direction: -1 | 1): Promise<void>
     /** The clip's further pictures and their descriptions; their images stay as last set by the main process. */
-    setShots(clipId: string, shots: { id: string; prompt: string }[]): Promise<ClipShot[]>
+    setShots(clipId: string, shots: ShotEdit[]): Promise<ClipShot[]>
+    /** Takes the imported video off one of the clip's further pictures, so its image shows again. */
+    removeShotVideo(clipId: string, shotId: string): Promise<void>
   }
   assets: {
     setActive(clipId: string, assetId: string): Promise<void>

@@ -138,6 +138,7 @@ export function createShorts(projectId: string, clipIds: string[], title: string
       for (const a of src.assets.filter((x) => x.clipId === c.id && x.kind === 'image')) copy(a, clipId, null)
       const image = copied.get((vertical ?? byId.get(c.imageAssetId ?? ''))?.id ?? '') ?? null
       const video = copy(byId.get(c.videoAssetId ?? ''), clipId, null)
+      for (const s of c.shots) copy(byId.get(s.videoAssetId ?? ''), clipId, null)
       const audio = copy(byId.get(c.audioAssetId ?? ''), clipId, null)
       cover ??= image
       db.prepare(
@@ -172,7 +173,13 @@ export function createShorts(projectId: string, clipIds: string[], title: string
         c.voiceInMs,
         c.voiceOutMs,
         c.voiceStartMs,
-        JSON.stringify(c.shots.map((s) => ({ ...s, imageAssetId: s.imageAssetId ? (copied.get(s.imageAssetId) ?? null) : null })))
+        JSON.stringify(
+          c.shots.map((s) => ({
+            ...s,
+            imageAssetId: s.imageAssetId ? (copied.get(s.imageAssetId) ?? null) : null,
+            videoAssetId: s.videoAssetId ? (copied.get(s.videoAssetId) ?? null) : null
+          }))
+        )
       )
     })
 

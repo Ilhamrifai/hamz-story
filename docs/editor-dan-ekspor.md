@@ -70,6 +70,9 @@ Aturan edit (`renderer/src/pages/project/editor/Timeline.tsx`):
      jadi input `-loop 1` sendiri dengan gerak kameranya (`shotCamera`: gambar genap membalik arah zoom/geser), lalu
      disambung `xfade=fade` selama `SHOT_FADE_SEC` di dalam segmen. Pratinjau (`Shots` di `Player.tsx`,
      `MotionPreview` di Storyboard) memakai jadwal dan `shotStyles` yang sama;
+   - gambar yang punya video (`ShotSpan.videoAssetId`): input video dari `mediaInSec` (gambar 1 = `clip.mediaInMs`),
+     `fps` + `tpad` (frame terakhir ditahan kalau videonya lebih pendek), tanpa gerak kamera, lalu ikut rantai
+     `xfade` yang sama. Pratinjau memutarnya hanya saat gambar itu tampil (`ShotVideo` + `useVideoSync`);
    - video: `-ss mediaIn`, `fps`, `tpad` (frame terakhir ditahan kalau video lebih pendek), gerak kamera opsional
      dengan cara yang sama.
 3. **Satu pass FFmpeg** untuk semuanya:

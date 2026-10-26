@@ -4,8 +4,19 @@ import { mkdirSync } from 'node:fs'
 import { dirname } from 'node:path'
 import ffmpegStatic from 'ffmpeg-static'
 import { visualSourceOf } from '@shared/script'
-import { MAX_SHOTS, MIN_ITEM_MS, clipCaptionWords, clipShots, splitNarration, voiceSpan, wordGapNear, type ShotSpan } from '@shared/timeline'
-import type { Asset, Clip, ClipShot, ProjectBundle } from '@shared/types'
+import {
+  MAX_SHOTS,
+  MIN_ITEM_MS,
+  clipCaptionWords,
+  clipShots,
+  splitNarration,
+  toClipShot,
+  usesShots,
+  voiceSpan,
+  wordGapNear,
+  type ShotSpan
+} from '@shared/timeline'
+import type { Asset, Clip, ClipShot, ProjectBundle, ShotEdit } from '@shared/types'
 import { emit } from './events'
 import { assetAbsPath, binPath } from './paths'
 import { attachToClip } from './generation'
@@ -56,17 +67,28 @@ async function voicePart(audio: Asset, clipId: string, fromMs: number, toMs: num
  * screen at the cut and those after it go to the second. Empty when the clip shows a single picture or a video.
  */
 function splitPictures(clip: Clip, atMs: number): { a: Partial<Clip>; b: Partial<Clip> } {
-  if (clip.motionType === 'video' && clip.videoAssetId) return { a: {}, b: {} }
+  if (!usesShots(clip)) return { a: {}, b: {} }
   const audio = getAsset(clip.audioAssetId)
   const words = audio ? clipCaptionWords(clip, audio.meta.words ?? [], audio.durationMs ?? 10 * 60 * 1000).words : []
   const spans = clipShots(clip, words)
   if (spans.length < 2) return { a: {}, b: {} }
   const sec = atMs / 1000
-  const byAsset = new Map(clip.shots.map((s) => [s.imageAssetId, s]))
-  const part = (list: ShotSpan[]): Pick<Clip, 'imageAssetId' | 'shots'> => ({
-    imageAssetId: list[0].assetId,
-    shots: list.slice(1).map((s) => byAsset.get(s.assetId) ?? { id: randomUUID(), prompt: '', imageAssetId: s.assetId })
-  })
+  const part = (list: ShotSpan[]): Partial<Clip> => {
+    const [first, ...rest] = list
+    const shots = rest.map((s) => clip.shots.find((x) => x.id === s.shotId) ?? toClipShot({ id: randomUUID(), imageAssetId: s.imageAssetId, videoAssetId: s.videoAssetId }))
+    // Picture 1 keeps the clip's own picture and video (the second part's video already continues at the cut).
+    if (first.index === 0) return { shots }
+    // A further picture on screen at the cut becomes the second part's own picture, with its move; its video continues there.
+    return {
+      shots,
+      imageAssetId: first.imageAssetId,
+      videoAssetId: first.videoAssetId,
+      motionType: first.videoAssetId ? 'video' : 'camera',
+      cameraPreset: first.cameraPreset,
+      motionStrength: first.motionStrength,
+      mediaInMs: first.videoAssetId ? Math.round((sec - first.start) * 1000) : 0
+    }
+  }
   return { a: part(spans.filter((s) => s.start < sec)), b: part(spans.filter((s) => s.end > sec)) }
 }
 
@@ -127,7 +149,6 @@ export async function splitClip(clipId: string, atMs: number): Promise<ProjectBu
   const pictures = splitPictures(clip, at)
   const b: Clip = {
     ...clip,
-    ...pictures.b,
     id: newId,
     title: `${clip.title} (2)`,
     story: '',
@@ -135,6 +156,8 @@ export async function splitClip(clipId: string, atMs: number): Promise<ProjectBu
     visualSource: '',
     durationMs: clip.durationMs - at,
     mediaInMs: clip.mediaInMs + at,
+    // After the in-point: a further picture that becomes this part's own starts its video at the cut instead.
+    ...pictures.b,
     ...voiceB
   }
   b.visualSource = visualSourceOf(b)
@@ -153,16 +176,25 @@ export async function splitClip(clipId: string, atMs: number): Promise<ProjectBu
  * Their images stay as the main process last set them, so a picture that finished while the user typed is kept.
  * Not sent back as an event: the storyboard already shows what it sent, and an echo would undo newer typing.
  */
-export function setShots(clipId: string, list: { id: string; prompt: string }[]): ClipShot[] {
+export function setShots(clipId: string, list: ShotEdit[]): ClipShot[] {
   const clip = getClip(clipId)
   const have = new Map(clip.shots.map((s) => [s.id, s]))
   const shots = list
     .filter((s) => s && typeof s.id === 'string')
     .slice(0, MAX_SHOTS - 1)
-    .map((s) => ({ id: s.id, prompt: typeof s.prompt === 'string' ? s.prompt : '', imageAssetId: have.get(s.id)?.imageAssetId ?? null }))
+    .map((s) => toClipShot({ ...s, imageAssetId: have.get(s.id)?.imageAssetId ?? null, videoAssetId: have.get(s.id)?.videoAssetId ?? null }))
   patchClip(clipId, { shots })
   touchProject(clip.projectId)
   return shots
+}
+
+/** Takes the imported video off one of the clip's further pictures, so its image shows again. */
+export function removeShotVideo(clipId: string, shotId: string): void {
+  const clip = getClip(clipId)
+  const shots = clip.shots.map((s) => (s.id === shotId ? { ...s, videoAssetId: null, motionType: 'camera' as const } : s))
+  patchClip(clipId, { shots })
+  emit.clip({ clipId, patch: { shots } })
+  touchProject(clip.projectId)
 }
 
 /** Takes the voice off a clip (the audio stays in the clip's history and can be picked again). */
@@ -194,12 +226,15 @@ export function copyVisual(clipId: string, direction: -1 | 1): void {
   attachToClip(clip.projectId, target.id, image)
   const video = clip.motionType === 'video' ? copy(clip.videoAssetId) : null
   if (video) attachToClip(clip.projectId, target.id, video)
-  else {
-    // The clip's further pictures come along, so the copy changes pictures at the same moments.
-    const shots = clip.shots.map((s) => ({ ...s, id: randomUUID(), imageAssetId: copy(s.imageAssetId)?.id ?? null }))
-    const patch: Partial<Clip> = { motionType: 'camera', cameraPreset: clip.cameraPreset, motionStrength: clip.motionStrength, shots }
-    patchClip(target.id, patch)
-    emit.clip({ clipId: target.id, patch })
-  }
+  // The clip's further pictures (and their videos) come along, so the copy changes pictures at the same moments.
+  const shots = clip.shots.map((s) => ({
+    ...s,
+    id: randomUUID(),
+    imageAssetId: copy(s.imageAssetId)?.id ?? null,
+    videoAssetId: copy(s.videoAssetId)?.id ?? null
+  }))
+  const patch: Partial<Clip> = video ? { shots } : { motionType: 'camera', cameraPreset: clip.cameraPreset, motionStrength: clip.motionStrength, shots }
+  patchClip(target.id, patch)
+  emit.clip({ clipId: target.id, patch })
   touchProject(clip.projectId)
 }

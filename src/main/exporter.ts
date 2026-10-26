@@ -17,10 +17,10 @@ import {
   type CaptionChunk,
   type ResolvedCaption
 } from '@shared/captions'
-import { cameraPerspective, shotCamera, TRANSITIONS, transitionSecOf } from '@shared/motion'
+import { cameraPerspective, TRANSITIONS, transitionSecOf } from '@shared/motion'
 import { getStyle } from '@shared/styles'
 import { getVoiceFx } from '@shared/voiceFx'
-import { SHOT_FADE_SEC, clipCaptionWords, clipShots, musicSpan, voiceSpan } from '@shared/timeline'
+import { SHOT_FADE_SEC, clipCaptionWords, clipShots, musicSpan, usesShots, voiceSpan } from '@shared/timeline'
 import { anchorOffset, contrastColor, overlayEnd, textEffects } from '@shared/overlays'
 import type { Asset, Clip, ExportOptions, ImageOverlay, Job, ProjectBundle, TextOverlay } from '@shared/types'
 import { emit } from './events'
@@ -347,7 +347,8 @@ async function renderSegment(
   const out = `seg_${String(index).padStart(3, '0')}.mp4`
   const len = seg.own + seg.overlap + seg.pad
   const frames = Math.max(1, Math.round(len * opts.fps))
-  const video = clip.motionType === 'video' ? assetOf(bundle, clip.videoAssetId) : undefined
+  // A clip with further pictures plays them in turn below, its own video being picture 1.
+  const video = clip.motionType === 'video' && !usesShots(clip) ? assetOf(bundle, clip.videoAssetId) : undefined
   const enc = ['-an', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '17', '-pix_fmt', 'yuv420p', '-r', String(opts.fps)]
   if (video) {
     const cam = cameraPerspective(clip.videoCamera, clip.videoStrength, Math.max(2, Math.round(seg.own * opts.fps)), opts.fps)
@@ -377,7 +378,15 @@ async function renderSegment(
     const endF = last ? ownFrames : Math.round(s.end * opts.fps)
     // Each picture runs past its end by the cross-fade, and the last one to the end of the segment.
     const lenF = last ? frames - startF : endF - startF + fadeF
-    const cam = cameraPerspective(shotCamera(clip.cameraPreset, s.index), clip.motionStrength, Math.max(2, endF - startF), opts.fps)
+    if (s.videoAssetId) {
+      // An imported video plays from its in-point as it is (no camera move); a short one holds its last frame.
+      const lenSec = (lenF / opts.fps).toFixed(3)
+      inputs.push(...(s.mediaInSec > 0 ? ['-ss', s.mediaInSec.toFixed(3)] : []), '-t', lenSec, '-i', assetAbsPath(bundle.project.id, image.localPath))
+      chains.push(cameraChain(null, size, size, [`fps=${opts.fps}`, `tpad=stop_mode=clone:stop_duration=${lenSec}`]))
+      if (k > 0) offsets.push(startF / opts.fps)
+      return
+    }
+    const cam = cameraPerspective(s.cameraPreset, s.motionStrength, Math.max(2, endF - startF), opts.fps)
     // The Real-ESRGAN copy has the same picture with more detail; the frame and camera move do not change.
     const src = sharp.get(image.id)
     inputs.push('-loop', '1', '-framerate', String(opts.fps), '-t', (lenF / opts.fps).toFixed(3), '-i', src?.path ?? assetAbsPath(bundle.project.id, image.localPath))
@@ -428,10 +437,12 @@ async function renderProject(ctx: TaskCtx, projectId: string, opts: ExportOption
     if (opts.upscale && upscalerReady()) {
       const realistic = getStyle(bundle.project.styleId).category === 'realistis'
       const ids = [
+        // Only pictures shown as stills; one that plays a video needs no sharper image.
         ...new Set(
-          segs
-            .filter((s) => !(s.clip.motionType === 'video' && assetOf(bundle, s.clip.videoAssetId)))
-            .flatMap((s) => [s.clip.imageAssetId, ...s.clip.shots.map((x) => x.imageAssetId)])
+          segs.flatMap((s) => [
+            ...(s.clip.motionType === 'video' && assetOf(bundle, s.clip.videoAssetId) ? [] : [s.clip.imageAssetId]),
+            ...s.clip.shots.filter((x) => !x.videoAssetId).map((x) => x.imageAssetId)
+          ])
         )
       ].filter((id): id is string => !!id)
       for (const [k, id] of ids.entries()) {

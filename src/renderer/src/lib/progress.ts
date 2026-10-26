@@ -21,14 +21,14 @@ export function useElapsed(active: boolean, startedAt?: number | null): string |
 }
 
 /** How many scenes have visuals so far while "Buat visual" runs in batches; null before the first report. */
-export function useVisualsProgress(projectId: string | undefined, active: boolean): TaskProgress | null {
+export function useVisualsProgress(projectId: string | undefined, active: boolean, task: TaskProgress['task'] = 'visuals'): TaskProgress | null {
   const [p, setP] = useState<TaskProgress | null>(null)
   useEffect(() => {
     if (!active) return setP(null)
     return window.api.on.progress((e) => {
-      if (e.projectId === projectId && e.task === 'visuals') setP(e)
+      if (e.projectId === projectId && e.task === task) setP(e)
     })
-  }, [projectId, active])
+  }, [projectId, active, task])
   return active ? p : null
 }
 

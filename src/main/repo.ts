@@ -19,6 +19,7 @@ import type {
   ProjectSummary
 } from '@shared/types'
 import { visualSourceOf } from '@shared/script'
+import { toClipShot } from '@shared/timeline'
 import { getDb } from './db'
 import { assetUrl, projectDir, projectsRoot } from './paths'
 import { getSettings } from './settings'
@@ -69,11 +70,7 @@ const toCharacter = (r: Row): Character => ({
 function parseShots(json: string | null | undefined): ClipShot[] {
   try {
     const v = JSON.parse(json || '[]')
-    return Array.isArray(v)
-      ? v
-          .filter((s) => s && typeof s.id === 'string')
-          .map((s) => ({ id: s.id, prompt: typeof s.prompt === 'string' ? s.prompt : '', imageAssetId: typeof s.imageAssetId === 'string' ? s.imageAssetId : null }))
-      : []
+    return Array.isArray(v) ? v.filter((s) => s && typeof s.id === 'string').map(toClipShot) : []
   } catch {
     return []
   }
@@ -395,7 +392,7 @@ export function duplicateProject(id: string): ProjectSummary {
         c.voiceInMs,
         c.voiceOutMs,
         c.voiceStartMs,
-        JSON.stringify(c.shots.map((s) => ({ ...s, imageAssetId: mapId(s.imageAssetId) })))
+        JSON.stringify(c.shots.map((s) => ({ ...s, imageAssetId: mapId(s.imageAssetId), videoAssetId: mapId(s.videoAssetId) })))
       )
     }
     // Editor settings name assets too (music, logo overlays, thumbnail); point them at the copies.
@@ -562,7 +559,7 @@ export function applyVisuals(projectId: string, characters: { name: string; desc
       const clip = getClip(v.clipId)
       const ids = [...new Set(v.characterNames.map((n) => byName.get(n.trim().toLowerCase())).filter((x): x is string => !!x))]
       // The extra pictures' descriptions came from the old plan; they are written again from the new one.
-      const shots = JSON.stringify(clip.shots.map((s) => ({ ...s, prompt: '' })))
+      const shots = JSON.stringify(clip.shots.map((s) => ({ ...s, prompt: '', videoPrompt: '' })))
       update.run({ ...v, projectId, visualSource: visualSourceOf(clip), characterIds: JSON.stringify(ids), shots })
     }
     db.prepare(
@@ -645,8 +642,19 @@ export function insertClipAfter(afterId: string, c: Clip): void {
 }
 
 /** Text fields of a clip changed outside the editor's own saves (a split moves narration between clips). */
-export function patchClipText(id: string, patch: Partial<Pick<Clip, 'title' | 'story' | 'narration' | 'visualSource' | 'transition'>>): void {
-  const cols: Record<string, string> = { title: 'title', story: 'story', narration: 'narration', visualSource: 'visual_source', transition: 'transition' }
+export function patchClipText(
+  id: string,
+  patch: Partial<Pick<Clip, 'title' | 'story' | 'narration' | 'visualSource' | 'transition' | 'visualPrompt' | 'videoPrompt'>>
+): void {
+  const cols: Record<string, string> = {
+    title: 'title',
+    story: 'story',
+    narration: 'narration',
+    visualSource: 'visual_source',
+    transition: 'transition',
+    visualPrompt: 'visual_prompt',
+    videoPrompt: 'video_prompt'
+  }
   const entries = Object.entries(patch).filter(([k]) => k in cols)
   if (!entries.length) return
   getDb()

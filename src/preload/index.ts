@@ -38,6 +38,8 @@ const api: StudioApi = {
   story: {
     script: call('story:script'),
     visuals: call('story:visuals'),
+    pictures: call('story:pictures'),
+    allPictures: call('story:allPictures'),
     musicPrompt: call('story:musicPrompt'),
     thumbnailIdeas: call('story:thumbnailIdeas'),
     hooks: call('story:hooks'),
@@ -62,7 +64,8 @@ const api: StudioApi = {
     split: call('clips:split'),
     detachVoice: call('clips:detachVoice'),
     copyVisual: call('clips:copyVisual'),
-    setShots: call('clips:setShots')
+    setShots: call('clips:setShots'),
+    removeShotVideo: call('clips:removeShotVideo')
   },
   assets: {
     setActive: call('assets:setActive'),

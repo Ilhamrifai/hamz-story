@@ -3,6 +3,8 @@ import { copyFileSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import { basename, dirname, extname } from 'node:path'
 import { estimateWordTimings } from '@shared/captions'
+import { clipCaptionWords, clipShots, usesShots } from '@shared/timeline'
+import { splitAvoid, videoPromptFor } from '@shared/script'
 import { stripVoiceTags } from '@shared/speech'
 import { getImageModel, getVideoModel, imageBody, maxRefs, promptLimit, videoBody, type HfModel } from '@shared/higgsfield'
 import { getStyle } from '@shared/styles'
@@ -81,22 +83,21 @@ function characterLine(c: Character): string {
   return `${c.name}: ${c.description}`
 }
 
-/** Splits the storyboard's "Avoid:" line off the scene, so it can be phrased as a clear instruction. */
-function splitAvoid(visual: string): { scene: string; avoid: string } {
-  const lines = visual.split('\n')
-  const i = lines.findIndex((l) => /^\s*avoid\s*:/i.test(l))
-  if (i < 0) return { scene: visual.trim(), avoid: '' }
-  const avoid = lines[i].replace(/^\s*avoid\s*:\s*/i, '').replace(/\.$/, '').trim()
-  lines.splice(i, 1)
-  return { scene: lines.join('\n').trim(), avoid }
-}
-
 /**
  * The image prompt for a clip. The scene comes first so the model gets the content right, then who the
  * characters are, then the art style. Clothing follows the scene's Wardrobe line when it has one, so a
  * character can change out of the outfit on their reference sheet (no spacesuit indoors).
  */
-function clipPrompt(project: Project, clip: Clip, chars: Character[], refNames: string[], limit: number, aspect: AspectRatio = project.aspectRatio): string {
+function clipPrompt(
+  project: Project,
+  clip: Clip,
+  chars: Character[],
+  refNames: string[],
+  limit: number,
+  aspect: AspectRatio = project.aspectRatio,
+  /** The first reference image is picture 1 of this clip (for its further pictures). */
+  sceneRef = false
+): string {
   const style = getStyle(project.styleId)
   const { scene, avoid } = splitAvoid(clip.visualPrompt)
   const wardrobe = /^\s*wardrobe\s*:/im.test(scene)
@@ -109,9 +110,15 @@ function clipPrompt(project: Project, clip: Clip, chars: Character[], refNames: 
           : ' They wear their default outfit.') +
         `\n${chars.map(characterLine).join('\n')}`
     )
+  if (sceneRef)
+    parts.push(
+      'The first reference image is an earlier picture of this same scene. Keep its place, background, time of day, lighting, colors, props and ' +
+        "every character's look exactly the same, as if filmed by the same camera a moment later. Show only the new action and framing described " +
+        'above; do not copy its composition or camera angle.'
+    )
   if (refNames.length)
     parts.push(
-      `Reference images are character sheets, in this order: ${refNames.join(', ')}. Use them for each character's identity, proportions and colors. ` +
+      `${sceneRef ? 'The other reference images' : 'Reference images'} are character sheets, in this order: ${refNames.join(', ')}. Use them for each character's identity, proportions and colors. ` +
         (wardrobe ? 'Copy the costume from a sheet only for characters whose Wardrobe line says "default outfit". ' : 'Match the costume to the sheet. ') +
         'Do not copy the sheet layout, poses or plain background.'
     )
@@ -246,7 +253,7 @@ function attachResult(job: Job, asset: Asset): void {
     setCharacterSheet(job.characterId, asset.id)
     emit.character({ characterId: job.characterId, patch: { sheetAssetId: asset.id } })
   } else if (job.clipId && job.shotId) {
-    attachToShot(job.clipId, job.shotId, asset.id)
+    attachToShot(job.clipId, job.shotId, asset)
   } else if (job.clipId) {
     // A picture made in the other frame format (9:16 for Shorts in a 16:9 video, or the reverse) is kept as a
     // version to download or use in a copy of the project; swapping it in would crop it badly in this video.
@@ -308,11 +315,16 @@ export function attachToClip(projectId: string, clipId: string, asset: Asset): v
   }
 }
 
-/** Makes a picture the clip's further picture `shotId`; nothing happens when that picture was removed meanwhile. */
-export function attachToShot(clipId: string, shotId: string, assetId: string): void {
+/**
+ * Makes an image (or an imported video, which then plays instead of the image) the clip's further picture `shotId`;
+ * nothing happens when that picture was removed meanwhile.
+ */
+export function attachToShot(clipId: string, shotId: string, asset: Asset): void {
   const clip = getClip(clipId)
   if (!clip.shots.some((s) => s.id === shotId)) return
-  const shots = clip.shots.map((s) => (s.id === shotId ? { ...s, imageAssetId: assetId } : s))
+  // A new video is what the user wants to see, so the picture switches to video motion.
+  const patch = asset.kind === 'video' ? { videoAssetId: asset.id, motionType: 'video' as const } : { imageAssetId: asset.id }
+  const shots = clip.shots.map((s) => (s.id === shotId ? { ...s, ...patch } : s))
   patchClip(clipId, { shots })
   emit.clip({ clipId, patch: { shots } })
 }
@@ -352,7 +364,7 @@ export async function importClipMedia(clipId: string, kind: 'image' | 'video', s
     meta: shotId ? { shot: true } : undefined
   })
   emit.asset(asset)
-  if (shotId) attachToShot(clipId, shotId, asset.id)
+  if (shotId) attachToShot(clipId, shotId, asset)
   else attachToClip(clip.projectId, clipId, asset)
   touchProject(clip.projectId)
   return asset
@@ -414,6 +426,20 @@ export function generateClipImage(clipId: string, aspect?: AspectRatio): Job {
  * One of the clip's further pictures: the same scene, characters and style as the clip, showing its part of the
  * narration. Its description is written first (story model) when it has none yet.
  */
+/**
+ * Picture 1 of a clip, sent along when drawing its further pictures so place, light and props match. When picture 1
+ * is being redrawn (e.g. after the pictures' story was rewritten), its new version is awaited first.
+ */
+async function sceneReference(clipId: string, ctx: TaskCtx): Promise<Asset | null> {
+  const started = Date.now()
+  while (activeJobFor({ clipId }, 'image') && Date.now() - started < 15 * 60 * 1000) {
+    ctx.progress(0.08, 'Menunggu gambar 1 selesai')
+    await sleep(2000, ctx.signal)
+  }
+  const image = getAsset(getClip(clipId).imageAssetId)
+  return image?.kind === 'image' ? image : null
+}
+
 export function generateShotImage(clipId: string, shotId: string): Job {
   const existing = activeJobFor({ clipId, shotId }, 'image')
   if (existing) return existing
@@ -431,16 +457,25 @@ export function generateShotImage(clipId: string, shotId: string): Job {
     const job = insertJob({ projectId: clip.projectId, clipId, shotId, kind: 'image', provider: 'openai' })
     return startOpenAiImage(job, async (ctx) => {
       const { clip: c, project, chars } = await scene()
-      const refs = await collectSheets(await openaiImage.referenceLimit(), chars, ctx.signal, sheetDataUrl)
-      return { prompt: clipPrompt(project, c, chars, refs.names, OPENAI_PROMPT_LIMIT), aspect: project.aspectRatio, refs: refs.urls }
+      const limit = await openaiImage.referenceLimit()
+      const first = limit > 0 ? await sceneReference(clipId, ctx) : null
+      const refs = await collectSheets(limit - (first ? 1 : 0), chars, ctx.signal, sheetDataUrl)
+      return {
+        prompt: clipPrompt(project, c, chars, refs.names, OPENAI_PROMPT_LIMIT, project.aspectRatio, !!first),
+        aspect: project.aspectRatio,
+        refs: first ? [await sheetDataUrl(first), ...refs.urls] : refs.urls
+      }
     })
   }
   const job = insertJob({ projectId: clip.projectId, clipId, shotId, kind: 'image', provider: 'higgsfield' })
   return startHiggsfield(job, async (ctx) => {
     const { clip: c, project, chars } = await scene()
     const model = getImageModel(project.imageModel)
-    const refs = await referenceUrls(model, chars, ctx.signal)
-    const prompt = clipPrompt(project, c, chars, refs.names, promptLimit(model))
+    const limit = maxRefs(model)
+    const first = limit > 0 ? await sceneReference(clipId, ctx) : null
+    const sheets = await collectSheets(limit - (first ? 1 : 0), chars, ctx.signal, (sheet) => publicUrlFor(sheet, ctx.signal))
+    const refs = { names: sheets.names, urls: first ? [await publicUrlFor(first, ctx.signal), ...sheets.urls] : sheets.urls }
+    const prompt = clipPrompt(project, c, chars, refs.names, promptLimit(model), project.aspectRatio, !!first)
     return {
       endpoint: model.id,
       body: imageBody(model, prompt, project.aspectRatio, refs.urls),
@@ -515,6 +550,15 @@ export function generateCharacterSheet(characterId: string): Job {
   })
 }
 
+/** How long the clip's AI video has to run: the whole clip, or only picture 1's turn when it shows further pictures. */
+function videoSeconds(clip: Clip): number {
+  if (!usesShots(clip)) return clip.durationMs / 1000
+  const audio = getAsset(clip.audioAssetId)
+  const words = audio ? clipCaptionWords(clip, audio.meta.words ?? [], audio.durationMs ?? 10 * 60 * 1000).words : []
+  const first = clipShots(clip, words)[0]
+  return first && first.shotId === null ? first.end - first.start : clip.durationMs / 1000
+}
+
 export function generateClipVideo(clipId: string): Job {
   const existing = activeJobFor({ clipId }, 'video')
   if (existing) return existing
@@ -529,14 +573,12 @@ export function generateClipVideo(clipId: string): Job {
     const model = getVideoModel(project.videoModel)
     ctx.progress(0.05, 'Menyiapkan gambar awal')
     const url = await publicUrlFor(image, ctx.signal)
-    let prompt =
-      fresh.videoPrompt.trim() ||
-      `${splitAvoid(fresh.visualPrompt).scene.replace(/\.$/, '')}. Subtle natural motion of the characters and environment, the camera slowly pushes in. Keep the art style of the first frame.`
+    let prompt = videoPromptFor(fresh.visualPrompt, fresh.videoPrompt)
     if (model.input.mode === 'reference')
       prompt = `Open on the exact scene of the reference image and keep its art style, characters and composition. ${prompt}`
     return {
       endpoint: model.id,
-      body: videoBody(model, prompt, url, fresh.durationMs / 1000, project.aspectRatio, project.videoResolution),
+      body: videoBody(model, prompt, url, videoSeconds(fresh), project.aspectRatio, project.videoResolution),
       payload: { target: 'clip-video', model: model.id, prompt }
     }
   })
@@ -608,9 +650,8 @@ export async function generateMissingImages(projectId: string): Promise<Job[]> {
   }
   for (const clip of clipsOf(projectId)) {
     if (!clip.imageAssetId) jobs.push(generateClipImage(clip.id))
-    // Further pictures only show over a still clip, never over its AI video.
-    if (clip.motionType === 'video' && clip.videoAssetId) continue
-    for (const s of clip.shots) if (!s.imageAssetId) jobs.push(generateShotImage(clip.id, s.id))
+    // A further picture with an imported video needs no image.
+    for (const s of clip.shots) if (!s.imageAssetId && !s.videoAssetId) jobs.push(generateShotImage(clip.id, s.id))
   }
   return jobs
 }

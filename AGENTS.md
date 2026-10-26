@@ -29,6 +29,7 @@ src/
     repo.ts        akses SQLite (proyek, klip, pemeran, aset, job)
     db/index.ts    skema + migrasi (PRAGMA user_version)
     story.ts       naskah, rencana visual, prompt musik (LLM)
+    pictures.ts    susun alur beberapa gambar dalam satu klip, lalu gambar ulang
     generation.ts  gambar/video Higgsfield, lembar karakter, TTS per klip, estimasi kredit
     narration.ts   narasi satu rekaman utuh lalu dipotong per adegan; sinkron caption
     whisper.ts     whisper.cpp lokal (unduh model, kenali kata)

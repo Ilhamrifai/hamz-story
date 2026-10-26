@@ -72,7 +72,7 @@ Satu klip = satu adegan: gambar atau video, suara narasinya, dan geraknya.
 | `mediaInMs` | titik mulai video di dalam filenya (tepi kiri klip video yang ditarik) |
 | `voiceInMs`, `voiceOutMs`, `voiceStartMs` | potongan suara: bagian file yang dipakai (`out` null = sampai akhir) dan posisinya dari awal klip |
 | `imageAssetId`, `videoAssetId`, `audioAssetId` | aset aktif (dimiliki proses utama, tidak ikut snapshot) |
-| `shots` | gambar ke-2 dan ke-3 klip (`ClipShot[]`: `id`, `prompt`, `imageAssetId`), maksimal `MAX_SHOTS - 1`. Seperti aset aktif, dimiliki proses utama dan tidak ikut snapshot: Storyboard mengubahnya lewat IPC `clips:setShots` (gambar tetap dari database), job gambar memasangnya lewat `attachToShot`. Aset gambarnya ditandai `meta.shot` agar tidak masuk strip versi gambar utama |
+| `shots` | gambar ke-2 dan ke-3 klip (`ClipShot[]`: `id`, `prompt`, `videoPrompt`, `imageAssetId`, `videoAssetId`, `motionType`, `cameraPreset` (null = otomatis), `motionStrength` (null = ikut klip); dibaca/divalidasi lewat `toClipShot`), maksimal `MAX_SHOTS - 1`. Seperti aset aktif, dimiliki proses utama dan tidak ikut snapshot: Storyboard mengubahnya lewat IPC `clips:setShots` (gambar tetap dari database), job gambar memasangnya lewat `attachToShot`. Aset gambarnya ditandai `meta.shot` agar tidak masuk strip versi gambar utama |
 
 Aturan potongan suara ada di `voiceSpan()` (`src/shared/timeline.ts`): suara yang melewati akhir klip dipotong.
 

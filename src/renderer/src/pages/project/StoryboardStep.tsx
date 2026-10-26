@@ -24,11 +24,11 @@ import {
   Volume2
 } from 'lucide-react'
 import { effectiveResolution, fitDuration, getImageModel, getVideoModel } from '@shared/higgsfield'
-import { CAMERA_PRESETS, MOTION_STRENGTHS } from '@shared/motion'
-import type { ShotSpan } from '@shared/timeline'
+import { CAMERA_PRESETS, MOTION_STRENGTHS, shotCamera } from '@shared/motion'
+import { usesShots, type ShotSpan } from '@shared/timeline'
 import { needsVisual } from '@shared/script'
 import { geminiVoiceName, geminiVoiceTone } from '@shared/models'
-import type { Asset, Clip } from '@shared/types'
+import type { Asset, Clip, ClipShot, MotionType, ShotEdit } from '@shared/types'
 import { AutoTextarea } from '../../components/AutoTextarea'
 import { CharacterAvatar } from '../../components/CharacterAvatar'
 import { ClipVisual } from '../../components/ClipVisual'
@@ -40,7 +40,7 @@ import { useNarration } from '../../lib/useNarration'
 import { useApp } from '../../store/app'
 import { isRunning, jobFor, useProject } from '../../store/project'
 import { CharacterModal } from './CharacterModal'
-import { ClipShots, pictureSpans } from './ClipShots'
+import { ClipShots, CopyVideoPrompt, flushShots, pasteableVideoPrompt, pictureSpans, plannedSpans, saveShots } from './ClipShots'
 import { DownloadMenu } from './DownloadMenu'
 
 function slug(s: string): string {
@@ -78,7 +78,7 @@ function useAudio(): { play: (url: string) => void; stop: () => void; playing: s
 /** Loops the camera move over the clip image, so a picked move is visible right away without rendering. */
 /** The clip's camera move on a loop, through each of its pictures as the editor and the export play them. */
 function MotionPreview({ clip, pictures }: { clip: Clip; pictures: (ShotSpan & { asset: Asset | null })[] }) {
-  const imgs = useRef<(HTMLImageElement | null)[]>([])
+  const imgs = useRef<(HTMLImageElement | HTMLVideoElement | null)[]>([])
   const key = pictures.map((p) => `${p.assetId}@${p.start.toFixed(2)}`).join(',')
   const [playing, setPlaying] = useState(() => !window.matchMedia('(prefers-reduced-motion: reduce)').matches)
   const mounted = useRef(false)
@@ -91,12 +91,25 @@ function MotionPreview({ clip, pictures }: { clip: Clip; pictures: (ShotSpan & {
 
   useEffect(() => {
     const paint = (t: number): void =>
-      shotStyles(pictures, t, clip.cameraPreset, clip.motionStrength).forEach((look, i) => {
+      shotStyles(pictures, t).forEach((look, i) => {
         const el = imgs.current[i]
         if (!el) return
         el.style.transform = playing ? look.transform : ''
         el.style.opacity = String(look.opacity)
         el.style.zIndex = String(look.zIndex)
+        if (!(el instanceof HTMLVideoElement)) return
+        // A picture's video plays while it is on screen, from its in-point.
+        const p = pictures[i]
+        const want = p.mediaInSec + Math.max(0, t - p.start)
+        if (playing && look.opacity > 0) {
+          if (el.paused) {
+            el.currentTime = want
+            void el.play().catch(() => {})
+          } else if (Math.abs(el.currentTime - want) > 0.4 && want < (el.duration || Infinity)) el.currentTime = want
+        } else {
+          if (!el.paused) el.pause()
+          if (!playing) el.currentTime = p.mediaInSec
+        }
       })
     if (!playing) return paint(0)
     const dur = Math.max(1, clip.durationMs / 1000)
@@ -114,7 +127,19 @@ function MotionPreview({ clip, pictures }: { clip: Clip; pictures: (ShotSpan & {
   return (
     <>
       {pictures.map((p, i) =>
-        p.asset ? (
+        !p.asset ? null : p.videoAssetId ? (
+          <video
+            key={`${i}-${p.assetId}`}
+            ref={(el) => {
+              imgs.current[i] = el
+            }}
+            src={p.asset.url}
+            muted
+            playsInline
+            preload="auto"
+            className="absolute inset-0 size-full object-cover"
+          />
+        ) : (
           <img
             key={`${i}-${p.assetId}`}
             ref={(el) => {
@@ -125,7 +150,7 @@ function MotionPreview({ clip, pictures }: { clip: Clip; pictures: (ShotSpan & {
             draggable={false}
             className="absolute inset-0 size-full object-cover will-change-transform"
           />
-        ) : null
+        )
       )}
       <button
         type="button"
@@ -140,12 +165,154 @@ function MotionPreview({ clip, pictures }: { clip: Clip; pictures: (ShotSpan & {
   )
 }
 
+/** The two ways a picture can move: a camera move over its image, or a video. */
+function MotionCards({ value, onChange }: { value: MotionType; onChange: (v: MotionType) => void }) {
+  return (
+    <div className="grid grid-cols-2 gap-2">
+      {(
+        [
+          { id: 'camera', title: 'Gerak kamera', sub: 'Gratis · dirender di komputer', icon: <Move className="size-[22px]" />, subCls: 'text-ok-ink' },
+          { id: 'video', title: 'Video', sub: 'Video AI atau file sendiri', icon: <Film className="size-[22px]" />, subCls: 'text-ink-2' }
+        ] as const
+      ).map((o) => {
+        const on = value === o.id
+        return (
+          <button
+            key={o.id}
+            type="button"
+            aria-pressed={on}
+            onClick={() => onChange(o.id)}
+            className={cx(
+              'flex items-center gap-2.5 rounded-xl px-3 py-2 text-left',
+              on ? 'border-2 border-accent bg-accent-soft' : 'border border-line-2 bg-surface hover:border-ink-2'
+            )}
+          >
+            {o.icon}
+            <span className="flex flex-col">
+              <span className="text-sm font-semibold">{o.title}</span>
+              <span className={cx('text-xs', o.subCls)}>{o.sub}</span>
+            </span>
+          </button>
+        )
+      })}
+    </div>
+  )
+}
+
+/**
+ * Motion of one of the clip's further pictures: its own camera move over the image (or the automatic one), or a
+ * video imported for it, with the prompt to make that video elsewhere.
+ */
+function ShotMotion({ clip, shot, n, span }: { clip: Clip; shot: ClipShot; n: number; span: ShotSpan | undefined }) {
+  const { assets, flush } = useProject()
+  const { toast } = useApp()
+  const video = shot.videoAssetId ? (assets[shot.videoAssetId] ?? null) : null
+  const showMs = span ? Math.round((span.end - span.start) * 1000) : 0
+  const auto = CAMERA_PRESETS.find((p) => p.id === shotCamera(clip.cameraPreset, n - 1))?.label
+  const set = (patch: Partial<ShotEdit>, delay = 0): void =>
+    void saveShots(
+      clip.id,
+      clip.shots.map((s) => (s.id === shot.id ? { ...s, ...patch } : s)),
+      delay
+    )
+  const importVideo = async (): Promise<void> => {
+    try {
+      await flush()
+      await flushShots(clip.id)
+      await window.api.assets.importClip(clip.id, 'video', shot.id)
+    } catch (e) {
+      toast('error', errorText(e))
+    }
+  }
+
+  return (
+    <>
+      <MotionCards value={shot.motionType} onChange={(v) => set({ motionType: v })} />
+      {shot.motionType === 'camera' ? (
+        <>
+          <div className="flex flex-wrap gap-1.5">
+            <Chip on={shot.cameraPreset === null} className="h-8 px-3 text-[13px]" onClick={() => set({ cameraPreset: null })}>
+              Otomatis{auto ? ` (${auto})` : ''}
+            </Chip>
+            {CAMERA_PRESETS.map((p) => (
+              <Chip key={p.id} on={shot.cameraPreset === p.id} className="h-8 px-3 text-[13px]" onClick={() => set({ cameraPreset: p.id })}>
+                {p.label}
+              </Chip>
+            ))}
+          </div>
+          <Segmented
+            size="sm"
+            value={shot.motionStrength ?? clip.motionStrength}
+            onChange={(v) => set({ motionStrength: v })}
+            options={MOTION_STRENGTHS.map((m) => ({ id: m.id, label: m.label }))}
+            className="self-start"
+          />
+          {!shot.imageAssetId && video && (
+            <p className="rounded-lg bg-sun-soft px-2.5 py-1.5 text-xs text-sun-ink">Gambar {n} belum punya gambar, jadi videonya tetap yang diputar.</p>
+          )}
+        </>
+      ) : (
+        <div className="flex flex-col gap-2">
+          {!video ? (
+            <p className="rounded-lg bg-sun-soft px-2.5 py-1.5 text-xs text-sun-ink">
+              Gambar {n} belum punya video. Salin prompt-nya, buat videonya di AI video pilihanmu, lalu impor di sini. Sampai itu, gambarnya
+              tampil diam.
+            </p>
+          ) : (
+            video.durationMs != null &&
+            showMs > 0 &&
+            video.durationMs + 300 < showMs && (
+              <p className="rounded-lg bg-sun-soft px-2.5 py-1.5 text-xs text-sun-ink">
+                Video {secLabel(video.durationMs)}, gambar {n} tampil {secLabel(showMs)}. Sisa {secLabel(showMs - video.durationMs)} memakai frame
+                terakhir yang diam. Impor video yang lebih panjang supaya pas.
+              </p>
+            )
+          )}
+          {showMs > 0 && (
+            <div className="flex items-center gap-1.5 text-xs text-ink-2">
+              <Film className="size-3.5 shrink-0" />
+              Gambar {n} tampil {secLabel(showMs)}, jadi buat video minimal {Math.ceil(showMs / 1000)} detik.
+            </div>
+          )}
+          <AutoTextarea
+            minRows={2}
+            value={shot.videoPrompt}
+            onChange={(e) => set({ videoPrompt: e.target.value }, 600)}
+            placeholder="Arahan gerak, misalnya: Daeng menunjuk ke bangkai kapal, kamera mendekat pelan"
+            aria-label={`Arahan gerak video gambar ${n}`}
+            className={cx(inputCls, 'py-2 text-[13px] leading-relaxed')}
+          />
+          <div className="flex items-center gap-2">
+            <Button size="sm" variant={video ? 'secondary' : 'accent'} icon={<Upload className="size-4" />} onClick={() => void importVideo()}>
+              {video ? 'Ganti video' : 'Impor video'}
+            </Button>
+            <CopyVideoPrompt n={n} text={pasteableVideoPrompt(shot.prompt || clip.visualPrompt, shot.videoPrompt)} />
+          </div>
+        </div>
+      )}
+    </>
+  )
+}
+
 function ClipPanel({ clip, index, total }: { clip: Clip; index: number; total: number }) {
   const { project, clips, characters, assets, jobs, updateClip, updateProject, removeClip, moveClip, addClip, select, flush } = useProject()
   const { toast } = useApp()
   const audio = useAudio()
   const [editPrompt, setEditPrompt] = useState(false)
+  /** The picture the Gerak section edits: 0 is the clip's own, 1 and 2 its further pictures. */
+  const [picture, setPicture] = useState(0)
+  const motionRef = useRef<HTMLDivElement>(null)
+  useEffect(() => setPicture(0), [clip.id])
   if (!project) return null
+  const pic = Math.min(picture, clip.shots.length)
+  // With further pictures the clip's own video only fills picture 1's turn.
+  const own = usesShots(clip) ? pictureSpans(clip, assets)[0] : undefined
+  const ownMs = own ? Math.round((own.end - own.start) * 1000) : clip.durationMs
+  const selectPicture = (k: number): void => {
+    setPicture(k)
+    // After the section re-renders for that picture.
+    requestAnimationFrame(() => motionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }))
+  }
 
   const image = clip.imageAssetId ? assets[clip.imageAssetId] : null
   const video = clip.videoAssetId ? assets[clip.videoAssetId] : null
@@ -245,7 +412,7 @@ function ClipPanel({ clip, index, total }: { clip: Clip; index: number; total: n
       {/* The preview stays put while the settings below it scroll. */}
       <div className="shrink-0 border-b border-line px-5 pb-3.5 pt-4">
         <div className={cx('relative overflow-hidden rounded-xl border-[1.5px] border-ink bg-paper', aspect)}>
-          {image && !isRunning(imageJob) && clip.motionType === 'camera' ? (
+          {!isRunning(imageJob) && (usesShots(clip) || (image && clip.motionType === 'camera')) ? (
             <MotionPreview clip={clip} pictures={pictureSpans(clip, assets)} />
           ) : (
             <ClipVisual clip={clip} image={image} video={video} job={imageJob} large playVideo />
@@ -334,7 +501,7 @@ function ClipPanel({ clip, index, total }: { clip: Clip; index: number; total: n
           </div>
         )}
 
-        {!showsVideo && <ClipShots clip={clip} />}
+        <ClipShots clip={clip} fileBase={fileBase} selected={pic} onSelect={selectPicture} />
 
         {editPrompt && (
           <AutoTextarea
@@ -431,36 +598,24 @@ function ClipPanel({ clip, index, total }: { clip: Clip; index: number; total: n
           </div>
         </div>
 
-        <div className="flex flex-col gap-2 pb-2">
-          <span className="text-sm font-semibold">Gerak</span>
-          <div className="grid grid-cols-2 gap-2">
-            {(
-              [
-                { id: 'camera', title: 'Gerak kamera', sub: 'Gratis · dirender di komputer', icon: <Move className="size-[22px]" />, subCls: 'text-ok-ink' },
-                { id: 'video', title: 'Video', sub: 'Video AI atau file sendiri', icon: <Film className="size-[22px]" />, subCls: 'text-ink-2' }
-              ] as const
-            ).map((o) => {
-              const on = clip.motionType === o.id
-              return (
-                <button
-                  key={o.id}
-                  type="button"
-                  aria-pressed={on}
-                  onClick={() => updateClip(clip.id, { motionType: o.id })}
-                  className={cx(
-                    'flex items-center gap-2.5 rounded-xl px-3 py-2 text-left',
-                    on ? 'border-2 border-accent bg-accent-soft' : 'border border-line-2 bg-surface hover:border-ink-2'
-                  )}
-                >
-                  {o.icon}
-                  <span className="flex flex-col">
-                    <span className="text-sm font-semibold">{o.title}</span>
-                    <span className={cx('text-xs', o.subCls)}>{o.sub}</span>
-                  </span>
-                </button>
-              )
-            })}
+        <div ref={motionRef} className="flex scroll-mt-2 flex-col gap-2 pb-2">
+          <div className="flex items-center gap-2">
+            <span className="text-sm font-semibold">{clip.shots.length > 0 ? `Gerak gambar ${pic + 1}` : 'Gerak'}</span>
+            <span className="flex-1" />
+            {clip.shots.length > 0 && (
+              <Segmented
+                size="sm"
+                value={String(pic)}
+                onChange={(v) => setPicture(Number(v))}
+                options={Array.from({ length: clip.shots.length + 1 }, (_, k) => ({ id: String(k), label: `${k + 1}`, title: `Gerak gambar ${k + 1}` }))}
+              />
+            )}
           </div>
+          {pic > 0 ? (
+            <ShotMotion clip={clip} shot={clip.shots[pic - 1]} n={pic + 1} span={plannedSpans(clip, assets)[pic]} />
+          ) : (
+          <>
+          <MotionCards value={clip.motionType} onChange={(v) => updateClip(clip.id, { motionType: v })} />
           {clip.motionType === 'camera' ? (
             <>
               <div className="flex flex-wrap gap-1.5">
@@ -485,17 +640,18 @@ function ClipPanel({ clip, index, total }: { clip: Clip; index: number; total: n
                   Buat suara narasinya dulu. Panjang klip mengikuti suara, jadi durasi video AI ikut pas.
                 </p>
               )}
-              {video?.durationMs != null && video.durationMs + 300 < clip.durationMs && (
+              {video?.durationMs != null && video.durationMs + 300 < ownMs && (
                 <p className="rounded-lg bg-sun-soft px-2.5 py-1.5 text-xs text-sun-ink">
-                  Video {secLabel(video.durationMs)}, klip {secLabel(clip.durationMs)}. Sisa {secLabel(clip.durationMs - video.durationMs)} memakai frame
-                  terakhir yang diam. {video.provider === 'local' ? 'Impor video yang lebih panjang' : 'Buat ulang video'} supaya pas.
+                  Video {secLabel(video.durationMs)}, {usesShots(clip) ? 'gambar 1 tampil' : 'klip'} {secLabel(ownMs)}. Sisa{' '}
+                  {secLabel(ownMs - video.durationMs)} memakai frame terakhir yang diam.{' '}
+                  {video.provider === 'local' ? 'Impor video yang lebih panjang' : 'Buat ulang video'} supaya pas.
                 </p>
               )}
               {project && (
                 <div className="flex items-center gap-1.5 text-xs text-ink-2">
                   <Film className="size-3.5 shrink-0" />
                   <span className="truncate">
-                    {getVideoModel(project.videoModel).name} · video {fitDuration(getVideoModel(project.videoModel), clip.durationMs / 1000)} detik
+                    {getVideoModel(project.videoModel).name} · video {fitDuration(getVideoModel(project.videoModel), ownMs / 1000)} detik
                     {effectiveResolution(getVideoModel(project.videoModel), project.videoResolution) &&
                       ` · ${effectiveResolution(getVideoModel(project.videoModel), project.videoResolution)}`}
                   </span>
@@ -530,6 +686,7 @@ function ClipPanel({ clip, index, total }: { clip: Clip; index: number; total: n
                 <Button size="sm" icon={<Upload className="size-4" />} onClick={() => void importMedia('video')}>
                   Impor video
                 </Button>
+                <CopyVideoPrompt n={1} text={pasteableVideoPrompt(clip.visualPrompt, clip.videoPrompt)} />
                 {!image && !video && <span className="text-xs text-muted">Video AI butuh gambar klip dulu.</span>}
                 {isRunning(videoJob) && (
                   <span className="text-xs text-sun-ink">
@@ -539,6 +696,8 @@ function ClipPanel({ clip, index, total }: { clip: Clip; index: number; total: n
                 {videoJob?.status === 'failed' && <span className="truncate text-xs text-bad-ink">{videoJob.error}</span>}
               </div>
             </div>
+          )}
+          </>
           )}
         </div>
       </div>
@@ -583,8 +742,7 @@ export function StoryboardStep() {
       clips.filter((c) => !c.imageAssetId && !isRunning(jobFor(jobs, 'image', { clipId: c.id }))).length +
       // Further pictures of still clips that are not drawn yet (generateMissingImages makes them too).
       clips
-        .filter((c) => !(c.motionType === 'video' && c.videoAssetId))
-        .flatMap((c) => c.shots.filter((s) => !s.imageAssetId && !isRunning(jobFor(jobs, 'image', { clipId: c.id, shotId: s.id }))))
+        .flatMap((c) => c.shots.filter((s) => !s.imageAssetId && !s.videoAssetId && !isRunning(jobFor(jobs, 'image', { clipId: c.id, shotId: s.id }))))
         .length
     const videoRunning = clips.filter((c) => isRunning(jobFor(jobs, 'video', { clipId: c.id }))).length
     const needVideo = clips.filter((c) => !c.videoAssetId && !isRunning(jobFor(jobs, 'video', { clipId: c.id })))
@@ -804,18 +962,18 @@ export function StoryboardStep() {
                       job={imageJob}
                     />
                     <span className="absolute left-2 top-2 rounded-md bg-ink px-[7px] py-0.5 font-mono text-xs text-paper">{clipNumber(i)}</span>
-                    {c.motionType === 'video' ? (
-                      <span className="absolute right-2 top-2 flex size-6 items-center justify-center rounded-md bg-ink text-paper" title="Video AI">
-                        <Film className="size-3.5" />
+                    {c.shots.length > 0 ? (
+                      <span
+                        className="absolute right-2 top-2 inline-flex h-6 items-center gap-1 rounded-md bg-ink px-1.5 text-xs text-paper"
+                        title={`${c.shots.length + 1} gambar bergantian di klip ini`}
+                      >
+                        <Images className="size-3.5" />
+                        {c.shots.length + 1}
                       </span>
                     ) : (
-                      c.shots.length > 0 && (
-                        <span
-                          className="absolute right-2 top-2 inline-flex h-6 items-center gap-1 rounded-md bg-ink px-1.5 text-xs text-paper"
-                          title={`${c.shots.length + 1} gambar bergantian di klip ini`}
-                        >
-                          <Images className="size-3.5" />
-                          {c.shots.length + 1}
+                      c.motionType === 'video' && (
+                        <span className="absolute right-2 top-2 flex size-6 items-center justify-center rounded-md bg-ink text-paper" title="Video AI">
+                          <Film className="size-3.5" />
                         </span>
                       )
                     )}

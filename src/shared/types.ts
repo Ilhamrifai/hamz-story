@@ -174,8 +174,21 @@ export interface ClipShot {
   id: string
   /** What this picture shows, in the same labelled lines as Clip.visualPrompt; empty until written. */
   prompt: string
+  /** How this picture moves when animated by a video AI (English); empty uses a gentle default (videoPromptFor). */
+  videoPrompt: string
   imageAssetId: string | null
+  /** A video made elsewhere for this picture (e.g. from the copied video prompt); it plays instead of the image. */
+  videoAssetId: string | null
+  /** 'video' plays videoAssetId; 'camera' moves the image (the video stays, ready to switch back). */
+  motionType: MotionType
+  /** The camera move over this picture's image; null alternates the clip's own move (shotCamera). */
+  cameraPreset: CameraPresetId | null
+  /** null uses the clip's strength. */
+  motionStrength: MotionStrength | null
 }
+
+/** What the storyboard sets on a further picture; its files are set by the main process. */
+export type ShotEdit = Omit<ClipShot, 'imageAssetId' | 'videoAssetId'>
 
 export interface Clip {
   id: string
@@ -452,9 +465,19 @@ export interface WhisperStatus {
 /** Progress of a long request that is not a job (writing visuals in batches), so the button can show "20/55". */
 export interface TaskProgress {
   projectId: string
-  task: 'visuals'
+  /** script: a long script written in batches; visuals: the visual plan; pictures: several pictures in each clip. */
+  task: 'script' | 'visuals' | 'pictures'
   done: number
   total: number
+}
+
+/** The pictures' story planned for every clip with several pictures. */
+export interface PicturesResult {
+  bundle: ProjectBundle
+  planned: number
+  failed: number
+  /** The first failure, to show when some clips could not be planned. */
+  error: string | null
 }
 
 /** The Real-ESRGAN upscaler download: like Whisper's, plus unpacking the zip ("installing"). */

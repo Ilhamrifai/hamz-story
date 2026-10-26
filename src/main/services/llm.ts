@@ -8,7 +8,12 @@ import * as openaiImage from './openaiImage'
 import { extractJson } from './json'
 
 const STALE_MS = 24 * 60 * 60 * 1000
-const GENERATE_TIMEOUT_MS = 4 * 60 * 1000
+/**
+ * Answers are streamed, so a slow model that keeps writing (or thinking, on routes that stream reasoning) is waited
+ * for; only a stream that stays silent this long counts as stuck. The total cap keeps a runaway answer bounded.
+ */
+const IDLE_TIMEOUT_MS = 150 * 1000
+const GENERATE_TIMEOUT_MS = 15 * 60 * 1000
 
 type CompatProvider = Exclude<LlmProvider, 'gemini'>
 
@@ -257,6 +262,113 @@ function formatUnsupported(e: unknown): boolean {
   return /response_format|json|schema|structured|parameter|endpoint|support/i.test(e.detail)
 }
 
+interface ChatReply {
+  text: string
+  finishReason: string | null
+  refusal: string | null
+  error: string | null
+}
+
+type ChatChoice = {
+  message?: { content?: unknown; refusal?: string | null }
+  delta?: { content?: unknown; refusal?: string | null }
+  finish_reason?: string | null
+  error?: { message?: string }
+}
+
+/**
+ * One chat completion, streamed. Without streaming a router sends nothing until the whole answer is written, which
+ * for a long script takes slower models past any sensible fixed timeout; with it, every chunk proves the model is
+ * still working. A server that ignores `stream` and answers with plain JSON is read the same way as before.
+ */
+async function chatCompletion(c: Compat, body: Record<string, unknown>, signal?: AbortSignal, stream = true): Promise<ChatReply> {
+  const idle = new AbortController()
+  // Without streaming nothing arrives until the end, so only the total cap applies.
+  let timer = stream ? setTimeout(() => idle.abort(), IDLE_TIMEOUT_MS) : undefined
+  const alive = (): void => {
+    clearTimeout(timer)
+    timer = setTimeout(() => idle.abort(), IDLE_TIMEOUT_MS)
+  }
+  const signals = [idle.signal, AbortSignal.timeout(GENERATE_TIMEOUT_MS), ...(signal ? [signal] : [])]
+  const all = AbortSignal.any(signals)
+  const tooSlow = (): LlmError => new LlmError(`${nameOf(c.provider)} terlalu lama merespons.`, 408)
+  try {
+    let res: Response
+    try {
+      res = await fetch(`${c.base}/chat/completions`, {
+        method: 'POST',
+        body: JSON.stringify(stream ? { ...body, stream: true } : body),
+        signal: all,
+        headers: {
+          Accept: 'text/event-stream, application/json',
+          'Content-Type': 'application/json',
+          ...(c.key ? { Authorization: `Bearer ${c.key}` } : {}),
+          ...c.headers
+        }
+      })
+    } catch (e) {
+      if (signal?.aborted) throw e
+      if (all.aborted) throw tooSlow()
+      throw new LlmError(`Tidak bisa terhubung ke ${c.provider === 'custom' || c.provider === 'router' ? c.base : nameOf(c.provider)}: ${(e as Error).message}`)
+    }
+    if (!res.ok) {
+      const detail = await readError(res)
+      // A route that cannot stream gets the same request without it.
+      if (stream && [400, 422].includes(res.status) && /stream/i.test(detail)) {
+        clearTimeout(timer)
+        return chatCompletion(c, body, signal, false)
+      }
+      throw new LlmError(friendlyStatus(c, res.status, detail), res.status, detail)
+    }
+    const reply: ChatReply = { text: '', finishReason: null, refusal: null, error: null }
+    const take = (r: { choices?: ChatChoice[]; error?: { message?: string } }): void => {
+      if (r.error?.message) reply.error = r.error.message
+      const choice = r.choices?.[0]
+      if (!choice) return
+      const part = choice.delta ?? choice.message
+      reply.text += contentText(part?.content)
+      if (part?.refusal) reply.refusal = part.refusal
+      if (choice.finish_reason) reply.finishReason = choice.finish_reason
+      if (choice.finish_reason === 'error') reply.error = choice.error?.message ?? 'error'
+    }
+    try {
+      if (!(res.headers.get('content-type') ?? '').includes('text/event-stream')) {
+        take(JSON.parse(await res.text()))
+        return reply
+      }
+      const reader = res.body!.getReader()
+      const decoder = new TextDecoder()
+      let buffer = ''
+      for (;;) {
+        const { done, value } = await reader.read()
+        if (done) break
+        alive()
+        buffer += decoder.decode(value, { stream: true })
+        const lines = buffer.split('\n')
+        buffer = lines.pop() ?? ''
+        for (const line of lines) {
+          const data = line.trim()
+          if (!data.startsWith('data:')) continue
+          const payload = data.slice(5).trim()
+          if (!payload || payload === '[DONE]') continue
+          try {
+            take(JSON.parse(payload))
+          } catch {
+            // A keep-alive or a vendor event that is not JSON.
+          }
+        }
+      }
+      return reply
+    } catch (e) {
+      if (signal?.aborted) throw e
+      if (all.aborted) throw tooSlow()
+      throw new LlmError(`Koneksi ke ${nameOf(c.provider)} terputus: ${(e as Error).message}`)
+    }
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
 async function chatJson(c: Compat, model: string, system: string, prompt: string, schema: object, name: string, signal?: AbortSignal): Promise<unknown> {
   requireKey(c)
   const schemaText = JSON.stringify(schema)
@@ -282,22 +394,12 @@ async function chatJson(c: Compat, model: string, system: string, prompt: string
       body.plugins = [{ id: 'response-healing' }]
     }
     try {
-      const timeout = AbortSignal.timeout(GENERATE_TIMEOUT_MS)
-      const r = await call<{
-        choices?: { message?: { content?: unknown; refusal?: string | null }; finish_reason?: string; error?: { message?: string } }[]
-        error?: { message?: string }
-      }>(c, '/chat/completions', {
-        method: 'POST',
-        body: JSON.stringify(body),
-        signal: signal ? AbortSignal.any([signal, timeout]) : timeout
-      })
+      const r = await chatCompletion(c, body, signal)
       // A 200 can still carry an error.
-      const choice = r.choices?.[0]
-      const inlineError = r.error?.message ?? (choice?.finish_reason === 'error' ? (choice.error?.message ?? 'error') : null)
-      if (inlineError) throw new LlmError(`${nameOf(c.provider)} gagal: ${inlineError}`, 400, inlineError)
-      if (choice?.message?.refusal) throw new LlmError(`Model menolak permintaan: ${choice.message.refusal}`, 403, choice.message.refusal)
-      const text = contentText(choice?.message?.content)
-      if (!text.trim()) throw new BadReply(choice?.finish_reason === 'length' ? 'length' : 'empty')
+      if (r.error) throw new LlmError(`${nameOf(c.provider)} gagal: ${r.error}`, 400, r.error)
+      if (r.refusal) throw new LlmError(`Model menolak permintaan: ${r.refusal}`, 403, r.refusal)
+      const text = r.text
+      if (!text.trim()) throw new BadReply(r.finishReason === 'length' ? 'length' : 'empty')
       try {
         return extractJson(text)
       } catch {

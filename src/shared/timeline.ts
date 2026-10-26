@@ -1,4 +1,5 @@
-import type { Clip, EditorSettings, WordTiming } from './types'
+import { CAMERA_PRESETS, MOTION_STRENGTHS, shotCamera } from './motion'
+import type { CameraPresetId, Clip, ClipShot, EditorSettings, MotionStrength, WordTiming } from './types'
 
 /**
  * Editing rules shared by the editor preview and the export, so a trimmed or split timeline plays the same
@@ -59,7 +60,17 @@ export const SHOT_FADE_SEC = 0.35
 
 /** One picture of a clip, in clip seconds. The next picture fades in from `end` over SHOT_FADE_SEC. */
 export interface ShotSpan {
+  /** The file shown: the picture's video when it has one, else its image. */
   assetId: string
+  imageAssetId: string | null
+  videoAssetId: string | null
+  /** Where the video starts playing, in seconds into its file (the clip's own trim for picture 1). */
+  mediaInSec: number
+  /** The further picture (ClipShot id) this is; null for the clip's own picture. */
+  shotId: string | null
+  /** The camera move over the image (unused while a video plays). */
+  cameraPreset: CameraPresetId
+  motionStrength: MotionStrength
   /** 0 is the first picture shown. */
   index: number
   start: number
@@ -67,15 +78,67 @@ export interface ShotSpan {
 }
 
 /**
- * The pictures a still clip shows one after another: its own picture, then each extra one that has been drawn,
- * sharing the clip's length evenly. A change moves to the pause between two words near that point, so a picture
- * never changes mid-word. `words` are the clip's caption words in clip time (clipCaptionWords).
+ * A further picture with every field valid, from what was stored or sent; anything unknown falls back to the
+ * defaults (camera motion unless it has a video, the automatic camera move, the clip's strength).
  */
-export function clipShots(clip: Pick<Clip, 'durationMs' | 'imageAssetId' | 'shots'>, words: WordTiming[] = []): ShotSpan[] {
-  const ids = [clip.imageAssetId, ...(clip.shots ?? []).map((s) => s.imageAssetId)].filter((x): x is string => !!x).slice(0, MAX_SHOTS)
-  if (!ids.length) return []
+export function toClipShot(v: { id: string } & { [K in keyof ClipShot]?: unknown }): ClipShot {
+  const text = (x: unknown): string => (typeof x === 'string' ? x : '')
+  const ref = (x: unknown): string | null => (typeof x === 'string' && x ? x : null)
+  const videoAssetId = ref(v.videoAssetId)
+  return {
+    id: v.id,
+    prompt: text(v.prompt),
+    videoPrompt: text(v.videoPrompt),
+    imageAssetId: ref(v.imageAssetId),
+    videoAssetId,
+    motionType: v.motionType === 'camera' || v.motionType === 'video' ? v.motionType : videoAssetId ? 'video' : 'camera',
+    cameraPreset: CAMERA_PRESETS.some((c) => c.id === v.cameraPreset) ? (v.cameraPreset as CameraPresetId) : null,
+    motionStrength: MOTION_STRENGTHS.some((m) => m.id === v.motionStrength) ? (v.motionStrength as MotionStrength) : null
+  }
+}
+
+/**
+ * Whether a clip plays its pictures one after another. Without further pictures a clip keeps the single-visual
+ * behaviour: its image with a camera move, or its whole AI video with the video camera move.
+ */
+export function usesShots(clip: Pick<Clip, 'shots'>): boolean {
+  return (clip.shots ?? []).some((s) => s.imageAssetId || s.videoAssetId)
+}
+
+/**
+ * The pictures a clip shows one after another: its own picture (its video in video mode), then each further one
+ * that has an image or an imported video, sharing the clip's length evenly. A change moves to the pause between
+ * two words near that point, so a picture never changes mid-word. `words` are the clip's caption words in clip
+ * time (clipCaptionWords).
+ */
+export function clipShots(
+  clip: Pick<Clip, 'durationMs' | 'imageAssetId' | 'shots' | 'motionType' | 'videoAssetId' | 'mediaInMs' | 'cameraPreset' | 'motionStrength'>,
+  words: WordTiming[] = []
+): ShotSpan[] {
+  const pics = [
+    {
+      shotId: null as string | null,
+      imageAssetId: clip.imageAssetId,
+      videoAssetId: clip.motionType === 'video' ? clip.videoAssetId : null,
+      mediaInSec: (clip.mediaInMs ?? 0) / 1000,
+      cameraPreset: clip.cameraPreset as CameraPresetId | null,
+      motionStrength: clip.motionStrength
+    },
+    ...(clip.shots ?? []).map((s) => ({
+      shotId: s.id as string | null,
+      imageAssetId: s.imageAssetId,
+      // A picture set to camera motion still plays its video when it has no image to move.
+      videoAssetId: s.videoAssetId && (s.motionType !== 'camera' || !s.imageAssetId) ? s.videoAssetId : null,
+      mediaInSec: 0,
+      cameraPreset: s.cameraPreset ?? null,
+      motionStrength: s.motionStrength ?? clip.motionStrength
+    }))
+  ]
+    .filter((p) => p.imageAssetId || p.videoAssetId)
+    .slice(0, MAX_SHOTS)
+  if (!pics.length) return []
   const dur = clip.durationMs / 1000
-  const n = Math.max(1, Math.min(ids.length, Math.floor(dur / MIN_SHOT_SEC)))
+  const n = Math.max(1, Math.min(pics.length, Math.floor(dur / MIN_SHOT_SEC)))
   const bounds = [0]
   for (let k = 1; k < n; k++) {
     const even = (dur * k) / n
@@ -85,7 +148,26 @@ export function clipShots(clip: Pick<Clip, 'durationMs' | 'imageAssetId' | 'shot
     bounds.push(gap !== null && gap >= lo && gap <= hi ? gap : even)
   }
   bounds.push(dur)
-  return ids.slice(0, n).map((assetId, index) => ({ assetId, index, start: bounds[index], end: bounds[index + 1] }))
+  return pics.slice(0, n).map((p, index) => ({
+    ...p,
+    assetId: (p.videoAssetId ?? p.imageAssetId)!,
+    // Without its own move, every other picture runs the clip's move backwards (shotCamera).
+    cameraPreset: p.cameraPreset ?? shotCamera(clip.cameraPreset, index),
+    index,
+    start: bounds[index],
+    end: bounds[index + 1]
+  }))
+}
+
+/**
+ * When each of the clip's pictures would show once all of them have an image: what the storyboard shows for empty
+ * slots and what the pictures' story is planned against. Index k is picture k + 1.
+ */
+export function plannedShots(clip: Parameters<typeof clipShots>[0], words: WordTiming[] = []): ShotSpan[] {
+  return clipShots(
+    { ...clip, imageAssetId: clip.imageAssetId ?? 'picture-1', shots: (clip.shots ?? []).map((s) => ({ ...s, imageAssetId: s.imageAssetId ?? s.id })) },
+    words
+  )
 }
 
 /** Background music on the timeline: from `startSec` to `endSec`, starting `inSec` into the song. */

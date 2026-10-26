@@ -86,6 +86,19 @@ startup (`warmUpEncryption`) mencegah kunci API tidak terbaca setelah aplikasi d
 Halaman dari `file://` tidak mengirim Referer, dan YouTube menolak embed tanpa identitas (Error 153). Header
 ditambahkan hanya untuk `https://www.youtube.com/embed/*`.
 
+### Jawaban LLM di-stream dengan batas waktu diam
+`chatJson` (`services/llm.ts`) meminta `stream: true`. Tanpa streaming, router seperti 9router tidak mengirim apa pun
+sampai jawaban selesai, sehingga model lambat selalu kena batas waktu tetap ("terlalu lama merespons"). Dengan
+streaming, setiap potongan (termasuk komentar keep-alive) mengatur ulang batas diam 150 detik; batas total 15 menit.
+Server yang menolak `stream` (400/422 menyebut "stream") otomatis dicoba tanpa streaming, dan server yang membalas
+JSON biasa tetap terbaca.
+
+### Naskah panjang ditulis bertahap
+Video 10 menit berarti ±109 adegan. Dalam satu jawaban, model lambat (misalnya GPT lewat 9router) butuh beberapa
+menit, kena batas waktu 4 menit atau batas panjang keluaran, lalu dicoba lagi dengan dua format lain, sehingga
+pengguna menunggu sampai ±12 menit sebelum gagal total. Kerangka pendek + narasi per 15 adegan membuat tiap jawaban
+kecil, bisa diulang sendiri, dan menunjukkan kemajuan. Rencana visual sudah dipecah dengan alasan yang sama.
+
 ### Gambar tambahan klip dimiliki proses utama
 `Clip.shots` tidak ikut snapshot autosave, sama seperti `imageAssetId`. Kalau ikut, autosave yang terkirim sebelum
 job gambar selesai bisa menimpa gambar yang baru jadi dengan daftar lama. Storyboard hanya mengirim urutan dan prompt

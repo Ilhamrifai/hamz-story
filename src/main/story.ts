@@ -4,9 +4,10 @@ import { LANGUAGES, clipCountFor } from '@shared/models'
 import { estimateNarrationMs, needsVisual } from '@shared/script'
 import { stripVoiceTags } from '@shared/speech'
 import { getStyle } from '@shared/styles'
+import { clipCaptionWords, plannedShots, type ShotSpan } from '@shared/timeline'
 import type { CameraPresetId, Clip, ClipShot, FactCheck, FactClaim, HookIdea, MotionStrength, MusicPrompt, ProjectBundle, ThumbnailIdea, TransitionId } from '@shared/types'
 import { emit } from './events'
-import { applyVisuals, charactersOf, clipsOf, getBundle, getClip, getProject, patchClip, replaceScript, type SceneVisual } from './repo'
+import { applyVisuals, charactersOf, clipsOf, getAsset, getBundle, getClip, getProject, patchClip, patchClipText, replaceScript, type SceneVisual } from './repo'
 import { generateJson } from './services/llm'
 
 const CAMERA_IDS = CAMERA_PRESETS.map((c) => c.id)
@@ -67,6 +68,134 @@ interface ScriptPlan {
   scenes?: { title?: string; story?: string; narration?: string }[]
 }
 
+const OUTLINE_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  properties: {
+    title: SCRIPT_SCHEMA.properties.title,
+    scenes: {
+      type: 'array',
+      items: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          title: { type: 'string', description: 'Short scene title in the target language.' },
+          story: { type: 'string', description: 'What happens in this scene, one sentence in the target language.' }
+        },
+        required: ['title', 'story']
+      }
+    }
+  },
+  required: ['title', 'scenes']
+}
+
+const NARRATION_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  properties: {
+    scenes: {
+      type: 'array',
+      items: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          scene: { type: 'integer', description: 'The scene number from the outline.' },
+          narration: SCRIPT_SCHEMA.properties.scenes.items.properties.narration
+        },
+        required: ['scene', 'narration']
+      }
+    }
+  },
+  required: ['scenes']
+}
+
+/** Up to this many scenes are written in one answer; a longer video is outlined first, then voiced in batches. */
+const SCRIPT_SINGLE_MAX = 20
+const SCRIPT_BATCH = 15
+const OUTLINE_PART = 40
+
+type ScriptScene = { title: string; story: string; narration: string }
+
+/**
+ * A long script in one answer takes slower models (e.g. GPT through 9router) several minutes, runs into their time
+ * or output limit, and then fails as a whole. So the story is outlined first (short), and the voice-over is written
+ * in batches that all see the full outline, three at a time; a failed batch is tried again on its own.
+ */
+async function writeLongScript(projectId: string, system: string, idea: string, count: number, lang: string): Promise<{ title: string; scenes: ScriptScene[] }> {
+  emit.progress({ projectId, task: 'script', done: 0, total: count })
+  // The outline itself comes in parts, each continuing the scenes planned so far, so no single answer gets long.
+  let title = ''
+  const beats: { title: string; story: string }[] = []
+  for (let from = 1; from <= count; from = beats.length + 1) {
+    const to = Math.min(count, from + OUTLINE_PART - 1)
+    const part = await generateJson<{ title?: unknown; scenes?: unknown }>({
+      system: `${system} First you only plan the scenes: a short title and one sentence of what happens. The voice-over is written later.`,
+      prompt: [
+        idea,
+        `The video has exactly ${count} scenes in total.`,
+        beats.length ? `Scenes planned so far:\n${beats.map((b, i) => `${i + 1}. ${b.title}: ${b.story}`).join('\n')}` : '',
+        `Plan scenes ${from} to ${to} now${to === count ? ', ending the story' : ', leaving the rest of the story for later scenes'}.`
+      ]
+        .filter(Boolean)
+        .join('\n\n'),
+      schema: OUTLINE_SCHEMA,
+      name: 'outline'
+    })
+    title ||= str(part.title)
+    const got = list<{ title?: unknown; story?: unknown }>(part.scenes)
+      .filter((s) => s && (str(s.title) || str(s.story)))
+      .slice(0, to - from + 1)
+      .map((s, i) => ({ title: str(s.title) || `Adegan ${from + i}`, story: str(s.story) }))
+    if (!got.length) break
+    beats.push(...got)
+  }
+  if (!beats.length) throw new Error('Model tidak menghasilkan kerangka cerita. Coba lagi atau pilih model lain di Pengaturan.')
+  const outlineText = beats.map((b, i) => `${i + 1}. ${b.title}: ${b.story}`).join('\n')
+
+  const narration = new Map<number, string>()
+  const batches: { from: number; to: number }[] = []
+  for (let i = 0; i < beats.length; i += SCRIPT_BATCH) batches.push({ from: i + 1, to: Math.min(beats.length, i + SCRIPT_BATCH) })
+  let done = 0
+  emit.progress({ projectId, task: 'script', done, total: beats.length })
+  const voice = async (b: { from: number; to: number }): Promise<void> => {
+    const plan = await generateJson<{ scenes?: unknown }>({
+      system,
+      prompt: [
+        idea,
+        `Title: ${title}`,
+        `Full outline (${beats.length} scenes):\n${outlineText}`,
+        `Write the voice-over for scenes ${b.from} to ${b.to} only, one line per scene, following the outline and flowing on from the scene before. Write in ${lang}.`
+      ].join('\n\n'),
+      schema: NARRATION_SCHEMA,
+      name: 'narration'
+    })
+    const lines = list<{ scene?: unknown; narration?: unknown }>(plan.scenes).filter((s) => s && str(s.narration))
+    lines.forEach((s, k) => {
+      const n = Number(s.scene)
+      narration.set(Number.isInteger(n) && n >= b.from && n <= b.to ? n : b.from + k, str(s.narration))
+    })
+    const missing = Array.from({ length: b.to - b.from + 1 }, (_, k) => b.from + k).filter((n) => !narration.has(n))
+    if (missing.length > (b.to - b.from + 1) / 2) throw new Error('model tidak menulis narasinya')
+  }
+  let next = 0
+  let failure: string | null = null
+  const worker = async (): Promise<void> => {
+    while (next < batches.length && !failure) {
+      const b = batches[next++]
+      try {
+        await voice(b).catch(() => voice(b))
+      } catch (e) {
+        failure = `Narasi adegan ${b.from}–${b.to} gagal: ${(e as Error).message}`
+      }
+      done += b.to - b.from + 1
+      emit.progress({ projectId, task: 'script', done: Math.min(done, beats.length), total: beats.length })
+    }
+  }
+  await Promise.all([worker(), worker(), worker()])
+  if (failure) throw new Error(`${failure} Klik Susun naskah lagi untuk mencoba ulang.`)
+  return { title, scenes: beats.map((b, i) => ({ ...b, narration: narration.get(i + 1) ?? '' })) }
+}
+
 /** Writes the scene-by-scene script (story and voice-over) that the user reviews before any visuals exist. */
 export async function generateScript(projectId: string): Promise<ProjectBundle> {
   const project = getProject(projectId)
@@ -82,19 +211,23 @@ export async function generateScript(projectId: string): Promise<ProjectBundle> 
     'The narration is voiced by an expressive text-to-speech model. Where it helps the delivery, add a few English vocal tags in angle brackets inside the narration, such as <short pause>, <long pause>, <chuckles>, <sigh>, <gasp> or <whispers>. Use them sparingly, at most one or two per scene, and never other markup.',
     `Write everything in ${lang}, except the vocal tags, which stay in English.`
   ].join(' ')
-  const prompt = [
-    `Idea / synopsis:\n${project.synopsis}`,
-    `Target video length: about ${project.durationSec} seconds.`,
-    `Write exactly ${count} scenes.`
-  ].join('\n\n')
+  const idea = [`Idea / synopsis:\n${project.synopsis}`, `Target video length: about ${project.durationSec} seconds.`].join('\n\n')
 
-  const plan = await generateJson<ScriptPlan>({ system, prompt, schema: SCRIPT_SCHEMA, name: 'script' })
-  const scenes = list<NonNullable<ScriptPlan['scenes']>[number]>(plan.scenes).filter((c) => c && (str(c.narration) || str(c.story)))
+  let title: string
+  let scenes: ScriptScene[]
+  if (count > SCRIPT_SINGLE_MAX) ({ title, scenes } = await writeLongScript(projectId, system, idea, count, lang))
+  else {
+    const plan = await generateJson<ScriptPlan>({ system, prompt: `${idea}\n\nWrite exactly ${count} scenes.`, schema: SCRIPT_SCHEMA, name: 'script' })
+    title = str(plan.title)
+    scenes = list<NonNullable<ScriptPlan['scenes']>[number]>(plan.scenes)
+      .filter((c) => c && (str(c.narration) || str(c.story)))
+      .map((c) => ({ title: str(c.title), story: str(c.story), narration: str(c.narration) }))
+  }
   if (!scenes.length) throw new Error('Model tidak menghasilkan adegan. Coba lagi atau pilih model lain di Pengaturan.')
 
   replaceScript(
     projectId,
-    str(plan.title) || project.title,
+    title || project.title,
     scenes.map((c, i) => ({
       title: str(c.title) || `Adegan ${i + 1}`,
       story: str(c.story),
@@ -391,9 +524,13 @@ const SHOTS_SCHEMA = {
         properties: {
           picture: { type: 'integer', description: 'The picture number asked for.' },
           action: { type: 'string', description: 'English. Who does what in this picture, concrete and showable, matching its part of the narration.' },
-          framing: { type: 'string', description: 'English. Shot size and angle, different from the other pictures of the scene.' }
+          framing: { type: 'string', description: 'English. Shot size and angle, different from the other pictures of the scene.' },
+          motion: {
+            type: 'string',
+            description: 'English, one or two sentences. How this picture moves when animated by an image-to-video AI: subtle character and environment motion plus one camera move.'
+          }
         },
-        required: ['picture', 'action', 'framing']
+        required: ['picture', 'action', 'framing', 'motion']
       }
     }
   },
@@ -434,12 +571,13 @@ export function writeShotPrompts(clipId: string): Promise<ClipShot[]> {
     const project = getProject(clip.projectId)
     const base = clip.visualPrompt.trim() || `Setting: ${clip.story || clip.title}`
     const parts = narrationParts(clip.narration || clip.story, clip.shots.length + 1)
-    let answers: { picture?: unknown; action?: unknown; framing?: unknown }[] = []
+    let answers: { picture?: unknown; action?: unknown; framing?: unknown; motion?: unknown }[] = []
     try {
       const plan = await generateJson<{ pictures?: unknown }>({
         system: [
           'You are the storyboard artist for a faceless YouTube video. One scene shows several still pictures one after another while the narrator speaks.',
           'Picture 1 already exists. For each requested picture, describe the action and framing of a new still in the same scene: same place, same characters with the same clothing, same time of day.',
+          'Also write how each picture moves when it is animated as a short AI video.',
           'Each picture shows what its part of the narration says, as a literal, showable moment. Use a clearly different shot size or angle from the other pictures (for example a close-up of hands or a face, a wide shot, an over-the-shoulder view), so the change is visible.',
           'No readable text, signs or captions. Write in English.'
         ].join('\n'),
@@ -464,7 +602,11 @@ export function writeShotPrompts(clipId: string): Promise<ClipShot[]> {
       const a = answers.find((x) => Number(x.picture) === n) ?? answers[todo.findIndex((t) => t.s.id === s.id)]
       const action = str(a?.action) || (parts[n - 1] ? `Shows: ${parts[n - 1]}` : '')
       const framing = str(a?.framing) || FALLBACK_FRAMING[(n - 2) % FALLBACK_FRAMING.length]
-      return { ...s, prompt: withActionFraming(base, action || 'The same moment from another angle', framing) }
+      return {
+        ...s,
+        prompt: withActionFraming(base, action || 'The same moment from another angle', framing),
+        videoPrompt: s.videoPrompt.trim() || str(a?.motion)
+      }
     })
     patchClip(clipId, { shots })
     emit.clip({ clipId, patch: { shots } })
@@ -472,6 +614,108 @@ export function writeShotPrompts(clipId: string): Promise<ClipShot[]> {
   })().finally(() => writingShots.delete(clipId))
   writingShots.set(clipId, work)
   return work
+}
+
+/** The pictures of a clip whose descriptions were rewritten: picture 1, and further pictures by id. */
+export interface PictureStory {
+  first: boolean
+  shotIds: string[]
+}
+
+/**
+ * The narration heard during each picture: the voice's words inside each picture's turn (the same turns the preview
+ * and export use), or the text split evenly before the scene is voiced.
+ */
+function pictureNarration(clip: Clip, spans: ShotSpan[]): string[] {
+  const audio = getAsset(clip.audioAssetId)
+  const words = audio ? clipCaptionWords(clip, audio.meta.words ?? [], audio.durationMs ?? 10 * 60 * 1000).words : []
+  if (!words.length) return narrationParts(clip.narration || clip.story, spans.length)
+  return spans.map((s, i) =>
+    words
+      .filter((w) => {
+        const mid = (w.start + w.end) / 2
+        return mid >= s.start && (i === spans.length - 1 || mid < s.end)
+      })
+      .map((w) => w.text)
+      .join(' ')
+  )
+}
+
+/**
+ * Plans all pictures of a clip as one short sequence (opening, development, payoff), each showing exactly what is
+ * said during its turn, with the scenes before and after as context. Place, characters, clothing and things to
+ * avoid stay those of the scene's plan. With `keepFirst`, picture 1 stays as it is and the rest continue from it.
+ * Returns which pictures got a new description.
+ */
+export async function writePictureStory(clipId: string, keepFirst: boolean): Promise<PictureStory> {
+  const clip = getClip(clipId)
+  if (!clip.shots.length) throw new Error('Pilih 2 atau 3 gambar untuk klip ini dulu.')
+  const project = getProject(clip.projectId)
+  const clips = clipsOf(project.id)
+  const at = clips.findIndex((c) => c.id === clipId)
+  const audio = getAsset(clip.audioAssetId)
+  const words = audio ? clipCaptionWords(clip, audio.meta.words ?? [], audio.durationMs ?? 10 * 60 * 1000).words : []
+  const spans = plannedShots(clip, words)
+  const n = spans.length
+  if (n < 2) throw new Error('Klip ini terlalu pendek untuk lebih dari satu gambar.')
+  const parts = pictureNarration(clip, spans)
+  const base = clip.visualPrompt.trim() || `Setting: ${clip.story || clip.title}`
+  const from = keepFirst ? 2 : 1
+  const neighbour = (c: Clip | undefined, label: string): string =>
+    c ? `${label}: ${c.title}\nNarration: ${stripVoiceTags(c.narration || c.story) || '(none)'}` : `${label}: (none, this is ${label === 'Scene before' ? 'the first' : 'the last'} scene)`
+
+  const plan = await generateJson<{ pictures?: unknown }>({
+    system: [
+      `You are the storyboard artist for a faceless YouTube video. This scene shows ${n} still pictures one after another while the narrator speaks; each picture is on screen only while its own part of the narration is heard.`,
+      'Plan the pictures as one short visual sequence: the first opens the moment, the middle ones develop it or show a telling detail, the last one pays it off and leads naturally into the next scene.',
+      'Each picture shows exactly what is said during its turn, as a literal, showable moment, never a symbol or a vague mood. Do not show something before it is said.',
+      'All pictures happen in the same place, at the same time of day, with the same characters wearing the same clothing as the scene description. Vary shot size and angle clearly between consecutive pictures (for example wide, then medium, then close-up), so every change is visible.',
+      'Also write how each picture moves when animated as a short AI video. No readable text, signs or captions. Write in English.'
+    ].join('\n'),
+    prompt: [
+      `Visual style of the video: ${getStyle(project.styleId).name}. Frame format: ${project.aspectRatio === '9:16' ? 'vertical 9:16' : 'horizontal 16:9'}.`,
+      neighbour(clips[at - 1], 'Scene before'),
+      `This scene: ${clip.title}\nStory: ${clip.story || '(none)'}\nScene description (place, characters, clothing):\n${base}`,
+      neighbour(clips[at + 1], 'Scene after'),
+      `Narration by picture (${languageOf(project.language)}):\n${spans
+        .map((s, i) => `Picture ${i + 1} (${s.start.toFixed(1)}–${s.end.toFixed(1)} s): ${parts[i] || '(silence)'}`)
+        .join('\n')}`,
+      keepFirst ? `Picture 1 is already drawn from the scene description above and stays as it is; continue the sequence from it.` : '',
+      `Describe pictures: ${Array.from({ length: n - from + 1 }, (_, i) => i + from).join(', ')}.`
+    ]
+      .filter(Boolean)
+      .join('\n\n'),
+    schema: SHOTS_SCHEMA,
+    name: 'pictures'
+  })
+  const answers = list<{ picture?: unknown; action?: unknown; framing?: unknown; motion?: unknown }>(plan.pictures).filter((a) => a && str(a.action))
+  if (!answers.length) throw new Error('Model tidak menyusun alur gambarnya. Coba lagi atau pilih model lain di Pengaturan.')
+  const answerFor = (k: number) => answers.find((a) => Number(a.picture) === k) ?? answers[k - from]
+
+  const written: PictureStory = { first: false, shotIds: [] }
+  const fresh = getClip(clipId)
+  if (!keepFirst) {
+    const a = answerFor(1)
+    if (a) {
+      const patch = { visualPrompt: withActionFraming(base, str(a.action), str(a.framing) || FALLBACK_FRAMING[1]), videoPrompt: str(a.motion) || fresh.videoPrompt }
+      patchClipText(clipId, patch)
+      emit.clip({ clipId, patch })
+      written.first = true
+    }
+  }
+  const shots = fresh.shots.map((s, i) => {
+    const a = i + 2 <= n ? answerFor(i + 2) : undefined
+    if (!a) return s
+    written.shotIds.push(s.id)
+    return {
+      ...s,
+      prompt: withActionFraming(base, str(a.action), str(a.framing) || FALLBACK_FRAMING[i % FALLBACK_FRAMING.length]),
+      videoPrompt: str(a.motion) || s.videoPrompt
+    }
+  })
+  patchClip(clipId, { shots })
+  emit.clip({ clipId, patch: { shots } })
+  return written
 }
 
 // ---------- background music ----------

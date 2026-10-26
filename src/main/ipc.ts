@@ -14,6 +14,7 @@ import type {
   ThumbnailDesign,
   TtsProvider,
   VoiceOption,
+  ShotEdit,
   WordTiming
 } from '@shared/types'
 import { startExport } from './exporter'
@@ -43,7 +44,8 @@ import { cancelDownload, downloadModel, openModelFolder, removeModel, whisperSta
 import { cancelUpscalerDownload, downloadUpscaler, openUpscalerFolder, removeUpscaler, upscaleBy, upscalerStatus } from './upscaler'
 import { getStyle } from '@shared/styles'
 import { assetAbsPath } from './paths'
-import { copyVisual, detachVoice, setShots, splitClip } from './editing'
+import { copyVisual, detachVoice, removeShotVideo, setShots, splitClip } from './editing'
+import { planAllPictures, planPictures } from './pictures'
 import { emit } from './events'
 import {
   createProject,
@@ -159,6 +161,8 @@ export function registerIpc(): void {
     return importThumbnailBackground(projectId, res.filePaths[0])
   })
   handle('story:visuals', (projectId: string, mode: 'missing' | 'all') => generateVisuals(projectId, mode === 'all' ? 'all' : 'missing'))
+  handle('story:pictures', (clipId: string, keepFirst: boolean) => planPictures(clipId, keepFirst === true))
+  handle('story:allPictures', (projectId: string, keepFirst: boolean) => planAllPictures(projectId, keepFirst === true))
 
   handle('generate:clipImage', (clipId: string, aspect?: AspectRatio) =>
     generateClipImage(clipId, aspect === '16:9' || aspect === '9:16' ? aspect : undefined)
@@ -198,7 +202,8 @@ export function registerIpc(): void {
   handle('clips:split', (clipId: string, atMs: number) => splitClip(clipId, Number(atMs)))
   handle('clips:detachVoice', (clipId: string) => detachVoice(clipId))
   handle('clips:copyVisual', (clipId: string, direction: number) => copyVisual(clipId, direction < 0 ? -1 : 1))
-  handle('clips:setShots', (clipId: string, shots: { id: string; prompt: string }[]) => setShots(clipId, Array.isArray(shots) ? shots : []))
+  handle('clips:removeShotVideo', (clipId: string, shotId: string) => removeShotVideo(clipId, String(shotId)))
+  handle('clips:setShots', (clipId: string, shots: ShotEdit[]) => setShots(clipId, Array.isArray(shots) ? shots : []))
   // Caption text fixed by hand in the editor; the words keep their times.
   handle('assets:setWords', (assetId: string, words: WordTiming[]) => {
     const a = getAsset(assetId)
@@ -237,8 +242,7 @@ export function registerIpc(): void {
   })
 
   handle('assets:importClip', async (clipId: string, kind: 'image' | 'video', shotId?: string) => {
-    // A further picture of a clip is always a still.
-    const video = kind === 'video' && !shotId
+    const video = kind === 'video'
     const win = BrowserWindow.getFocusedWindow()
     const res = await dialog.showOpenDialog(win!, {
       title: video ? 'Pilih video untuk klip ini' : 'Pilih gambar untuk klip ini',

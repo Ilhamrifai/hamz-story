@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef } from 'react'
 import { create } from 'zustand'
 import { timelineChunks, type CaptionChunk } from '@shared/captions'
 import { transitionSecOf } from '@shared/motion'
-import { clipCaptionWords, clipShots, voiceSpan, type ShotSpan } from '@shared/timeline'
+import { clipCaptionWords, clipShots, usesShots, voiceSpan, type ShotSpan } from '@shared/timeline'
 import type { Asset, Clip, Overlay, TransitionId } from '@shared/types'
 import { useProject } from '../../../store/project'
 
@@ -14,7 +14,7 @@ export interface TimelineItem {
   image: Asset | null
   video: Asset | null
   audio: Asset | null
-  /** The pictures a still clip shows one after another (empty when it shows a video). */
+  /** The pictures (stills or imported videos) a clip shows one after another; empty when it shows one AI video. */
   shots: (ShotSpan & { asset: Asset | null })[]
 }
 
@@ -113,7 +113,9 @@ export function useTimeline(): { items: TimelineItem[]; total: number; chunks: C
       const audio = clip.audioAssetId ? (assets[clip.audioAssetId] ?? null) : null
       // Picture changes land in pauses of the voice, as in the export.
       const words = audio ? clipCaptionWords(clip, audio.meta.words ?? [], audio.durationMs ?? UNKNOWN_AUDIO_MS).words : []
-      const shots = clip.motionType === 'video' && video ? [] : clipShots(clip, words).map((s) => ({ ...s, asset: assets[s.assetId] ?? null }))
+      // A single AI video plays on its own (Frame); with further pictures it is picture 1 of the sequence.
+      const single = clip.motionType === 'video' && video && !usesShots(clip)
+      const shots = single ? [] : clipShots(clip, words).map((s) => ({ ...s, asset: assets[s.assetId] ?? null }))
       return {
         clip,
         index,

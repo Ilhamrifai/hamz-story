@@ -8,7 +8,7 @@ import { Select } from '../../components/Select'
 import { StylePicker } from '../../components/StylePicker'
 import { Button, Chip, Field, Segmented, confirmDialog, cx } from '../../components/ui'
 import { errorText } from '../../lib/format'
-import { useElapsed } from '../../lib/progress'
+import { useElapsed, useVisualsProgress } from '../../lib/progress'
 import { SavePresetButton } from './SavePresetButton'
 import { geminiPreview } from '../../lib/voicePreviews'
 import { TTS_NAMES, ttsReadiness, usableTts } from '../../lib/keys'
@@ -109,6 +109,8 @@ export function IdeaStep() {
   const { toast, go } = useApp()
   const [busy, setBusy] = useState(false)
   const composeElapsed = useElapsed(busy)
+  // A long script is outlined first, then voiced in batches that report how far they are.
+  const scriptProgress = useVisualsProgress(project?.id, busy, 'script')
   const [writer, setWriter] = useState<{ provider: LlmProvider; model: string } | null>(null)
   const [keys, setKeys] = useState<KeyStatus[]>([])
   /** The ChatGPT / OpenAI image model when Settings sends clip images there instead of Higgsfield. */
@@ -331,7 +333,11 @@ export function IdeaStep() {
           </Button>
         )}
         <Button variant="primary" size="lg" className="h-[50px]" loading={busy} icon={!busy && <Sparkles className="size-[18px]" />} onClick={() => void compose()}>
-          {busy ? `Menyusun naskah${composeElapsed ? ` · ${composeElapsed}` : ''}` : clips.length ? 'Susun ulang naskah' : 'Susun naskah'}
+          {busy
+            ? `${scriptProgress ? (scriptProgress.done ? `Naskah ${scriptProgress.done}/${scriptProgress.total}` : 'Menyusun kerangka') : 'Menyusun naskah'}${composeElapsed ? ` · ${composeElapsed}` : ''}`
+            : clips.length
+              ? 'Susun ulang naskah'
+              : 'Susun naskah'}
         </Button>
       </footer>
     </div>
