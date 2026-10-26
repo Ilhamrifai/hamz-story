@@ -144,8 +144,8 @@ export function createShorts(projectId: string, clipIds: string[], title: string
       db.prepare(
         `INSERT INTO clips (id, project_id, sort, title, story, visual_prompt, visual_source, narration, duration_ms, character_ids,
            motion_type, camera_preset, motion_strength, video_prompt, transition, image_asset_id, video_asset_id, audio_asset_id,
-           video_camera, video_strength, transition_ms, voice_gain_db, media_in_ms, voice_in_ms, voice_out_ms, voice_start_ms, shots_json)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+           video_camera, video_strength, transition_ms, voice_gain_db, media_in_ms, voice_in_ms, voice_out_ms, voice_start_ms, shots_json, camera_focus)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       ).run(
         clipId,
         newId,
@@ -179,7 +179,9 @@ export function createShorts(projectId: string, clipIds: string[], title: string
             imageAssetId: s.imageAssetId ? (copied.get(s.imageAssetId) ?? null) : null,
             videoAssetId: s.videoAssetId ? (copied.get(s.videoAssetId) ?? null) : null
           }))
-        )
+        ),
+        // The vertical frame (or its 9:16 picture) shows another part of the image, so a picked point would miss.
+        null
       )
     })
 

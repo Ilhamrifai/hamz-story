@@ -70,6 +70,12 @@ Aturan edit (`renderer/src/pages/project/editor/Timeline.tsx`):
      jadi input `-loop 1` sendiri dengan gerak kameranya (`shotCamera`: gambar genap membalik arah zoom/geser), lalu
      disambung `xfade=fade` selama `SHOT_FADE_SEC` di dalam segmen. Pratinjau (`Shots` di `Player.tsx`,
      `MotionPreview` di Storyboard) memakai jadwal dan `shotStyles` yang sama;
+   - gerak **Zoom ke titik** / **Mundur dari titik** (`focusin`/`focusout`, `shared/motion.ts`): zoom 1,3×/1,6×/2×
+     (`focusZoom`) menuju `cameraFocus` (pecahan bingkai). `focusOffset` menaruh titik itu di tengah sejauh gambar
+     masih menutup bingkai, jadi titik dekat tepi berhenti di tepi. Rumus yang sama ditulis sebagai ekspresi FFmpeg di
+     `cameraPerspective`; `focusWindow` menggambar bingkai akhirnya di pemilih titik (`components/FocusPicker.tsx`).
+     Rencana visual AI tidak memilih gerak ini, gerak kamera video tidak menawarkannya, dan salinan Shorts membuang
+     titiknya (bingkai 9:16 memotong bagian lain);
    - gambar yang punya video (`ShotSpan.videoAssetId`): input video dari `mediaInSec` (gambar 1 = `clip.mediaInMs`),
      `fps` + `tpad` (frame terakhir ditahan kalau videonya lebih pendek), tanpa gerak kamera, lalu ikut rantai
      `xfade` yang sama. Pratinjau memutarnya hanya saat gambar itu tampil (`ShotVideo` + `useVideoSync`);

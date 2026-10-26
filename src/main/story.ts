@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { CAMERA_PRESETS, MOTION_STRENGTHS, TRANSITIONS } from '@shared/motion'
+import { CAMERA_PRESETS, MOTION_STRENGTHS, TRANSITIONS, isFocusPreset } from '@shared/motion'
 import { LANGUAGES, clipCountFor } from '@shared/models'
 import { estimateNarrationMs, needsVisual } from '@shared/script'
 import { stripVoiceTags } from '@shared/speech'
@@ -10,7 +10,8 @@ import { emit } from './events'
 import { applyVisuals, charactersOf, clipsOf, getAsset, getBundle, getClip, getProject, patchClip, patchClipText, replaceScript, type SceneVisual } from './repo'
 import { generateJson } from './services/llm'
 
-const CAMERA_IDS = CAMERA_PRESETS.map((c) => c.id)
+// Focus moves need a point picked on the finished picture, so the visual plan never chooses them.
+const CAMERA_IDS = CAMERA_PRESETS.map((c) => c.id).filter((id) => !isFocusPreset(id))
 const STRENGTH_IDS = MOTION_STRENGTHS.map((m) => m.id)
 const TRANSITION_IDS = TRANSITIONS.map((t) => t.id)
 

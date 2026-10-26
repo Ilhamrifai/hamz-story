@@ -14,7 +14,12 @@ export type ApiProvider = 'higgsfield' | 'gemini' | 'gemini-tts' | 'elevenlabs' 
 /** Where a live model list comes from: an LLM provider, a TTS catalog, or the OpenAI-compatible image endpoint. */
 export type ModelSource = LlmProvider | 'gemini-tts' | 'elevenlabs' | 'openai-image'
 export type MotionType = 'camera' | 'video'
-export type CameraPresetId = 'zoomin' | 'zoomout' | 'panleft' | 'panright' | 'kenburns' | 'shake' | 'static'
+export type CameraPresetId = 'zoomin' | 'zoomout' | 'panleft' | 'panright' | 'kenburns' | 'shake' | 'focusin' | 'focusout' | 'static'
+/** The point a focus move heads for, as fractions of the frame (0,0 top left). */
+export interface CameraFocus {
+  x: number
+  y: number
+}
 export type MotionStrength = 'halus' | 'sedang' | 'kuat'
 export type TransitionId = 'cut' | 'fade' | 'slideleft' | 'zoomin'
 export type CaptionStyleId = 'karaoke' | 'tebal' | 'minimal' | 'subtitle' | 'none'
@@ -185,6 +190,8 @@ export interface ClipShot {
   cameraPreset: CameraPresetId | null
   /** null uses the clip's strength. */
   motionStrength: MotionStrength | null
+  /** Where a focus move (focusin/focusout) heads; null is the middle. */
+  cameraFocus: CameraFocus | null
 }
 
 /** What the storyboard sets on a further picture; its files are set by the main process. */
@@ -206,6 +213,8 @@ export interface Clip {
   motionType: MotionType
   cameraPreset: CameraPresetId
   motionStrength: MotionStrength
+  /** Where a focus move (focusin/focusout) heads; null is the middle. */
+  cameraFocus: CameraFocus | null
   videoPrompt: string
   transition: TransitionId
   /** Camera move drawn over the AI video ('static' keeps the video as it is). */

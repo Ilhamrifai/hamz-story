@@ -386,7 +386,7 @@ async function renderSegment(
       if (k > 0) offsets.push(startF / opts.fps)
       return
     }
-    const cam = cameraPerspective(s.cameraPreset, s.motionStrength, Math.max(2, endF - startF), opts.fps)
+    const cam = cameraPerspective(s.cameraPreset, s.motionStrength, Math.max(2, endF - startF), opts.fps, s.cameraFocus)
     // The Real-ESRGAN copy has the same picture with more detail; the frame and camera move do not change.
     const src = sharp.get(image.id)
     inputs.push('-loop', '1', '-framerate', String(opts.fps), '-t', (lenF / opts.fps).toFixed(3), '-i', src?.path ?? assetAbsPath(bundle.project.id, image.localPath))

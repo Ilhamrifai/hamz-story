@@ -138,6 +138,10 @@ const MIGRATIONS: string[] = [
   `
   ALTER TABLE clips ADD COLUMN shots_json TEXT NOT NULL DEFAULT '[]';
   ALTER TABLE jobs ADD COLUMN shot_id TEXT;
+  `,
+  // The point a focus camera move heads for (JSON {x, y}).
+  `
+  ALTER TABLE clips ADD COLUMN camera_focus TEXT;
   `
 ]
 

@@ -24,13 +24,14 @@ import {
   Volume2
 } from 'lucide-react'
 import { effectiveResolution, fitDuration, getImageModel, getVideoModel } from '@shared/higgsfield'
-import { CAMERA_PRESETS, MOTION_STRENGTHS, shotCamera } from '@shared/motion'
+import { CAMERA_PRESETS, MOTION_STRENGTHS, isFocusPreset, shotCamera } from '@shared/motion'
 import { usesShots, type ShotSpan } from '@shared/timeline'
 import { needsVisual } from '@shared/script'
 import { geminiVoiceName, geminiVoiceTone } from '@shared/models'
 import type { Asset, Clip, ClipShot, MotionType, ShotEdit } from '@shared/types'
 import { AutoTextarea } from '../../components/AutoTextarea'
 import { CharacterAvatar } from '../../components/CharacterAvatar'
+import { FocusPicker } from '../../components/FocusPicker'
 import { ClipVisual } from '../../components/ClipVisual'
 import { Badge, Button, Chip, IconButton, Menu, Progress, Segmented, confirmDialog, cx, inputCls } from '../../components/ui'
 import { clipNumber, errorText, mmss, secLabel } from '../../lib/format'
@@ -204,11 +205,13 @@ function MotionCards({ value, onChange }: { value: MotionType; onChange: (v: Mot
  * video imported for it, with the prompt to make that video elsewhere.
  */
 function ShotMotion({ clip, shot, n, span }: { clip: Clip; shot: ClipShot; n: number; span: ShotSpan | undefined }) {
-  const { assets, flush } = useProject()
+  const { project, assets, flush } = useProject()
   const { toast } = useApp()
   const video = shot.videoAssetId ? (assets[shot.videoAssetId] ?? null) : null
   const showMs = span ? Math.round((span.end - span.start) * 1000) : 0
   const auto = CAMERA_PRESETS.find((p) => p.id === shotCamera(clip.cameraPreset, n - 1))?.label
+  // The move this picture really makes, also when it follows the clip's move automatically.
+  const preset = shot.cameraPreset ?? shotCamera(clip.cameraPreset, n - 1)
   const set = (patch: Partial<ShotEdit>, delay = 0): void =>
     void saveShots(
       clip.id,
@@ -247,6 +250,16 @@ function ShotMotion({ clip, shot, n, span }: { clip: Clip; shot: ClipShot; n: nu
             options={MOTION_STRENGTHS.map((m) => ({ id: m.id, label: m.label }))}
             className="self-start"
           />
+          {isFocusPreset(preset) && (
+            <FocusPicker
+              url={(shot.imageAssetId && assets[shot.imageAssetId]?.url) || null}
+              aspect={project?.aspectRatio ?? '16:9'}
+              preset={preset}
+              focus={shot.cameraFocus}
+              strength={shot.motionStrength ?? clip.motionStrength}
+              onChange={(f) => set({ cameraFocus: f }, 300)}
+            />
+          )}
           {!shot.imageAssetId && video && (
             <p className="rounded-lg bg-sun-soft px-2.5 py-1.5 text-xs text-sun-ink">Gambar {n} belum punya gambar, jadi videonya tetap yang diputar.</p>
           )}
@@ -632,6 +645,16 @@ function ClipPanel({ clip, index, total }: { clip: Clip; index: number; total: n
                 options={MOTION_STRENGTHS.map((m) => ({ id: m.id, label: m.label }))}
                 className="self-start"
               />
+              {isFocusPreset(clip.cameraPreset) && (
+                <FocusPicker
+                  url={image?.url ?? null}
+                  aspect={project.aspectRatio}
+                  preset={clip.cameraPreset}
+                  focus={clip.cameraFocus}
+                  strength={clip.motionStrength}
+                  onChange={(f) => updateClip(clip.id, { cameraFocus: f })}
+                />
+              )}
             </>
           ) : (
             <div className="flex flex-col gap-2">

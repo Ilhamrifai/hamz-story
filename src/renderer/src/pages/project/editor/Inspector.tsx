@@ -10,13 +10,14 @@ import {
   replaceCaptionWords,
   resolveCaption
 } from '@shared/captions'
-import { CAMERA_PRESETS, MOTION_STRENGTHS } from '@shared/motion'
+import { CAMERA_PRESETS, MOTION_STRENGTHS, isFocusPreset } from '@shared/motion'
 import { geminiVoiceName } from '@shared/models'
 import { voiceSpan } from '@shared/timeline'
 import { VOICE_FX, getVoiceFx } from '@shared/voiceFx'
 import type { Asset, Clip, WordTiming } from '@shared/types'
 import { Select } from '../../../components/Select'
 import { AutoTextarea } from '../../../components/AutoTextarea'
+import { FocusPicker } from '../../../components/FocusPicker'
 import { Button, Segmented, Switch, cx, inputCls } from '../../../components/ui'
 import { clipNumber, errorText, secLabel, timecode } from '../../../lib/format'
 import { useApp } from '../../../store/app'
@@ -61,11 +62,12 @@ function ClipHeader({ clip, index }: { clip: Clip; index: number }) {
 
 const VIDEO_CAMERA_OPTIONS = [
   { value: 'static' as const, label: 'Diam (ikuti video)' },
-  ...CAMERA_PRESETS.filter((p) => p.id !== 'static').map((p) => ({ value: p.id, label: p.label }))
+  // A focus point is picked on a still picture, so video camera moves leave focus moves out.
+  ...CAMERA_PRESETS.filter((p) => p.id !== 'static' && !isFocusPreset(p.id)).map((p) => ({ value: p.id, label: p.label }))
 ]
 
 function ClipTab({ clip, index }: { clip: Clip; index: number }) {
-  const { assets, jobs, updateClip, flush } = useProject()
+  const { project, assets, jobs, updateClip, flush } = useProject()
   const { toast } = useApp()
   const image = clip.imageAssetId ? assets[clip.imageAssetId] : null
   const video = clip.videoAssetId ? assets[clip.videoAssetId] : null
@@ -161,6 +163,16 @@ function ClipTab({ clip, index }: { clip: Clip; index: number }) {
               options={MOTION_STRENGTHS.map((m) => ({ value: m.id, label: m.label }))}
             />
           </div>
+          {isFocusPreset(clip.cameraPreset) && (
+            <FocusPicker
+              url={image?.url ?? null}
+              aspect={project?.aspectRatio ?? '16:9'}
+              preset={clip.cameraPreset}
+              focus={clip.cameraFocus}
+              strength={clip.motionStrength}
+              onChange={(f) => updateClip(clip.id, { cameraFocus: f })}
+            />
+          )}
           <div className="flex flex-wrap gap-2">
             <Button size="sm" icon={<Play className="size-4" />} disabled={!image} onClick={audition}>
               Putar pratinjau gerak

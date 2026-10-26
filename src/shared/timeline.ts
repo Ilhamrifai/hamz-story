@@ -1,5 +1,5 @@
-import { CAMERA_PRESETS, MOTION_STRENGTHS, shotCamera } from './motion'
-import type { CameraPresetId, Clip, ClipShot, EditorSettings, MotionStrength, WordTiming } from './types'
+import { CAMERA_PRESETS, MOTION_STRENGTHS, shotCamera, toCameraFocus } from './motion'
+import type { CameraFocus, CameraPresetId, Clip, ClipShot, EditorSettings, MotionStrength, WordTiming } from './types'
 
 /**
  * Editing rules shared by the editor preview and the export, so a trimmed or split timeline plays the same
@@ -70,6 +70,8 @@ export interface ShotSpan {
   shotId: string | null
   /** The camera move over the image (unused while a video plays). */
   cameraPreset: CameraPresetId
+  /** Where a focus move heads (CameraFocus); null is the middle. */
+  cameraFocus: CameraFocus | null
   motionStrength: MotionStrength
   /** 0 is the first picture shown. */
   index: number
@@ -93,6 +95,7 @@ export function toClipShot(v: { id: string } & { [K in keyof ClipShot]?: unknown
     videoAssetId,
     motionType: v.motionType === 'camera' || v.motionType === 'video' ? v.motionType : videoAssetId ? 'video' : 'camera',
     cameraPreset: CAMERA_PRESETS.some((c) => c.id === v.cameraPreset) ? (v.cameraPreset as CameraPresetId) : null,
+    cameraFocus: toCameraFocus(v.cameraFocus),
     motionStrength: MOTION_STRENGTHS.some((m) => m.id === v.motionStrength) ? (v.motionStrength as MotionStrength) : null
   }
 }
@@ -112,7 +115,7 @@ export function usesShots(clip: Pick<Clip, 'shots'>): boolean {
  * time (clipCaptionWords).
  */
 export function clipShots(
-  clip: Pick<Clip, 'durationMs' | 'imageAssetId' | 'shots' | 'motionType' | 'videoAssetId' | 'mediaInMs' | 'cameraPreset' | 'motionStrength'>,
+  clip: Pick<Clip, 'durationMs' | 'imageAssetId' | 'shots' | 'motionType' | 'videoAssetId' | 'mediaInMs' | 'cameraPreset' | 'motionStrength' | 'cameraFocus'>,
   words: WordTiming[] = []
 ): ShotSpan[] {
   const pics = [
@@ -122,6 +125,7 @@ export function clipShots(
       videoAssetId: clip.motionType === 'video' ? clip.videoAssetId : null,
       mediaInSec: (clip.mediaInMs ?? 0) / 1000,
       cameraPreset: clip.cameraPreset as CameraPresetId | null,
+      cameraFocus: clip.cameraFocus ?? null,
       motionStrength: clip.motionStrength
     },
     ...(clip.shots ?? []).map((s) => ({
@@ -131,6 +135,7 @@ export function clipShots(
       videoAssetId: s.videoAssetId && (s.motionType !== 'camera' || !s.imageAssetId) ? s.videoAssetId : null,
       mediaInSec: 0,
       cameraPreset: s.cameraPreset ?? null,
+      cameraFocus: s.cameraFocus ?? null,
       motionStrength: s.motionStrength ?? clip.motionStrength
     }))
   ]

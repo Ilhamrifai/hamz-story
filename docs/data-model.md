@@ -34,6 +34,7 @@ dalam transaksi, lalu `user_version` dinaikkan.
 | 6 | `clips.video_camera`, `video_strength`, `transition_ms`, `voice_gain_db` |
 | 7 | `clips.media_in_ms`, `voice_in_ms`, `voice_out_ms`, `voice_start_ms` |
 | 8 | `clips.shots_json` (gambar tambahan dalam klip), `jobs.shot_id` |
+| 9 | `clips.camera_focus` (titik tujuan gerak Zoom ke titik / Mundur dari titik, JSON `{x, y}`) |
 
 **Aturan:** tambahkan migrasi baru di akhir. Jangan mengubah migrasi yang sudah ada, karena pengguna lama sudah
 menjalankannya.

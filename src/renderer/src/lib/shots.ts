@@ -14,7 +14,7 @@ export function shotStyles(shots: ShotSpan[], t: number): { transform: string; o
   return shots.map((s, i) => {
     const local = Math.max(0, t - s.start)
     // A picture's video plays as it is, as in the export.
-    const cam = s.videoAssetId ? { zoom: 1, x: 0, y: 0 } : cameraAt(s.cameraPreset, s.motionStrength, Math.min(1, local / (s.end - s.start)), local)
+    const cam = s.videoAssetId ? { zoom: 1, x: 0, y: 0 } : cameraAt(s.cameraPreset, s.motionStrength, Math.min(1, local / (s.end - s.start)), local, s.cameraFocus)
     return { transform: cameraCss(cam), opacity: i === k ? fade : i === k - 1 && fade < 1 ? 1 : 0, zIndex: i === k ? 1 : 0 }
   })
 }
