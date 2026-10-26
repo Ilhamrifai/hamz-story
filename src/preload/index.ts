@@ -57,6 +57,7 @@ const api: StudioApi = {
     missingTts: call('generate:missingTts'),
     narration: call('generate:narration'),
     syncCaptions: call('generate:syncCaptions'),
+    syncNarrationText: call('generate:syncNarrationText'),
     cancel: call('generate:cancel'),
     estimate: call('generate:estimate')
   },

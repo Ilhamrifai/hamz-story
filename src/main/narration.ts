@@ -4,6 +4,7 @@ import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import ffmpegStatic from 'ffmpeg-static'
 import { WHISPER_TIMING, captionNeedsSync, estimateWordTimings } from '@shared/captions'
+import { narrationChange, retextWords } from '@shared/narrationSync'
 import { estimateNarrationMs } from '@shared/script'
 import { spokenWords, stripVoiceTags } from '@shared/speech'
 import type { Clip, Job, Project, WordTiming } from '@shared/types'
@@ -20,7 +21,8 @@ import {
   insertJob,
   patchClip,
   touchProject,
-  updateAssetMeta
+  updateAssetMeta,
+  updateAssetPrompt
 } from './repo'
 import { getSettings } from './settings'
 import { chooseCuts, cutsFromWords } from './cuts'
@@ -285,6 +287,32 @@ export function generateNarration(projectId: string, mode: 'missing' | 'all'): J
       rmSync(tmp, { recursive: true, force: true })
     }
   })
+}
+
+/**
+ * Brings voiced scenes in line with a script edited afterwards, where that needs no new recording: when only
+ * punctuation, capitals or vocal tags changed (narrationChange 'text'), the voice keeps its audio and timings,
+ * remembers the new text as what it says, and its captions show the new spelling. Scenes whose words changed are
+ * only counted, because their voice says something else and must be recorded again.
+ */
+export function syncNarrationText(projectId: string): { synced: number; record: number } {
+  let synced = 0
+  let record = 0
+  for (const clip of clipsOf(projectId)) {
+    const voice = getAsset(clip.audioAssetId)
+    if (!voice || !clip.narration.trim()) continue
+    const change = narrationChange(voice.prompt ?? '', clip.narration)
+    if (change === 'words') record++
+    if (change !== 'text') continue
+    const words = retextWords(voice.meta.words ?? [], clip.narration)
+    if (words) updateAssetMeta(voice.id, { ...voice.meta, words })
+    updateAssetPrompt(voice.id, clip.narration.trim())
+    const fresh = getAsset(voice.id)
+    if (fresh) emit.asset(fresh)
+    synced++
+  }
+  if (synced) touchProject(projectId)
+  return { synced, record }
 }
 
 /**

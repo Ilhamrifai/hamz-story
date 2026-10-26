@@ -732,6 +732,11 @@ export function insertAsset(a: {
   return getAsset(id)!
 }
 
+/** What a voice asset says, after its scene's text was respelled without recording again (syncNarrationText). */
+export function updateAssetPrompt(id: string, prompt: string): void {
+  getDb().prepare('UPDATE assets SET prompt = ? WHERE id = ?').run(prompt, id)
+}
+
 export function updateAssetMeta(id: string, meta: AssetMeta): void {
   getDb().prepare('UPDATE assets SET meta_json = ? WHERE id = ?').run(JSON.stringify(meta), id)
 }

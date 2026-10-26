@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { AudioLines, Check, Clapperboard, Copy, ExternalLink, Film, Layers, Mic, Move, Music, Play, Sparkles, Type, Volume2, X } from 'lucide-react'
+import { AudioLines, Check, Clapperboard, Copy, ExternalLink, Film, Layers, Mic, Move, Music, Play, RefreshCw, Sparkles, Type, Volume2, X } from 'lucide-react'
 import {
   CAPTION_FONTS,
   CAPTION_POSITIONS,
@@ -12,6 +12,7 @@ import {
 } from '@shared/captions'
 import { CAMERA_PRESETS, MOTION_STRENGTHS, isFocusPreset } from '@shared/motion'
 import { geminiVoiceName } from '@shared/models'
+import { narrationChange } from '@shared/narrationSync'
 import { voiceSpan } from '@shared/timeline'
 import { VOICE_FX, getVoiceFx } from '@shared/voiceFx'
 import type { Asset, Clip, WordTiming } from '@shared/types'
@@ -308,7 +309,13 @@ function VoiceTab({ clip, index }: { clip: Clip; index: number }) {
           </span>
         ) : !voice || stale ? (
           <div className="flex flex-col items-start gap-2">
-            <span className="text-xs text-ink-2">{voice ? 'Naskah berubah sejak suara dibuat.' : 'Klip ini belum punya suara.'}</span>
+            <span className="text-xs text-ink-2">
+              {!voice
+                ? 'Klip ini belum punya suara.'
+                : narrationChange(voice.prompt ?? '', clip.narration) === 'text'
+                  ? 'Naskah hanya beda tanda baca atau huruf. Klik Sinkronkan di atas, tidak perlu rekam ulang.'
+                  : 'Naskah berubah sejak suara dibuat.'}
+            </span>
             <Button size="sm" variant="accent" icon={<Volume2 className="size-4" />} onClick={() => void narration.start()}>
               {narration.voiced ? 'Rekam ulang suara narasi' : 'Buat suara narasi'}
             </Button>
@@ -883,6 +890,68 @@ function TransitionView({ id }: { id: string | null }) {
   return <TransitionPanel clip={clips[i]} next={clips[i + 1]} index={i} />
 }
 
+/**
+ * Scenes whose script changed after they were voiced, shown on every tab. A change in punctuation or capitals only
+ * is taken over with one click (the voice already says the new text); changed words need a new recording.
+ */
+function NarrationSync() {
+  const { project, clips, assets, flush } = useProject()
+  const { toast } = useApp()
+  const narration = useNarration()
+  const [busy, setBusy] = useState(false)
+  if (!project || narration.running) return null
+  let text = 0
+  let words = 0
+  for (const c of clips) {
+    const voice = c.audioAssetId ? assets[c.audioAssetId] : null
+    if (!voice || !c.narration.trim()) continue
+    const change = narrationChange(voice.prompt ?? '', c.narration)
+    if (change === 'text') text++
+    else if (change === 'words') words++
+  }
+  if (!text && !words) return null
+
+  const sync = async (): Promise<void> => {
+    setBusy(true)
+    try {
+      await flush()
+      const r = await window.api.generate.syncNarrationText(project.id)
+      toast(
+        'success',
+        `${r.synced} adegan disinkronkan tanpa rekam ulang.${r.record ? ` ${r.record} adegan kata-katanya berubah, jadi suaranya perlu direkam ulang.` : ''}`
+      )
+    } catch (e) {
+      toast('error', errorText(e))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <div className="m-3 mb-0 flex flex-col gap-2 rounded-xl border border-line-2 bg-sun-soft p-3">
+      <span className="text-sm font-semibold text-sun-ink">Naskah berubah setelah suara dibuat</span>
+      {text > 0 && (
+        <p className="text-xs leading-relaxed text-ink-2">
+          {text} adegan hanya beda tanda baca atau huruf. Suaranya sudah mengucapkan teks yang sama, jadi cukup disinkronkan.
+        </p>
+      )}
+      {words > 0 && <p className="text-xs leading-relaxed text-ink-2">{words} adegan kata-katanya berubah, jadi suaranya perlu direkam ulang.</p>}
+      <div className="flex flex-wrap gap-2">
+        {text > 0 && (
+          <Button size="sm" variant="accent" icon={<RefreshCw className="size-4" />} loading={busy} onClick={() => void sync()}>
+            Sinkronkan {text} adegan
+          </Button>
+        )}
+        {words > 0 && (
+          <Button size="sm" icon={<Volume2 className="size-4" />} disabled={busy} onClick={() => void narration.start()}>
+            Rekam ulang suara
+          </Button>
+        )}
+      </div>
+    </div>
+  )
+}
+
 export function Inspector({
   tab,
   clip,
@@ -898,6 +967,7 @@ export function Inspector({
 }) {
   return (
     <aside className="scroll-thin flex min-h-0 flex-col overflow-y-auto border-l border-line bg-surface">
+      <NarrationSync />
       {tab === 'klip' && (clip ? <ClipTab clip={clip} index={index} /> : <p className="p-5 text-sm text-muted">Pilih klip di timeline.</p>)}
       {tab === 'suara' && (clip ? <VoiceTab clip={clip} index={index} /> : <p className="p-5 text-sm text-muted">Pilih suara klip di timeline.</p>)}
       {tab === 'caption' && <CaptionTab />}

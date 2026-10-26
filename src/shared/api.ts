@@ -99,6 +99,11 @@ export interface StudioApi {
     narration(projectId: string, mode: 'missing' | 'all'): Promise<Job>
     /** Re-times caption words of voiced scenes against the audio with the local Whisper model. */
     syncCaptions(projectId: string, mode?: 'stale' | 'all'): Promise<Job>
+    /**
+     * Voiced scenes whose script only changed in punctuation, capitals or tags take the new text (captions too)
+     * without recording again; `record` counts scenes whose words changed and still need a new recording.
+     */
+    syncNarrationText(projectId: string): Promise<{ synced: number; record: number }>
     cancel(jobId: string): Promise<void>
     /** Credits for one image, or one video of about `seconds`, with this model. Null without a working key. */
     estimate(kind: 'image' | 'video', modelId: string, aspect: AspectRatio, seconds?: number, resolution?: string | null): Promise<CreditEstimate | null>

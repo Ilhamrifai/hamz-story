@@ -39,7 +39,7 @@ import {
   setActiveAsset
 } from './generation'
 import { cancelJob } from './jobs'
-import { generateNarration, syncCaptions } from './narration'
+import { generateNarration, syncCaptions, syncNarrationText } from './narration'
 import { cancelDownload, downloadModel, openModelFolder, removeModel, whisperStatus } from './whisper'
 import { cancelUpscalerDownload, downloadUpscaler, openUpscalerFolder, removeUpscaler, upscaleBy, upscalerStatus } from './upscaler'
 import { getStyle } from '@shared/styles'
@@ -176,6 +176,7 @@ export function registerIpc(): void {
   handle('generate:missingTts', (projectId: string) => generateMissingTts(projectId))
   handle('generate:narration', (projectId: string, mode: 'missing' | 'all') => generateNarration(projectId, mode === 'all' ? 'all' : 'missing'))
   handle('generate:syncCaptions', (projectId: string, mode?: 'stale' | 'all') => syncCaptions(projectId, mode === 'all' ? 'all' : 'stale'))
+  handle('generate:syncNarrationText', (projectId: string) => syncNarrationText(projectId))
 
   handle('whisper:status', () => whisperStatus())
   // The download runs in the background and reports through whisper events.

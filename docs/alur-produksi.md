@@ -130,6 +130,12 @@ Detail API dan katalog model: [layanan-ai.md](layanan-ai.md).
 Suara dibuat **dalam satu rekaman utuh** untuk banyak adegan sekaligus, lalu dipotong per adegan, supaya suara
 dan intonasinya konsisten. (Rekaman per klip menghasilkan suara yang sedikit berbeda tiap klip.)
 
+**Naskah diubah setelah suara dibuat** (`narrationChange` di `shared/narrationSync.ts`): kalau kata-kata yang diucapkan
+sama dan hanya tanda baca, huruf besar, spasi, atau tag suara yang berubah, tombol *Sinkronkan* di Editor
+(`NarrationSync` di `Inspector.tsx`, IPC `generate:syncNarrationText`) menyimpan teks baru sebagai `prompt` suara dan
+mengganti teks kata caption satu per satu dengan waktu yang sama (`retextWords`; dilewati kalau caption sudah diubah
+manual). Adegan yang kata-katanya berubah hanya dihitung dan tetap perlu rekam ulang.
+
 - **Gemini TTS**: adegan digabung dengan `<long pause>` di antaranya, per bagian maksimal sekitar 240 detik
   (`GEMINI_PART_SEC`).
 - **ElevenLabs**: per bagian maksimal 2.400 karakter (`ELEVEN_PART_CHARS`), dengan `previous_text`/`next_text`
