@@ -375,10 +375,9 @@ async function chatJson(c: Compat, model: string, system: string, prompt: string
   const modes: Mode[] = ['json_schema', 'json_object', 'plain']
   let lastError: unknown = null
   for (const mode of modes) {
-    const sys =
-      mode === 'json_schema'
-        ? system
-        : `${system}\n\nReply with ONE JSON object only (no markdown, no commentary) that matches this JSON Schema:\n${schemaText}`
+    // The schema is written out even when it is also sent as response_format: routers may drop that field without
+    // an error (9router's Codex models do), and the model then guesses its own field names and shape.
+    const sys = `${system}\n\nReply with ONE JSON object only (no markdown, no commentary) that matches this JSON Schema:\n${schemaText}`
     const body: Record<string, unknown> = {
       model,
       messages: [

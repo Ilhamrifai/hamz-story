@@ -125,3 +125,10 @@ peta, dan diagram justru butuh label, jadi larangan itu hanya dicabut untuk gamb
 tata letak dan labelnya disimpan sebagai baris di `visualPrompt` (bukan kolom baru), sehingga pengguna bisa
 membaca dan mengubahnya di *Edit prompt visual*, dan klip lama tidak perlu migrasi. Label dijauhkan dari seperlima
 bawah bingkai supaya tidak tertutup caption.
+
+### Skema JSON selalu ditulis di prompt
+9router meneruskan model Codex (`cx/...`) ke API Responses dan membuang `response_format` tanpa error. Model tidak
+pernah melihat skemanya, jadi menebak nama dan bentuk field sendiri. Untuk naskah dan visual banyak adegan
+tebakannya kebetulan cocok, tapi permintaan satu adegan (*Visual kreatif*) dijawab sebagai satu objek adegan tanpa
+`scenes`, lalu dianggap kosong ("Model tidak menghasilkan visual"). `chatJson` sekarang selalu menulis skema di
+system prompt, juga di mode `json_schema`, dan `sceneAnswers` menerima satu adegan atau `scenes` berbentuk objek.
