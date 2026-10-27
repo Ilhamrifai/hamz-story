@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import { VISUAL_LAYOUTS, layoutOf, textLine, type VisualLayout } from '@shared/layouts'
 import { CAMERA_PRESETS, MOTION_STRENGTHS, TRANSITIONS, isFocusPreset } from '@shared/motion'
 import { FAST_CUT_SEC, LANGUAGES, clipCountFor } from '@shared/models'
 import { estimateNarrationMs, needsVisual, splitNarration } from '@shared/script'
@@ -14,6 +15,7 @@ import { generateJson } from './services/llm'
 const CAMERA_IDS = CAMERA_PRESETS.map((c) => c.id).filter((id) => !isFocusPreset(id))
 const STRENGTH_IDS = MOTION_STRENGTHS.map((m) => m.id)
 const TRANSITION_IDS = TRANSITIONS.map((t) => t.id)
+const LAYOUT_IDS = VISUAL_LAYOUTS.map((l) => l.id)
 
 const str = (v: unknown): string => (typeof v === 'string' ? v.trim() : '')
 
@@ -337,9 +339,15 @@ const VISUAL_SCHEMA = {
             type: 'string',
             enum: TRANSITION_IDS,
             description: 'Transition into the next scene: fade for calm or time passing, cut for fast action, slideleft for a change of place, zoomin for a dramatic reveal.'
+          },
+          layout: { type: 'string', enum: LAYOUT_IDS, description: 'Kind of picture: "scene" for a normal story image without text, or an explainer layout.' },
+          labels: {
+            type: 'array',
+            items: { type: 'string' },
+            description: 'Only for an explainer layout: the 1 to 3 short labels written in the picture, in the narration language. Empty for "scene".'
           }
         },
-        required: ['scene', 'setting', 'action', 'wardrobe', 'framing', 'avoid', 'characters', 'camera', 'strength', 'motion', 'transition']
+        required: ['scene', 'setting', 'action', 'wardrobe', 'framing', 'avoid', 'characters', 'camera', 'strength', 'motion', 'transition', 'layout', 'labels']
       }
     }
   },
@@ -359,6 +367,8 @@ type VisualScene = {
   strength?: string
   motion?: string
   transition?: string
+  layout?: string
+  labels?: unknown
 }
 
 interface VisualPlan {
@@ -400,9 +410,16 @@ function wardrobeLines(v: unknown): string[] {
   return []
 }
 
-function visualText(a: VisualScene): string {
+function visualText(a: VisualScene, creative: boolean): string {
   const wardrobe = wardrobeLines(a.wardrobe)
+  // An explainer picture names its composition and words first; a plain scene has neither line, so its picture
+  // keeps the style's "no text" rule (generation.ts clipPrompt).
+  const layout = creative ? layoutOf(str(a.layout)) : undefined
+  const labels = list<unknown>(a.labels).map(str).filter(Boolean).slice(0, 3)
+  const explainer = layout && layout.id !== 'scene' && labels.length > 0
   return [
+    explainer && `Layout: ${layout.composition}`,
+    explainer && textLine(labels),
     str(a.setting) && `Setting: ${str(a.setting)}`,
     str(a.action) && `Action: ${str(a.action)}`,
     wardrobe.length > 0 && `Wardrobe: ${wardrobe.join('; ')}`,
@@ -447,9 +464,33 @@ export async function generateVisuals(projectId: string, mode: 'missing' | 'all'
 
 const VISUAL_BATCH = 10
 
-async function visualBatch(projectId: string, clips: Clip[], targets: { clip: Clip; n: number }[]): Promise<void> {
+/**
+ * The text rule for the image descriptions. Off: no text at all. On: plain scenes stay text-free, and scenes the
+ * narration explains better as a comparison, map or diagram may carry a few words. `force` asks for one layout
+ * ("auto": the best explainer layout) for the single scene being redone.
+ */
+function textRules(creative: boolean, force: VisualLayout | 'auto' | undefined, lang: string): string[] {
+  if (!creative) return ['7. No readable text, signs, captions or labels in the image; always use layout "scene" with no labels.']
+  const kinds = VISUAL_LAYOUTS.filter((l) => l.id !== 'scene')
+    .map((l) => `"${l.id}" when ${l.when}`)
+    .join('; ')
+  return [
+    `7. Explainer pictures are allowed. Use layout "scene" (no text at all) for most scenes, and an explainer layout only where it makes the narration clearer: ${kinds}. Use them for at most about one scene in four, never for two scenes in a row.`,
+    `8. An explainer picture carries 1 to 3 labels in "labels": in ${lang}, at most 4 words each, written as they should appear (headers in capitals, e.g. "ZAMAN ES BIASA" and "BOLA SALJU PENUH"). The labels name what is shown; never put a whole sentence or the narration in the picture. Describe the picture itself in setting, action and framing as usual, and do not list text, letters or labels under "avoid". Its "motion" keeps the labels still and readable.`,
+    ...(force
+      ? [
+          force === 'auto'
+            ? '9. The requested scene must be an explainer picture: pick the layout that explains its narration best.'
+            : `9. The requested scene must use layout "${force}".`
+        ]
+      : [])
+  ]
+}
+
+async function visualBatch(projectId: string, clips: Clip[], targets: { clip: Clip; n: number }[], force?: VisualLayout | 'auto'): Promise<void> {
   const project = getProject(projectId)
   const known = charactersOf(projectId)
+  const creative = force != null || project.editor.creativeVisuals === true
   const system = [
     'You are the storyboard artist for a faceless YouTube video. The script is final; you design the pictures.',
     'For each requested scene you describe ONE still image, choose the camera move and its strength over that image, the transition into the next scene, and write how the image would move if it is animated as an AI video.',
@@ -459,10 +500,11 @@ async function visualBatch(projectId: string, clips: Clip[], targets: { clip: Cl
     '3. Describe people plainly as humans. Do not use words an image model may read literally or as fantasy, such as Martian, alien, native, creature, mutant, hybrid or "-born", unless they really are not human; describe the difference concretely instead ("a human teenager, about 2.1 m tall, very slender, long limbs, normal human face").',
     '4. Clothing must suit the place and action: no spacesuits or helmets inside a pressurized room, a spacesuit outside on an airless surface, period clothing for history. A recurring character keeps their default outfit (source "reference") unless the scene needs something else; then use "custom" and describe the new outfit in full. Describe the clothing of every extra too.',
     '5. Keep every recurring character visually consistent: reuse the existing characters exactly as given (same name, identity and outfit) and only add characters that are missing. Characters are only people who appear in several scenes; one-off people are extras described inside the scene.',
-    '6. No readable text, signs, captions or labels in the image. Vary shot sizes, angles and camera moves across scenes so the video never feels repetitive.',
+    '6. Vary shot sizes, angles and camera moves across scenes so the video never feels repetitive.',
+    ...textRules(creative, force, languageOf(project.language)),
     ...(project.clipSec
       ? [
-          `7. This video uses fast cuts: every scene lasts only about ${project.clipSec} seconds and carries a few words of a longer sentence. Consecutive scenes with the same story are one moment seen in quick shots: give each its own picture (another angle, subject or close-up detail) that shows its own words, never the same image twice.`
+          `10. This video uses fast cuts: every scene lasts only about ${project.clipSec} seconds and carries a few words of a longer sentence. Consecutive scenes with the same story are one moment seen in quick shots: give each its own picture (another angle, subject or close-up detail) that shows its own words, never the same image twice.`
         ]
       : []),
     'Write "world", "identity", "outfit", "setting", "action", "wardrobe", "framing", "avoid" and "motion" in English.'
@@ -477,12 +519,16 @@ async function visualBatch(projectId: string, clips: Clip[], targets: { clip: Cl
     known.length ? `Existing characters (keep them exactly):\n${known.map((c) => `- ${c.name}: ${c.description}`).join('\n')}` : 'There are no existing characters yet.',
     `Full script:\n${script}`,
     `Write visuals for these scenes only: ${targets.map((t) => t.n).join(', ')}.`,
-    `Allowed camera values: ${CAMERA_IDS.join(', ')}. Allowed strength values: ${STRENGTH_IDS.join(', ')}. Allowed transition values: ${TRANSITION_IDS.join(', ')}.`
+    `Allowed camera values: ${CAMERA_IDS.join(', ')}. Allowed strength values: ${STRENGTH_IDS.join(', ')}. Allowed transition values: ${TRANSITION_IDS.join(', ')}. Allowed layout values: ${LAYOUT_IDS.join(', ')}.`
   ].join('\n\n')
 
   const plan = await generateJson<VisualPlan>({ system, prompt, schema: VISUAL_SCHEMA, name: 'visuals' })
-  const answers = list<VisualScene>(plan.scenes).filter((s) => s && (str(s.setting) || str(s.action)))
-  if (!answers.length) throw new Error('Model tidak menghasilkan visual. Coba lagi atau pilih model lain di Pengaturan.')
+  const answers = sceneAnswers(plan).filter((s) => s && (str(s.setting) || str(s.action)))
+  if (!answers.length) {
+    // Field names only, so an odd reply can be recognised without filling the log with the whole plan.
+    console.warn('[visuals] no usable scene in the reply; top-level fields:', Object.keys(plan ?? {}).join(', ') || '(none)')
+    throw new Error('Model tidak menghasilkan visual. Coba lagi atau pilih model lain di Pengaturan.')
+  }
 
   // Match answers to scenes by number; anything unnumbered fills the remaining targets in order.
   const byNumber = new Map<number, (typeof answers)[number]>()
@@ -496,7 +542,7 @@ async function visualBatch(projectId: string, clips: Clip[], targets: { clip: Cl
   for (const t of targets) {
     const a = byNumber.get(t.n) ?? loose.shift()
     if (!a) continue
-    updates.push(toSceneVisual(t.clip, a, project.clipSec != null && project.clipSec <= FAST_CUT_SEC))
+    updates.push(toSceneVisual(t.clip, a, project.clipSec != null && project.clipSec <= FAST_CUT_SEC, creative))
   }
 
   applyVisuals(
@@ -508,13 +554,30 @@ async function visualBatch(projectId: string, clips: Clip[], targets: { clip: Cl
   )
 }
 
-function toSceneVisual(clip: Clip, a: NonNullable<VisualPlan['scenes']>[number], fastCut: boolean): SceneVisual {
+/**
+ * The scenes of a visual plan in whatever shape they came: the schema's `scenes` list, a single scene object or a
+ * scene-number map under `scenes`, or the plan itself being one scene. Models behind routers that drop the schema
+ * answer a one-scene request with the bare scene.
+ */
+function sceneAnswers(plan: VisualPlan): VisualScene[] {
+  const p = (plan ?? {}) as VisualPlan & VisualScene & { scene?: unknown }
+  const s: unknown = p.scenes ?? (p.scene && typeof p.scene === 'object' ? p.scene : undefined)
+  if (Array.isArray(s)) return s as VisualScene[]
+  if (s && typeof s === 'object') {
+    const one = s as VisualScene
+    if (str(one.setting) || str(one.action)) return [one]
+    return Object.entries(s).map(([k, v]) => ({ scene: Number(k), ...(v as VisualScene) }))
+  }
+  return str(p.setting) || str(p.action) ? [p] : []
+}
+
+function toSceneVisual(clip: Clip, a: NonNullable<VisualPlan['scenes']>[number], fastCut: boolean, creative: boolean): SceneVisual {
   const camera = str(a.camera) as CameraPresetId
   const strength = str(a.strength) as MotionStrength
   const transition = str(a.transition) as TransitionId
   return {
     clipId: clip.id,
-    visualPrompt: visualText(a),
+    visualPrompt: visualText(a, creative),
     characterNames: namesOf(a.characters),
     cameraPreset: CAMERA_IDS.includes(camera) ? camera : clip.cameraPreset,
     motionStrength: STRENGTH_IDS.includes(strength) ? strength : clip.motionStrength,
@@ -522,6 +585,16 @@ function toSceneVisual(clip: Clip, a: NonNullable<VisualPlan['scenes']>[number],
     // A fade would fill most of a clip this short.
     transition: fastCut ? 'cut' : TRANSITION_IDS.includes(transition) ? transition : clip.transition
   }
+}
+
+/**
+ * Redesigns one scene's main picture as an explainer picture ("visual kreatif": a comparison, map or diagram with a
+ * few words), or back to a plain scene with "scene", whatever the project setting says.
+ */
+export async function writeCreativeVisual(clipId: string, layout: VisualLayout | 'auto'): Promise<void> {
+  const clip = getClip(clipId)
+  const clips = clipsOf(clip.projectId)
+  await visualBatch(clip.projectId, clips, [{ clip, n: clips.findIndex((c) => c.id === clipId) + 1 }], layout)
 }
 
 // ---------- further pictures inside a clip ----------

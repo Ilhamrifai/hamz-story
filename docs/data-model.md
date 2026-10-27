@@ -132,6 +132,7 @@ Narasi dianggap **basi** (perlu direkam ulang) kalau `asset.prompt` berbeda dari
 | `overlays` | logo/gambar dan teks di atas video (`Overlay[]`) |
 | `musicPrompt` | prompt musik AI terakhir (untuk Suno dll.) |
 | `thumbnail` | desain thumbnail langkah 5 (`ThumbnailDesign`): latar (`bgAssetId`, `zoom`, `focusX/Y`, `shade`), teks (`ThumbnailText[]`), dan versi yang dipakai saat ekspor (`chosenAssetId`) |
+| `creativeVisuals` | sakelar *Visual kreatif* langkah Naskah: rencana visual boleh membuat gambar perbandingan/peta/diagram berlabel (`shared/layouts.ts`); kosong = semua gambar tanpa teks |
 | `factCheck` | hasil cek fakta terakhir (`FactCheck`): klaim per adegan dengan `verdict`, `query`, dan `source`/`done` yang diisi pengguna. Sumber yang diisi masuk paket upload |
 
 Properti opsional baru di `EditorSettings` tidak butuh migrasi; berikan nilai bawaan saat dibaca (`?? 0`).

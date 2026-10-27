@@ -117,3 +117,11 @@ itu, narasinya jadi patah-patah dan jumlah panggilan naskah membengkak (10 menit
 LLM tetap menulis adegan ±5 detik, lalu `splitNarration` memotongnya di antara kata. Potongan tidak diberi
 `<long pause>` di antaranya saat direkam (kalimatnya akan terputus), dan batas minimal 1,5 detik per klip bersuara
 tidak berlaku untuk proyek ini: batas itu menambah jeda sunyi di antara potongan satu rekaman.
+
+### Teks di gambar hanya lewat baris `Text:`
+Semua style menambahkan "No text, no letters" karena model gambar sering menulis huruf acak. Gambar perbandingan,
+peta, dan diagram justru butuh label, jadi larangan itu hanya dicabut untuk gambar yang prompt-nya punya baris
+`Text:` berisi label yang dikutip. Model gambar diminta menulis persis label itu dan tidak ada tulisan lain. Pilihan
+tata letak dan labelnya disimpan sebagai baris di `visualPrompt` (bukan kolom baru), sehingga pengguna bisa
+membaca dan mengubahnya di *Edit prompt visual*, dan klip lama tidak perlu migrasi. Label dijauhkan dari seperlima
+bawah bingkai supaya tidak tertutup caption.

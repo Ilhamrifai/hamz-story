@@ -47,7 +47,8 @@ Skema JSON keluaran:
 world                         satu kalimat dunia cerita (tempat, era, teknologi, siapa orangnya)
 characters[]                  { name, identity (tubuh/wajah, tanpa baju), outfit (baju bawaan) }
 scenes[]                      { scene, setting, action, wardrobe[{name, source: reference|custom, outfit}],
-                                framing, avoid, characters[], camera, strength, motion, transition }
+                                framing, avoid, characters[], camera, strength, motion, transition,
+                                layout: scene|comparison|map|diagram, labels[] }
 ```
 
 Aturan penting di system prompt (dibuat setelah gambar keluar tidak sesuai cerita):
@@ -69,6 +70,28 @@ Avoid: Earth landscape, aliens, spacesuits indoors
 
 Mode `missing` hanya menyusun adegan yang naskahnya berubah sejak rencana terakhir (`needsVisual`); mode `all`
 menyusun ulang semuanya. Pemeran lama tidak ditimpa; pemeran baru ditambahkan berdasarkan nama.
+
+**Visual kreatif** (`shared/layouts.ts`): gambar penjelas dengan sedikit teks, seperti perbandingan dua panel, peta
+berlabel, atau diagram. Ada dua jalan:
+
+- Sakelar *Visual kreatif* di langkah Naskah (`EditorSettings.creativeVisuals`). Rencana visual boleh memakai
+  `layout` selain `scene` untuk paling banyak ±1 dari 4 adegan, tidak pernah dua berturut-turut, kalau narasinya
+  membandingkan, menyebut tempat, atau menjelaskan proses atau angka. Kalau sakelar mati, aturannya tetap tanpa teks
+  dan `layout`/`labels` diabaikan.
+- Tombol *Visual kreatif* per klip di Storyboard (IPC `story:creativeVisual`, `creativePicture` di `pictures.ts`):
+  menyusun ulang visual klip itu saja dengan tata letak pilihan (Biar AI pilih / Perbandingan / Peta / Diagram, atau
+  kembali ke adegan biasa), lalu gambar 1 dibuat ulang. Tombol ini berjalan walaupun sakelarnya mati.
+
+Gambar penjelas mendapat dua baris tambahan di `visualPrompt`, jadi pengguna bisa mengedit labelnya:
+
+```
+Layout: Side-by-side comparison: two large framed picture panels ...
+Text: "ZAMAN ES BIASA"; "BOLA SALJU PENUH"
+```
+
+`clipPrompt` (`generation.ts`) membaca baris `Text:` (`textLabels`). Kalau baris itu ada, kalimat "No text" dari
+style dibuang dan diganti `labelRule`: tulis persis kata-kata itu, besar dan jelas, dan jangan menaruh teks di
+seperlima bawah bingkai karena area itu dipakai caption. Label maksimal 3 buah, 4 kata, dalam bahasa naskah.
 
 ## 3. Gambar, lembar karakter, video (`src/main/generation.ts`)
 

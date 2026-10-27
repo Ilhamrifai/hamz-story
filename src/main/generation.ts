@@ -7,7 +7,8 @@ import { clipCaptionWords, clipShots, usesShots } from '@shared/timeline'
 import { VOICE_PAD_MS, minVoicedClipMs, splitAvoid, videoPromptFor } from '@shared/script'
 import { stripVoiceTags } from '@shared/speech'
 import { NO_MUSIC, getImageModel, getVideoModel, imageBody, maxRefs, promptLimit, videoBody, type HfModel } from '@shared/higgsfield'
-import { getStyle } from '@shared/styles'
+import { labelRule, textLabels } from '@shared/layouts'
+import { NO_TEXT, getStyle } from '@shared/styles'
 import type { AspectRatio, Asset, AssetMeta, Character, Clip, CreditEstimate, Job, Project, WordTiming } from '@shared/types'
 import { getDb } from './db'
 import { emit } from './events'
@@ -123,7 +124,13 @@ function clipPrompt(
         (wardrobe ? 'Copy the costume from a sheet only for characters whose Wardrobe line says "default outfit". ' : 'Match the costume to the sheet. ') +
         'Do not copy the sheet layout, poses or plain background.'
     )
-  parts.push(`Art style: ${style.prompt}`)
+  // A creative picture (comparison, map, diagram) shows its own labels, so the style's "no text" rule gives way to
+  // exactly those words; every other picture keeps it.
+  const labels = textLabels(scene)
+  const styleText = labels.length ? style.prompt.replace(NO_TEXT, '').trim() : style.prompt
+  const words = labels.length ? labelRule(labels) : ''
+  parts.push(`Art style: ${styleText}`)
+  if (words) parts.push(words)
   if (avoid) parts.push(`Must not appear in the image: ${avoid}.`)
   parts.push(
     aspect === '9:16'
@@ -133,7 +140,7 @@ function clipPrompt(
   const full = parts.join('\n\n')
   if (full.length <= limit) return full
   // Models with short prompt limits get the scene first, so trimming only loses style detail.
-  return [scene, chars.map(characterLine).join('; '), avoid && `Must not appear: ${avoid}.`, style.prompt].filter(Boolean).join('\n\n')
+  return [scene, words, chars.map(characterLine).join('; '), avoid && `Must not appear: ${avoid}.`, styleText].filter(Boolean).join('\n\n')
 }
 
 function sheetPrompt(project: Project, c: Character): string {

@@ -1,3 +1,4 @@
+import type { VisualLayout } from './layouts'
 import type {
   ApiProvider,
   AspectRatio,
@@ -73,6 +74,11 @@ export interface StudioApi {
     pictures(clipId: string, keepFirst: boolean): Promise<ProjectBundle>
     /** The same for every clip with several pictures. */
     allPictures(projectId: string, keepFirst: boolean): Promise<PicturesResult>
+    /**
+     * Redesigns a clip's picture 1 as an explainer picture with a few words ("auto": the AI picks comparison, map or
+     * diagram), or back to a plain scene with "scene", then draws it again.
+     */
+    creativeVisual(clipId: string, layout: VisualLayout | 'auto'): Promise<ProjectBundle>
     /** A background-music prompt that fits the finished script, for use in Suno or another music AI. */
     musicPrompt(projectId: string): Promise<MusicPrompt>
     /** Three thumbnail concepts (title text and picture prompt) from the script. */

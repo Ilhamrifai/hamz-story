@@ -5,7 +5,7 @@ import { estimateNarrationMs, needsVisual, wordCount } from '@shared/script'
 import { VOICE_TAGS } from '@shared/speech'
 import type { Clip, LlmProvider } from '@shared/types'
 import { AutoTextarea } from '../../components/AutoTextarea'
-import { Badge, Button, IconButton, Menu, confirmDialog, cx, inputCls } from '../../components/ui'
+import { Badge, Button, IconButton, Menu, Switch, confirmDialog, cx, inputCls } from '../../components/ui'
 import { clipNumber, errorText, mmss } from '../../lib/format'
 import { useElapsed, useVisualsProgress, visualsLabel } from '../../lib/progress'
 import { FactCheckDialog, HookPicker, openClaims } from './ScriptTools'
@@ -167,7 +167,7 @@ function SceneCard({ clip, index, total, onInsert }: { clip: Clip; index: number
 
 /** Step 2: read and shape the scene-by-scene script before any pictures are made. */
 export function ScriptStep() {
-  const { project, clips, addClip, updateProject, flush, load } = useProject()
+  const { project, clips, addClip, updateProject, updateEditor, flush, load } = useProject()
   const { toast, go } = useApp()
   const [busy, setBusy] = useState<'missing' | 'all' | null>(null)
   const [factOpen, setFactOpen] = useState(false)
@@ -264,6 +264,17 @@ export function ScriptStep() {
             onClose={() => setFactOpen(false)}
             onGoTo={(i) => clips[i] && document.getElementById(`scene-${clips[i].id}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' })}
           />
+
+          <div className="flex items-center gap-3.5 rounded-xl border border-line-2 bg-surface px-4 py-3">
+            <Switch on={project.editor.creativeVisuals === true} onChange={(v) => updateEditor({ creativeVisuals: v })} label="Visual kreatif" />
+            <div className="flex flex-col gap-0.5">
+              <span className="text-sm font-semibold">Visual kreatif</span>
+              <span className="text-[13px] text-ink-2">
+                AI boleh mengubah sebagian adegan jadi gambar perbandingan, peta, atau diagram dengan label teks singkat. Cocok untuk video edukasi dan
+                sejarah. Teksnya paling rapi dengan model gambar yang pandai menulis, seperti GPT Image atau Nano Banana.
+              </span>
+            </div>
+          </div>
 
           {project.synopsis.trim() && (
             <div className="flex items-start gap-3 rounded-xl bg-sand px-4 py-3 text-[13px] text-ink-2">

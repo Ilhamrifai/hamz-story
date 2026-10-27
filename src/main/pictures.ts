@@ -1,8 +1,9 @@
+import type { VisualLayout } from '@shared/layouts'
 import type { PicturesResult, ProjectBundle } from '@shared/types'
 import { emit } from './events'
 import { generateClipImage, generateShotImage } from './generation'
 import { clipsOf, getBundle, getClip } from './repo'
-import { writePictureStory, type PictureStory } from './story'
+import { writeCreativeVisual, writePictureStory, type PictureStory } from './story'
 
 /**
  * Several pictures in one clip told as one sequence: the story model rewrites the pictures' descriptions together
@@ -48,4 +49,15 @@ export async function planAllPictures(projectId: string, keepFirst: boolean): Pr
   }
   await Promise.all([worker(), worker(), worker()])
   return { bundle: getBundle(projectId), planned: targets.length - failed, failed, error }
+}
+
+/**
+ * Picture 1 redesigned as an explainer picture with a few words (story.ts writeCreativeVisual), or back to a plain
+ * scene, then drawn again. Asked for one clip, so the picture is redrawn even when the clip plays a video; the
+ * video stays until the user makes a new one from the new picture.
+ */
+export async function creativePicture(clipId: string, layout: VisualLayout | 'auto'): Promise<ProjectBundle> {
+  await writeCreativeVisual(clipId, layout)
+  generateClipImage(clipId)
+  return getBundle(getClip(clipId).projectId)
 }

@@ -109,6 +109,11 @@ export interface EditorSettings {
   voiceFx?: VoiceFxId
   /** The last fact check of the script (Naskah step), with the sources the user confirmed. */
   factCheck?: FactCheck
+  /**
+   * The visual plan may turn some scenes into explainer pictures with a few words in them (comparison, map, diagram;
+   * shared/layouts.ts). Unset keeps every picture free of text.
+   */
+  creativeVisuals?: boolean
 }
 
 export interface MusicPrompt {

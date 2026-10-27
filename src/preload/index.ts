@@ -40,6 +40,7 @@ const api: StudioApi = {
     visuals: call('story:visuals'),
     pictures: call('story:pictures'),
     allPictures: call('story:allPictures'),
+    creativeVisual: call('story:creativeVisual'),
     musicPrompt: call('story:musicPrompt'),
     thumbnailIdeas: call('story:thumbnailIdeas'),
     hooks: call('story:hooks'),

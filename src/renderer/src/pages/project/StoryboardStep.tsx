@@ -2,13 +2,16 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   ArrowLeft,
   ArrowRight,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   Clapperboard,
+  Columns2,
   Copy,
   Film,
   Image as ImageIcon,
   Images,
+  MapIcon,
   Monitor,
   MoreHorizontal,
   Move,
@@ -21,9 +24,11 @@ import {
   Sparkles,
   Trash2,
   Upload,
-  Volume2
+  Volume2,
+  Workflow
 } from 'lucide-react'
 import { gflowDuration, gflowModel } from '@shared/gflow'
+import { textLabels, type VisualLayout } from '@shared/layouts'
 import { effectiveResolution, fitDuration, getImageModel, getVideoModel } from '@shared/higgsfield'
 import { CAMERA_PRESETS, MOTION_STRENGTHS, cropCss, isFocusPreset, shotCamera } from '@shared/motion'
 import { usesShots, type ShotSpan } from '@shared/timeline'
@@ -312,10 +317,12 @@ function ShotMotion({ clip, shot, n, span }: { clip: Clip; shot: ClipShot; n: nu
 }
 
 function ClipPanel({ clip, index, total }: { clip: Clip; index: number; total: number }) {
-  const { project, clips, characters, assets, jobs, updateClip, updateProject, removeClip, moveClip, addClip, select, flush } = useProject()
+  const { project, clips, characters, assets, jobs, updateClip, updateProject, removeClip, moveClip, addClip, select, flush, load } = useProject()
   const { toast, go } = useApp()
   const audio = useAudio()
   const [editPrompt, setEditPrompt] = useState(false)
+  const [creative, setCreative] = useState(false)
+  const creativeElapsed = useElapsed(creative)
   /** The picture the Gerak section edits: 0 is the clip's own, 1 and 2 its further pictures. */
   const [picture, setPicture] = useState(0)
   const motionRef = useRef<HTMLDivElement>(null)
@@ -370,6 +377,20 @@ function ClipPanel({ clip, index, total }: { clip: Clip; index: number; total: n
       await window.api.generate.clipImage(clip.id, other)
       toast('success', `Versi ${other} sedang dibuat. Hasilnya muncul di bawah tombol dan tidak mengganti gambar video ini.`)
     })
+
+  // Waits for the story model (tens of seconds), then the picture is drawn again as an ordinary image job.
+  const makeCreative = async (layout: VisualLayout | 'auto'): Promise<void> => {
+    setCreative(true)
+    try {
+      await flush()
+      load(await window.api.story.creativeVisual(clip.id, layout))
+      toast('success', layout === 'scene' ? 'Visual kembali jadi adegan biasa. Gambarnya sedang dibuat ulang.' : 'Visual kreatif siap. Gambarnya sedang dibuat ulang.')
+    } catch (e) {
+      toast('error', errorText(e))
+    } finally {
+      setCreative(false)
+    }
+  }
 
   const copyVisual = (direction: -1 | 1): Promise<void> =>
     run(async () => {
@@ -501,6 +522,23 @@ function ClipPanel({ clip, index, total }: { clip: Clip; index: number; total: n
           <Button size="sm" icon={<Pencil className="size-4" />} onClick={() => setEditPrompt(!editPrompt)}>
             {editPrompt ? 'Tutup prompt' : 'Edit prompt visual'}
           </Button>
+          <Menu
+            items={[
+              { label: 'Biar AI pilih', icon: <Sparkles className="size-4" />, run: () => void makeCreative('auto') },
+              { label: 'Perbandingan', icon: <Columns2 className="size-4" />, run: () => void makeCreative('comparison') },
+              { label: 'Peta', icon: <MapIcon className="size-4" />, run: () => void makeCreative('map') },
+              { label: 'Diagram', icon: <Workflow className="size-4" />, run: () => void makeCreative('diagram') },
+              ...(textLabels(clip.visualPrompt).length
+                ? [{ label: 'Adegan biasa (tanpa teks)', icon: <ImageIcon className="size-4" />, run: () => void makeCreative('scene') }]
+                : [])
+            ]}
+            trigger={(open) => (
+              <Button size="sm" icon={<Sparkles className="size-4" />} loading={creative} disabled={isRunning(imageJob)} onClick={open}>
+                {creative ? `Menyusun visual${creativeElapsed ? ` · ${creativeElapsed}` : ''}` : 'Visual kreatif'}
+                {!creative && <ChevronDown className="ml-1 size-3.5" />}
+              </Button>
+            )}
+          />
         </div>
 
         {otherVersions.length > 0 && (

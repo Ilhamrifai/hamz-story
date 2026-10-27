@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { copyFileSync, existsSync, mkdirSync } from 'node:fs'
 import { basename, dirname, extname, join } from 'node:path'
 import { app, BrowserWindow, clipboard, dialog, ipcMain, shell } from 'electron'
+import { VISUAL_LAYOUTS, type VisualLayout } from '@shared/layouts'
 import type {
   ApiProvider,
   AppSettings,
@@ -45,7 +46,7 @@ import { cancelUpscalerDownload, downloadUpscaler, openUpscalerFolder, removeUps
 import { getStyle } from '@shared/styles'
 import { assetAbsPath } from './paths'
 import { copyVisual, detachVoice, removeShotVideo, setShots, splitClip } from './editing'
-import { planAllPictures, planPictures } from './pictures'
+import { creativePicture, planAllPictures, planPictures } from './pictures'
 import { gflowStatus, openGflowLogin } from './services/gflow'
 import { emit } from './events'
 import {
@@ -164,6 +165,9 @@ export function registerIpc(): void {
   handle('story:visuals', (projectId: string, mode: 'missing' | 'all') => generateVisuals(projectId, mode === 'all' ? 'all' : 'missing'))
   handle('story:pictures', (clipId: string, keepFirst: boolean) => planPictures(clipId, keepFirst === true))
   handle('story:allPictures', (projectId: string, keepFirst: boolean) => planAllPictures(projectId, keepFirst === true))
+  handle('story:creativeVisual', (clipId: string, layout: VisualLayout | 'auto') =>
+    creativePicture(clipId, layout === 'auto' || VISUAL_LAYOUTS.some((l) => l.id === layout) ? layout : 'auto')
+  )
 
   handle('generate:clipImage', (clipId: string, aspect?: AspectRatio) =>
     generateClipImage(clipId, aspect === '16:9' || aspect === '9:16' ? aspect : undefined)
