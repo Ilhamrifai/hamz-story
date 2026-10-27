@@ -42,7 +42,21 @@ async function request(e: Endpoint, path: string, init: RequestInit): Promise<Re
 }
 
 function friendly(status: number, detail: string): Error {
-  if (status === 401 || status === 403) return new Error(`Endpoint gambar menolak kuncinya (${status}). Periksa API key di Pengaturan.`)
+  // Google asks the owner of an account used through Antigravity to confirm it in a browser before it may draw again.
+  if (/VALIDATION_REQUIRED|verify your account/i.test(detail)) {
+    const link = detail
+      .replace(/\\u0026/g, '&')
+      .replace(/\\u003d/g, '=')
+      .match(/https:\/\/accounts\.google\.com[^"\s\\]+/)?.[0]
+    return new Error(
+      `Google minta akun Antigravity-mu diverifikasi dulu. Buka link ini di browser, login dengan akun Google itu, lalu coba lagi${link ? `: ${link}` : '.'}`
+    )
+  }
+  // 9router refuses a missing or wrong key with 401; a 403 usually comes from the provider behind it (a model or an
+  // account that is not allowed), so its own message is shown instead of blaming the key.
+  if (status === 401 || (status === 403 && /api key|unauthori[sz]ed|credential/i.test(detail)))
+    return new Error(`Endpoint gambar menolak kuncinya (${status}). Periksa API key di Pengaturan.`)
+  if (status === 403) return new Error(`Penyedia gambar menolak permintaan ini (403): ${detail}`)
   if (status === 404) return new Error(`Model atau endpoint gambar tidak ditemukan: ${detail}`)
   if (status === 429) return new Error('Limit atau kuota akun gambar habis. Tunggu sebentar lalu coba lagi.')
   if (status >= 500) return new Error(`Server gambar sedang bermasalah (${status}): ${detail}`)
@@ -185,19 +199,41 @@ export async function generate(
   const e = endpoint()
   const model = getSettings().imageApiModel.trim()
   if (!model) throw new Error('Pilih model gambar dulu di Pengaturan › Gambar dan video.')
-  const send = (withSize: boolean): Promise<Response> =>
+  const send = (id: string, withSize: boolean): Promise<Response> =>
     request(e, '/images/generations', {
       method: 'POST',
-      body: JSON.stringify({ model, prompt, n: 1, ...(withSize ? { size: SIZES[aspect] } : {}), ...(images.length ? { images } : {}) }),
+      body: JSON.stringify({ model: id, prompt, n: 1, ...(withSize ? { size: SIZES[aspect] } : {}), ...(images.length ? { images } : {}) }),
       signal: AbortSignal.any([signal, AbortSignal.timeout(TIMEOUT_MS)])
     })
-  let res = await send(true)
-  if (res.status === 400) {
+  const attempt = async (): Promise<Response> => {
+    const framed = framedModel(model, aspect)
+    if (framed) {
+      const res = await send(framed, false)
+      // A router or provider that refuses the framed name gets the plain one, with a size as for any other model.
+      if (![400, 401, 403, 404, 422].includes(res.status)) return res
+    }
+    const res = await send(model, true)
+    if (res.status !== 400) return res
     // Not every model takes GPT Image sizes (DALL·E 3 uses 1792x1024); without a size it picks its own.
     const detail = await readError(res)
     if (!/size|dimension|resolution/i.test(detail)) throw friendly(400, detail)
-    res = await send(false)
+    return send(model, false)
+  }
+  let res = await attempt()
+  if (res.status >= 500) {
+    // Gemini through 9router often answers a single "Internal error"; the next try may go through another account.
+    await new Promise((r) => setTimeout(r, 3000))
+    res = await attempt()
   }
   if (!res.ok) throw friendly(res.status, await readError(res))
   return { ...(await readImage(res, signal)), model }
+}
+
+/**
+ * 9router takes the frame format of Gemini image models (e.g. through Antigravity) from a "-16x9" suffix on the model
+ * name and ignores `size`; without it they draw squares that the video then crops. Null for every other model.
+ */
+function framedModel(model: string, aspect: AspectRatio): string | null {
+  if (!/gemini[^/]*image/i.test(model) || /-\d+x\d+$/.test(model)) return null
+  return `${model}-${aspect.replace(':', 'x')}`
 }
