@@ -408,7 +408,14 @@ export function duplicateProject(id: string): ProjectSummary {
       musicAssetId: mapId(e.musicAssetId),
       overlays: e.overlays.map((o) => (o.kind === 'image' ? { ...o, assetId: mapId(o.assetId) ?? o.assetId } : o)),
       ...(e.thumbnail
-        ? { thumbnail: { ...e.thumbnail, bgAssetId: mapId(e.thumbnail.bgAssetId), chosenAssetId: mapId(e.thumbnail.chosenAssetId) } }
+        ? {
+            thumbnail: {
+              ...e.thumbnail,
+              bgAssetId: mapId(e.thumbnail.bgAssetId),
+              chosenAssetId: mapId(e.thumbnail.chosenAssetId),
+              photos: e.thumbnail.photos?.map((p) => ({ ...p, assetId: mapId(p.assetId) ?? p.assetId }))
+            }
+          }
         : {})
     }
     db.prepare('UPDATE projects SET editor_json = ? WHERE id = ?').run(JSON.stringify(editor), newId)

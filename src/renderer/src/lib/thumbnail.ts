@@ -1,5 +1,5 @@
 import { getCaptionFont } from '@shared/captions'
-import type { ThumbnailDesign, ThumbnailText } from '@shared/types'
+import type { ThumbnailDesign, ThumbnailPhoto, ThumbnailText } from '@shared/types'
 
 /**
  * Thumbnail drawing. The preview canvas and the saved file both go through drawThumbnail, so what the user sees
@@ -73,7 +73,87 @@ export function textBoxes(ctx: CanvasRenderingContext2D, w: number, h: number, d
   return design.texts.map((t) => layout(ctx, w, h, t).box)
 }
 
-export function drawThumbnail(ctx: CanvasRenderingContext2D, w: number, h: number, design: ThumbnailDesign, bg: HTMLImageElement | null, selectedId?: string | null): void {
+/** Loaded pictures of the thumbnail's photos, by asset id. */
+export type PhotoImages = Record<string, HTMLImageElement | undefined>
+
+export function newThumbnailPhoto(assetId: string): ThumbnailPhoto {
+  return { id: crypto.randomUUID(), assetId, x: 0.76, y: 0.58, size: 0.28, shape: 'circle', border: '#FFFFFF' }
+}
+
+/** A photo's box on a w×h canvas, kept inside the frame like the texts; shared by drawing and by dragging. */
+function photoBox(w: number, h: number, p: ThumbnailPhoto, img: HTMLImageElement | undefined): TextBox {
+  const width = p.size * w
+  const ratio = p.shape === 'circle' || !img?.naturalWidth ? 1 : img.naturalHeight / img.naturalWidth
+  const height = Math.min(h * 0.96, width * ratio)
+  const keep = (v: number, half: number, size: number): number => (half * 2 >= size ? size / 2 : Math.min(size - half, Math.max(half, v)))
+  const cx = keep(p.x * w, width / 2 + w * 0.01, w)
+  const cy = keep(p.y * h, height / 2 + h * 0.01, h)
+  return { id: p.id, x0: cx - width / 2, y0: cy - height / 2, x1: cx + width / 2, y1: cy + height / 2 }
+}
+
+export function photoBoxes(w: number, h: number, design: ThumbnailDesign, pics: PhotoImages): TextBox[] {
+  return (design.photos ?? []).map((p) => photoBox(w, h, p, pics[p.assetId]))
+}
+
+function photoPath(ctx: CanvasRenderingContext2D, b: TextBox, shape: ThumbnailPhoto['shape']): void {
+  const bw = b.x1 - b.x0
+  const bh = b.y1 - b.y0
+  ctx.beginPath()
+  if (shape === 'circle') ctx.ellipse(b.x0 + bw / 2, b.y0 + bh / 2, bw / 2, bh / 2, 0, 0, Math.PI * 2)
+  else ctx.roundRect(b.x0, b.y0, bw, bh, Math.min(bw, bh) * 0.1)
+}
+
+/** Photos fill their frame like a cover crop, with a thick border and a soft shadow so they stand off the picture. */
+function drawPhotos(ctx: CanvasRenderingContext2D, w: number, h: number, design: ThumbnailDesign, pics: PhotoImages, selectedId?: string | null): void {
+  for (const p of design.photos ?? []) {
+    const img = pics[p.assetId]
+    if (!img?.naturalWidth) continue
+    const b = photoBox(w, h, p, img)
+    const bw = b.x1 - b.x0
+    const bh = b.y1 - b.y0
+    const s = Math.max(bw / img.naturalWidth, bh / img.naturalHeight)
+    const sw = bw / s
+    const sh = bh / s
+    ctx.save()
+    ctx.shadowColor = 'rgba(0,0,0,0.5)'
+    ctx.shadowBlur = bw * 0.06
+    ctx.shadowOffsetY = bw * 0.02
+    photoPath(ctx, b, p.shape)
+    ctx.fillStyle = p.border ?? '#000000'
+    ctx.fill()
+    ctx.shadowColor = 'transparent'
+    ctx.clip()
+    ctx.drawImage(img, (img.naturalWidth - sw) / 2, (img.naturalHeight - sh) / 2, sw, sh, b.x0, b.y0, bw, bh)
+    ctx.restore()
+    if (p.border) {
+      ctx.save()
+      photoPath(ctx, b, p.shape)
+      ctx.lineWidth = Math.max(2, bw * 0.035)
+      ctx.strokeStyle = p.border
+      ctx.stroke()
+      ctx.restore()
+    }
+    if (p.id === selectedId) {
+      ctx.save()
+      ctx.setLineDash([w * 0.008, w * 0.006])
+      ctx.lineWidth = Math.max(1, w * 0.002)
+      ctx.strokeStyle = '#E4572E'
+      const pad = bw * 0.04
+      ctx.strokeRect(b.x0 - pad, b.y0 - pad, bw + pad * 2, bh + pad * 2)
+      ctx.restore()
+    }
+  }
+}
+
+export function drawThumbnail(
+  ctx: CanvasRenderingContext2D,
+  w: number,
+  h: number,
+  design: ThumbnailDesign,
+  bg: HTMLImageElement | null,
+  pics: PhotoImages = {},
+  selectedId?: string | null
+): void {
   ctx.save()
   ctx.fillStyle = '#1F1D1A'
   ctx.fillRect(0, 0, w, h)
@@ -91,6 +171,8 @@ export function drawThumbnail(ctx: CanvasRenderingContext2D, w: number, h: numbe
     ctx.fillStyle = g
     ctx.fillRect(0, 0, w, h)
   }
+  // Photos go under the texts, so a title laid over a photo still reads.
+  drawPhotos(ctx, w, h, design, pics, selectedId)
   for (const t of design.texts) {
     if (!t.text.trim()) continue
     const { lines, px, lineH, box } = layout(ctx, w, h, t)
@@ -127,11 +209,11 @@ export function drawThumbnail(ctx: CanvasRenderingContext2D, w: number, h: numbe
 }
 
 /** The finished 1280×720 file as a JPEG data URL under YouTube's 2 MB limit (no selection frame). */
-export function renderThumbnail(design: ThumbnailDesign, bg: HTMLImageElement | null): string {
+export function renderThumbnail(design: ThumbnailDesign, bg: HTMLImageElement | null, pics: PhotoImages = {}): string {
   const canvas = document.createElement('canvas')
   canvas.width = THUMB_W
   canvas.height = THUMB_H
-  drawThumbnail(canvas.getContext('2d')!, THUMB_W, THUMB_H, design, bg)
+  drawThumbnail(canvas.getContext('2d')!, THUMB_W, THUMB_H, design, bg, pics)
   for (const q of [0.92, 0.85, 0.75, 0.6]) {
     const url = canvas.toDataURL('image/jpeg', q)
     if (url.length * 0.75 < THUMB_MAX_BYTES) return url

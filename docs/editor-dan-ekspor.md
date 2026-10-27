@@ -135,6 +135,9 @@ Aturan edit (`renderer/src/pages/project/editor/Timeline.tsx`):
   karakter sebagai referensi bila modelnya mendukung). Ide teks + prompt: `generateThumbnailIdeas` (LLM, 3 ide).
 - Saat ekspor dengan paket upload, versi terpilih (atau yang terbaru) disalin ke `<nama>-thumbnail.jpg`.
 
+- Foto kecil (`ThumbnailDesign.photos`, `ThumbnailPhoto`): gambar proyek atau file impor, bulat (potongan persegi)
+  atau kotak tumpul (rasio gambarnya), dengan bingkai berwarna dan bayangan. Digambar di bawah teks (`drawPhotos`), bisa
+  digeser seperti teks (`photoBoxes`), dan ikut dipetakan ulang saat proyek diduplikat.
 ## Menambah fitur di editor: daftar periksa
 
 - Aturan baru yang memengaruhi hasil? Tulis di `src/shared/` dan pakai di Player **dan** exporter.

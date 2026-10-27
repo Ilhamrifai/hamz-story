@@ -1,12 +1,12 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { Check, Lightbulb, Plus, Save, Sparkles, Trash2, Upload } from 'lucide-react'
+import { Check, ImagePlus, Lightbulb, Plus, Save, Sparkles, Trash2, Upload } from 'lucide-react'
 import { CAPTION_FONTS, getCaptionFont } from '@shared/captions'
 import { TEXT_COLORS } from '@shared/overlays'
-import type { Asset, ThumbnailDesign, ThumbnailIdea, ThumbnailText } from '@shared/types'
+import type { Asset, ThumbnailDesign, ThumbnailIdea, ThumbnailPhoto, ThumbnailText } from '@shared/types'
 import { AutoTextarea } from '../../components/AutoTextarea'
 import { CharacterAvatar } from '../../components/CharacterAvatar'
 import { Select } from '../../components/Select'
-import { Button, Progress, Switch, cx, inputCls } from '../../components/ui'
+import { Button, Progress, Segmented, Switch, cx, inputCls } from '../../components/ui'
 import { errorText } from '../../lib/format'
 import {
   THUMB_H,
@@ -14,10 +14,13 @@ import {
   defaultThumbnailDesign,
   drawThumbnail,
   loadThumbnailFonts,
+  newThumbnailPhoto,
   newThumbnailText,
+  photoBoxes,
   renderThumbnail,
   textBoxes,
-  twoLines
+  twoLines,
+  type PhotoImages
 } from '../../lib/thumbnail'
 import { useApp } from '../../store/app'
 import { isRunning, useProject } from '../../store/project'
@@ -31,6 +34,49 @@ const OUTLINES: { value: string | null; label: string }[] = [
 
 // Pictures drawn on the canvas come in as data URLs (see assetDataUrl), loaded once per asset.
 const images = new Map<string, HTMLImageElement>()
+
+function loadAssetImage(assetId: string): Promise<HTMLImageElement> {
+  const cached = images.get(assetId)
+  if (cached) return Promise.resolve(cached)
+  return window.api.assets.dataUrl(assetId).then(
+    (url) =>
+      new Promise<HTMLImageElement>((resolve, reject) => {
+        const el = new Image()
+        el.onload = () => {
+          images.set(assetId, el)
+          resolve(el)
+        }
+        el.onerror = reject
+        el.src = url
+      })
+  )
+}
+
+/** The loaded pictures of the thumbnail's photos; each appears as soon as it has loaded. */
+function useAssetImages(ids: string[]): PhotoImages {
+  const key = [...new Set(ids)].sort().join(',')
+  const [pics, setPics] = useState<PhotoImages>({})
+  useEffect(() => {
+    let alive = true
+    for (const id of key ? key.split(',') : []) {
+      void loadAssetImage(id)
+        .then((img) => alive && setPics((p) => (p[id] === img ? p : { ...p, [id]: img })))
+        .catch(() => {})
+    }
+    return () => {
+      alive = false
+    }
+  }, [key])
+  return pics
+}
+
+const PHOTO_BORDERS: { value: string | null; label: string }[] = [
+  { value: '#FFFFFF', label: 'Bingkai putih' },
+  { value: '#FFD400', label: 'Bingkai kuning' },
+  { value: '#E4572E', label: 'Bingkai oranye' },
+  { value: '#1F1D1A', label: 'Bingkai hitam' },
+  { value: null, label: 'Tanpa bingkai' }
+]
 
 function useAssetImage(assetId: string | null): HTMLImageElement | null {
   const [img, setImg] = useState<HTMLImageElement | null>(assetId ? (images.get(assetId) ?? null) : null)
@@ -118,7 +164,13 @@ export function ThumbnailStep() {
   const bg = useAssetImage(design.bgAssetId)
   const setDesign = (patch: Partial<ThumbnailDesign>): void => updateEditor({ thumbnail: { ...design, ...patch } })
   const setText = (id: string, patch: Partial<ThumbnailText>): void => setDesign({ texts: design.texts.map((t) => (t.id === id ? { ...t, ...patch } : t)) })
-  const selected = design.texts.find((t) => t.id === selectedId) ?? design.texts[0] ?? null
+  const photos = design.photos ?? []
+  const pics = useAssetImages(photos.map((p) => p.assetId))
+  const selectedPhoto = photos.find((p) => p.id === selectedId) ?? null
+  // With a photo picked, no text is selected (its settings would edit the wrong thing).
+  const selected = selectedPhoto ? null : (design.texts.find((t) => t.id === selectedId) ?? design.texts[0] ?? null)
+  const setPhoto = (id: string, patch: Partial<ThumbnailPhoto>): void =>
+    setDesign({ photos: photos.map((p) => (p.id === id ? { ...p, ...patch } : p)) })
 
   const fontKey = design.texts.map((t) => t.font).join(',')
   useEffect(() => {
@@ -127,8 +179,8 @@ export function ThumbnailStep() {
 
   useEffect(() => {
     const ctx = canvas.current?.getContext('2d')
-    if (ctx) drawThumbnail(ctx, THUMB_W, THUMB_H, design, bg, selected?.id)
-  }, [design, bg, selected?.id, fontsLoaded])
+    if (ctx) drawThumbnail(ctx, THUMB_W, THUMB_H, design, bg, pics, selectedPhoto?.id ?? selected?.id)
+  }, [design, bg, pics, selected?.id, selectedPhoto?.id, fontsLoaded])
 
   // A finished background job becomes the picture right away.
   const job = jobId ? (jobs[jobId] ?? null) : null
@@ -166,14 +218,15 @@ export function ThumbnailStep() {
     if (!ctx) return
     const p = point(e)
     const pad = THUMB_H * 0.02
-    // The topmost text under the pointer wins, as it is drawn last.
-    const hit = textBoxes(ctx, THUMB_W, THUMB_H, design)
-      .reverse()
-      .find((b) => p.x >= b.x0 - pad && p.x <= b.x1 + pad && p.y >= b.y0 - pad && p.y <= b.y1 + pad)
+    // The topmost item under the pointer wins: texts are drawn over photos, and later ones over earlier ones.
+    const inside = (b: { x0: number; y0: number; x1: number; y1: number }): boolean =>
+      p.x >= b.x0 - pad && p.x <= b.x1 + pad && p.y >= b.y0 - pad && p.y <= b.y1 + pad
+    const hit =
+      textBoxes(ctx, THUMB_W, THUMB_H, design).reverse().find(inside) ?? photoBoxes(THUMB_W, THUMB_H, design, pics).reverse().find(inside)
     if (!hit) return
-    const t = design.texts.find((x) => x.id === hit.id)!
+    const item = design.texts.find((x) => x.id === hit.id) ?? photos.find((x) => x.id === hit.id)!
     setSelectedId(hit.id)
-    drag.current = { id: hit.id, dx: p.x / THUMB_W - t.x, dy: p.y / THUMB_H - t.y }
+    drag.current = { id: hit.id, dx: p.x / THUMB_W - item.x, dy: p.y / THUMB_H - item.y }
     e.currentTarget.setPointerCapture(e.pointerId)
   }
   const onPointerMove = (e: React.PointerEvent<HTMLCanvasElement>): void => {
@@ -182,11 +235,13 @@ export function ThumbnailStep() {
     if (!d || !ctx) return
     const p = point(e)
     // Store the position the drawing will use (the block stays inside the frame), so dragging back has no dead zone.
-    const box = textBoxes(ctx, THUMB_W, THUMB_H, design).find((b) => b.id === d.id)
+    const box = [...textBoxes(ctx, THUMB_W, THUMB_H, design), ...photoBoxes(THUMB_W, THUMB_H, design, pics)].find((b) => b.id === d.id)
     const hw = box ? (box.x1 - box.x0) / 2 / THUMB_W + 0.01 : 0.02
     const hh = box ? (box.y1 - box.y0) / 2 / THUMB_H + 0.01 : 0.02
     const keep = (v: number, half: number): number => (half >= 0.5 ? 0.5 : Math.min(1 - half, Math.max(half, v)))
-    setText(d.id, { x: keep(p.x / THUMB_W - d.dx, hw), y: keep(p.y / THUMB_H - d.dy, hh) })
+    const at = { x: keep(p.x / THUMB_W - d.dx, hw), y: keep(p.y / THUMB_H - d.dy, hh) }
+    if (photos.some((x) => x.id === d.id)) setPhoto(d.id, at)
+    else setText(d.id, at)
   }
 
   const askIdeas = async (): Promise<void> => {
@@ -234,7 +289,10 @@ export function ThumbnailStep() {
     setBusy('save')
     try {
       await loadThumbnailFonts(design)
-      const a = await window.api.assets.saveThumbnail(project.id, renderThumbnail(design, bg), design)
+      // Every photo is drawn into the saved file, also one whose picture had not finished loading on screen.
+      await Promise.all(photos.map((p) => loadAssetImage(p.assetId).catch(() => null)))
+      const loaded: PhotoImages = Object.fromEntries(photos.map((p) => [p.assetId, images.get(p.assetId)]))
+      const a = await window.api.assets.saveThumbnail(project.id, renderThumbnail(design, bg, loaded), design)
       setDesign({ chosenAssetId: a.id })
       toast('success', 'Thumbnail tersimpan. Versi ini ikut disimpan di samping video saat ekspor.')
     } catch (e) {
@@ -250,6 +308,23 @@ export function ThumbnailStep() {
     setSelectedId(null)
   }
 
+  const addPhoto = (assetId: string): void => {
+    const p = newThumbnailPhoto(assetId)
+    // A second photo goes to the other side, so it does not land on top of the first.
+    const placed = photos.length % 2 === 1 ? { ...p, x: 0.24 } : p
+    setDesign({ photos: [...photos, placed] })
+    setSelectedId(placed.id)
+  }
+
+  const importPhoto = async (): Promise<void> => {
+    try {
+      const a = await window.api.assets.importThumbnailBackground(project.id)
+      if (a) addPhoto(a.id)
+    } catch (e) {
+      toast('error', errorText(e))
+    }
+  }
+
   const addText = (): void => {
     const t = newThumbnailText('Teks baru', 0.62)
     setDesign({ texts: [...design.texts, { ...t, size: 0.1, font: selected?.font ?? t.font }] })
@@ -263,7 +338,7 @@ export function ThumbnailStep() {
           <div className="flex flex-col gap-1">
             <p className="text-[13px] font-semibold text-accent">Langkah 5 dari 5</p>
             <h1 className="font-display text-3xl font-bold">Thumbnail</h1>
-            <p className="text-sm text-ink-2">Geser teks langsung di gambar. Ukuran akhir 1280×720, di bawah batas 2 MB YouTube.</p>
+            <p className="text-sm text-ink-2">Geser teks dan foto langsung di gambar. Ukuran akhir 1280×720, di bawah batas 2 MB YouTube.</p>
           </div>
           <Button variant="primary" size="lg" icon={<Save className="size-[18px]" />} loading={busy === 'save'} onClick={() => void save()}>
             Simpan thumbnail
@@ -284,7 +359,7 @@ export function ThumbnailStep() {
         <div className="flex items-start gap-4">
           <div className="flex flex-col gap-1">
             <span className="text-xs text-muted">Ukuran kecil (daftar rekomendasi)</span>
-            <MiniPreview design={design} bg={bg} fontsLoaded={fontsLoaded} />
+            <MiniPreview design={design} bg={bg} pics={pics} fontsLoaded={fontsLoaded} />
           </div>
           <div className="flex min-w-0 flex-1 flex-col gap-1.5">
             <span className="text-sm font-semibold">Versi tersimpan</span>
@@ -478,7 +553,96 @@ export function ThumbnailStep() {
               </Button>
             </>
           ) : (
-            <p className="text-[13px] text-muted">Belum ada teks. Klik Tambah teks.</p>
+            <p className="text-[13px] text-muted">
+              {selectedPhoto ? 'Foto sedang dipilih. Klik teks di thumbnail untuk mengeditnya.' : 'Belum ada teks. Klik Tambah teks.'}
+            </p>
+          )}
+        </Section>
+        <Section
+          title="Foto kecil"
+          action={
+            <Button size="sm" icon={<Upload className="size-4" />} onClick={() => void importPhoto()}>
+              Impor foto
+            </Button>
+          }
+        >
+          <p className="text-[13px] text-muted">Klik gambar di bawah untuk menambahkannya sebagai foto kecil, lalu geser langsung di thumbnail.</p>
+          {backgrounds.length > 0 && (
+            <div className="scroll-thin flex gap-2 overflow-x-auto pb-1">
+              {backgrounds.map((a) => (
+                <button
+                  key={a.id}
+                  type="button"
+                  aria-label="Tambah sebagai foto kecil"
+                  title="Tambah sebagai foto kecil"
+                  onClick={() => addPhoto(a.id)}
+                  className="relative h-[54px] w-[96px] shrink-0 overflow-hidden rounded-md border border-line-2 hover:border-ink-2"
+                >
+                  <img src={a.url} alt="" className="size-full object-cover" loading="lazy" />
+                  <span className="absolute right-1 top-1 rounded bg-ink/80 p-0.5 text-paper">
+                    <ImagePlus className="size-3" />
+                  </span>
+                </button>
+              ))}
+            </div>
+          )}
+          {photos.length > 0 && (
+            <div className="flex flex-wrap gap-1.5">
+              {photos.map((p, i) => (
+                <button
+                  key={p.id}
+                  type="button"
+                  aria-pressed={p.id === selectedPhoto?.id}
+                  onClick={() => setSelectedId(p.id)}
+                  className={cx('rounded-full border px-3 py-1 text-[13px]', p.id === selectedPhoto?.id ? 'border-ink bg-ink text-paper' : 'border-line-2')}
+                >
+                  Foto {i + 1}
+                </button>
+              ))}
+            </div>
+          )}
+          {selectedPhoto && (
+            <>
+              <Slider
+                label="Ukuran"
+                value={selectedPhoto.size}
+                min={0.1}
+                max={0.6}
+                step={0.01}
+                onChange={(v) => setPhoto(selectedPhoto.id, { size: v })}
+                format={(v) => `${Math.round(v * 100)}%`}
+              />
+              <div className="flex items-center gap-2">
+                <span className="w-24 shrink-0 text-[13px] text-ink-2">Bentuk</span>
+                <Segmented
+                  size="sm"
+                  value={selectedPhoto.shape}
+                  onChange={(v) => setPhoto(selectedPhoto.id, { shape: v })}
+                  options={[
+                    { id: 'circle', label: 'Bulat' },
+                    { id: 'rounded', label: 'Kotak' }
+                  ]}
+                />
+              </div>
+              <div className="flex items-center gap-2">
+                <span className="w-24 shrink-0 text-[13px] text-ink-2">Bingkai</span>
+                {PHOTO_BORDERS.map((b) => (
+                  <Swatch key={b.label} color={b.value} on={selectedPhoto.border === b.value} label={b.label} onClick={() => setPhoto(selectedPhoto.id, { border: b.value })} />
+                ))}
+              </div>
+              <Button
+                size="sm"
+                variant="danger"
+                className="self-start"
+                icon={<Trash2 className="size-4" />}
+                onClick={() => {
+                  setDesign({ photos: photos.filter((p) => p.id !== selectedPhoto.id) })
+                  setSelectedId(null)
+                }}
+              >
+                Hapus foto ini
+              </Button>
+            </>
           )}
         </Section>
         <p className="px-5 py-4 text-xs leading-relaxed text-muted">
@@ -490,14 +654,14 @@ export function ThumbnailStep() {
 }
 
 /** The same drawing at the size YouTube shows on its home page, to check the title still reads. */
-function MiniPreview({ design, bg, fontsLoaded }: { design: ThumbnailDesign; bg: HTMLImageElement | null; fontsLoaded: number }) {
+function MiniPreview({ design, bg, pics, fontsLoaded }: { design: ThumbnailDesign; bg: HTMLImageElement | null; pics: PhotoImages; fontsLoaded: number }) {
   const ref = useRef<HTMLCanvasElement>(null)
   useEffect(() => {
     const ctx = ref.current?.getContext('2d')
     if (!ctx) return
     ctx.setTransform(1, 0, 0, 1, 0, 0)
     ctx.scale(336 / THUMB_W, 189 / THUMB_H)
-    drawThumbnail(ctx, THUMB_W, THUMB_H, design, bg)
-  }, [design, bg, fontsLoaded])
+    drawThumbnail(ctx, THUMB_W, THUMB_H, design, bg, pics)
+  }, [design, bg, pics, fontsLoaded])
   return <canvas ref={ref} width={336} height={189} className="h-[94px] w-[168px] rounded-md border border-line-2" aria-label="Pratinjau kecil" />
 }

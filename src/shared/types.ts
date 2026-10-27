@@ -56,8 +56,25 @@ export interface ThumbnailDesign {
   /** Dark gradient from the left edge so text stays readable (0 = none, 1 = strong). */
   shade: number
   texts: ThumbnailText[]
+  /** Small photos over the picture (a face, an object); drawn under the texts. Missing in older designs. */
+  photos?: ThumbnailPhoto[]
   /** The version that goes next to the exported video; null uses the newest one. */
   chosenAssetId: string | null
+}
+
+/** A small photo on the thumbnail. Position and size are fractions of the 16:9 frame. */
+export interface ThumbnailPhoto {
+  id: string
+  assetId: string
+  /** Centre of the photo. */
+  x: number
+  y: number
+  /** Width as a fraction of the frame width. */
+  size: number
+  /** circle: a square crop in a round frame; rounded: the whole picture with soft corners. */
+  shape: 'circle' | 'rounded'
+  /** Frame colour around the photo; null draws none. */
+  border: string | null
 }
 
 export interface EditorSettings {
