@@ -5,7 +5,7 @@ import { dirname, join } from 'node:path'
 import ffmpegStatic from 'ffmpeg-static'
 import { WHISPER_TIMING, captionNeedsSync, estimateWordTimings } from '@shared/captions'
 import { narrationChange, retextWords } from '@shared/narrationSync'
-import { estimateNarrationMs } from '@shared/script'
+import { estimateNarrationMs, minVoicedClipMs } from '@shared/script'
 import { spokenWords, stripVoiceTags } from '@shared/speech'
 import type { Clip, Job, Project, WordTiming } from '@shared/types'
 import { emit } from './events'
@@ -114,8 +114,10 @@ async function whisperTimes(take: string, words: string[], p: Project, total: nu
 }
 
 async function geminiTake(p: Project, voice: string, group: Clip[], tmp: string, ctx: TaskCtx, note: () => void): Promise<Segment[]> {
-  // A long pause between scenes gives the cutter a clear gap to find.
-  const wav = await gemini.speak(group.map((c) => c.narration.trim()).join('\n<long pause>\n'), voice, p.language, ctx.signal)
+  // A long pause between scenes gives the cutter a clear gap to find. Fast-cut pieces are parts of one sentence, so a
+  // pause there would break it up; their cuts come from the word timings instead.
+  const joint = p.clipSec ? ' ' : '\n<long pause>\n'
+  const wav = await gemini.speak(group.map((c) => c.narration.trim()).join(joint), voice, p.language, ctx.signal)
   const take = join(tmp, `take-${randomUUID()}.wav`)
   writeFileSync(take, wav)
   const total = (await probeDurationMs(take)) / 1000
@@ -178,7 +180,7 @@ async function elevenTake(
   tmp: string,
   ctx: TaskCtx
 ): Promise<Segment[]> {
-  const r = await eleven.speak(group.map((c) => c.narration.trim()).join('\n\n'), voice, p.language, ctx.signal, context)
+  const r = await eleven.speak(group.map((c) => c.narration.trim()).join(p.clipSec ? ' ' : '\n\n'), voice, p.language, ctx.signal, context)
   const take = join(tmp, `take-${randomUUID()}.mp3`)
   writeFileSync(take, r.audio)
   const total = (await probeDurationMs(take)) / 1000
@@ -232,7 +234,7 @@ function store(p: Project, s: Segment, voice: string, takeId: string, bytes: Buf
   })
   emit.asset(asset)
   // Each piece already carries half of the pause on either side, so the pieces play back as the one take.
-  const durationMs = Math.max(1500, s.durationMs)
+  const durationMs = Math.max(minVoicedClipMs(p.clipSec), s.durationMs)
   // A new take starts untrimmed at the clip's start.
   const patch = { audioAssetId: asset.id, durationMs, voiceInMs: 0, voiceOutMs: null, voiceStartMs: 0 }
   patchClip(s.clip.id, patch)

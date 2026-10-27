@@ -110,3 +110,10 @@ Pratinjau dan ekspor harus terdengar sama, jadi efeknya ditulis sekali sebagai r
 dirender ke file WAV yang dipakai keduanya. Limiter memakai `alimiter ... latency=1` agar look-ahead-nya tidak
 menggeser suara terhadap waktu kata caption (terukur 0 ms). Gema `aecho` di Dramatis hanya menambah ekor ±0,1 detik
 yang terpotong oleh panjang klip.
+
+### Klip pendek dipotong dari adegan, bukan ditulis LLM satu per satu
+Video 1 menit dengan klip 1 detik berarti ±60 klip berisi 2–3 kata. Kalau LLM diminta menulis 60 adegan sependek
+itu, narasinya jadi patah-patah dan jumlah panggilan naskah membengkak (10 menit × 0,5 detik = 1.200 adegan). Jadi
+LLM tetap menulis adegan ±5 detik, lalu `splitNarration` memotongnya di antara kata. Potongan tidak diberi
+`<long pause>` di antaranya saat direkam (kalimatnya akan terputus), dan batas minimal 1,5 detik per klip bersuara
+tidak berlaku untuk proyek ini: batas itu menambah jeda sunyi di antara potongan satu rekaman.

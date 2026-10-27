@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Bot, Play, Sparkles, Square } from 'lucide-react'
 import { getImageModel } from '@shared/higgsfield'
-import { DURATIONS, LANGUAGES, clipCountFor, llmName } from '@shared/models'
+import { CLIP_PACES, DURATIONS, LANGUAGES, clipEstimateFor, llmName } from '@shared/models'
 import { getStyle } from '@shared/styles'
 import type { KeyStatus, LlmProvider, TtsProvider, VoiceOption } from '@shared/types'
 import { Select } from '../../components/Select'
@@ -140,8 +140,8 @@ export function IdeaStep() {
     go({ name: 'settings', back: { name: 'project', id: project.id } })
   }
 
-  const clipCount = clipCountFor(project.durationSec)
-  const perClip = Math.round(project.durationSec / clipCount)
+  const clipCount = clipEstimateFor(project.durationSec, project.clipSec)
+  const perClip = project.clipSec ? Math.round((project.durationSec / clipCount) * 10) / 10 : Math.round(project.durationSec / clipCount)
   const model = getImageModel(project.imageModel)
 
   const compose = async (): Promise<void> => {
@@ -211,8 +211,20 @@ export function IdeaStep() {
                   </Chip>
                 ))}
               </div>
+            </div>
+
+            <div className="flex flex-col gap-2">
+              <span className="text-sm font-semibold">Panjang per klip</span>
+              <div className="flex flex-wrap gap-2">
+                {CLIP_PACES.map((c) => (
+                  <Chip key={c.label} on={project.clipSec === c.sec} onClick={() => updateProject({ clipSec: c.sec })} className="h-10 px-4">
+                    {c.label}
+                  </Chip>
+                ))}
+              </div>
               <span className="text-[13px] text-muted">
-                Sekitar {clipCount} klip, masing-masing kurang lebih {perClip} detik. Durasi akhir mengikuti panjang suara narasi.
+                Sekitar {clipCount.toLocaleString('id-ID')} klip, masing-masing kurang lebih {perClip.toLocaleString('id-ID')} detik. Durasi akhir mengikuti panjang suara narasi.
+                {project.clipSec ? ' Narasi tiap adegan dipotong per beberapa kata, dan tiap potongan dapat gambarnya sendiri.' : ''}
               </span>
             </div>
 

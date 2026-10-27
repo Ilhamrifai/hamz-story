@@ -30,6 +30,12 @@ Ide cerita ──LLM──► Naskah (adegan + narasi) ──LLM──► Rencan
   `<long pause>`, `<chuckles>`, `<sigh>`, `<gasp>`, `<whispers>`). Daftar tag: `VOICE_TAGS` di `shared/speech.ts`.
 - Hasil disimpan dengan `replaceScript`. Durasi awal tiap klip diperkirakan dari jumlah kata
   (`estimateNarrationMs`: sekitar 2,6 kata per detik).
+- **Panjang per klip** (`projects.clip_sec`, pilihan `CLIP_PACES` di langkah Ide: 3, 2, 1, 0,5 detik): LLM tetap
+  menulis adegan normal, lalu narasi tiap adegan dipotong di antara kata jadi beberapa klip (`splitNarration`,
+  `shared/script.ts`; tanda baca diutamakan kalau potongannya minimal 3 kata, tag suara ikut kata sesudahnya). Semua
+  potongan memakai `story` adegannya, judulnya diberi `(k/n)`, dan durasi awalnya dibagi menurut jumlah kata.
+  Perkiraan jumlah klip di UI: `clipEstimateFor`. Rencana visual diberi aturan tambahan agar tiap potongan punya
+  sudut/detail sendiri, dan pada ≤ 1 detik (`FAST_CUT_SEC`) transisinya selalu `cut`.
 
 Di langkah **Naskah** pengguna boleh mengubah, menambah, menghapus, dan mengurutkan adegan.
 
@@ -137,7 +143,10 @@ mengganti teks kata caption satu per satu dengan waktu yang sama (`retextWords`;
 manual). Adegan yang kata-katanya berubah hanya dihitung dan tetap perlu rekam ulang.
 
 - **Gemini TTS**: adegan digabung dengan `<long pause>` di antaranya, per bagian maksimal sekitar 240 detik
-  (`GEMINI_PART_SEC`).
+  (`GEMINI_PART_SEC`). Kalau `clip_sec` diisi, potongan digabung dengan spasi saja (juga di ElevenLabs), karena
+  potongan adalah bagian dari satu kalimat; titik potongnya mengandalkan waktu kata, jadi Whisper sangat disarankan.
+  Durasi klip bersuara minimal 1,5 detik, kecuali `clip_sec` diisi: minimal 0,3 detik (`minVoicedClipMs`), supaya
+  potongan tetap bersambung tanpa jeda sunyi.
 - **ElevenLabs**: per bagian maksimal 2.400 karakter (`ELEVEN_PART_CHARS`), dengan `previous_text`/`next_text`
   agar intonasi bersambung. Waktu per kata datang dari API (alignment).
 - **Titik potong antar-adegan**:

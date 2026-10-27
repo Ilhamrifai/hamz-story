@@ -13,6 +13,63 @@ export function estimateNarrationMs(narration: string): number {
   return Math.round(Math.min(15, Math.max(3, words / 2.6 + 0.6 + tagPauseSec(narration))) * 1000)
 }
 
+/**
+ * The shortest a voiced clip is made. Scenes split into short pieces (`clipSec` set) are pieces of one flowing take,
+ * so they keep their real length: a floor would add silence between the words.
+ */
+export function minVoicedClipMs(clipSec: number | null): number {
+  return clipSec ? 300 : 1500
+}
+
+/**
+ * Splits a scene into pieces of about `clipSec` seconds of speech for fast cuts. Breaks only fall between words,
+ * preferably after punctuation; a vocal tag stays with the word after it. Each piece gets its share of the scene's
+ * estimated length by word count.
+ */
+export function splitNarration(narration: string, clipSec: number): { narration: string; durationMs: number }[] {
+  const words: string[] = []
+  let tags = ''
+  for (const token of narration.match(/<[^>]*>|\[[^\]]*\]|\S+/g) ?? []) {
+    if (spokenWords(token).length === 0) tags += `${token} `
+    else {
+      words.push(tags + token)
+      tags = ''
+    }
+  }
+  if (tags && words.length) words[words.length - 1] += ` ${tags.trim()}`
+  const totalMs = estimateNarrationMs(narration)
+  const spokenSec = words.length / 2.6 + tagPauseSec(narration)
+  const n = Math.max(1, Math.min(words.length, Math.round(spokenSec / clipSec)))
+  if (n === 1) return [{ narration: narration.trim(), durationMs: totalMs }]
+
+  const ends = /[.,;:!?…—–-]["'”’)]*$/
+  // A break moves to nearby punctuation only when pieces are several words long; at a word or two each, moving it
+  // would double a piece.
+  const reach = words.length / n >= 3 ? 1 : 0
+  const breaks: number[] = []
+  for (let k = 1; k < n; k++) {
+    // Measured from the last break, so a break moved to a comma does not leave the next piece one word long.
+    const prev = breaks[breaks.length - 1] ?? 0
+    const ideal = prev + Math.round((words.length - prev) / (n - k + 1))
+    const lo = Math.max(prev + 1, ideal - reach)
+    const hi = Math.min(words.length - (n - k), ideal + reach)
+    let at = Math.min(hi, Math.max(lo, ideal))
+    let near = Infinity
+    for (let i = lo; i <= hi; i++) {
+      if (ends.test(words[i - 1]) && Math.abs(i - ideal) < near) {
+        near = Math.abs(i - ideal)
+        at = i
+      }
+    }
+    breaks.push(at)
+  }
+  const bounds = [0, ...breaks, words.length]
+  return bounds.slice(1).map((end, k) => {
+    const piece = words.slice(bounds[k], end)
+    return { narration: piece.join(' '), durationMs: Math.max(300, Math.round((totalMs * piece.length) / words.length)) }
+  })
+}
+
 /** Spoken words only; vocal tags such as <short pause> do not count. */
 export function wordCount(text: string): number {
   return spokenWords(text).length

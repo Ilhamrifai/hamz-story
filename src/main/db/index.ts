@@ -142,6 +142,10 @@ const MIGRATIONS: string[] = [
   // The point a focus camera move heads for (JSON {x, y}).
   `
   ALTER TABLE clips ADD COLUMN camera_focus TEXT;
+  `,
+  // Seconds per clip when scenes are split into fast cuts.
+  `
+  ALTER TABLE projects ADD COLUMN clip_sec REAL;
   `
 ]
 

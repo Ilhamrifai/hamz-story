@@ -151,3 +151,20 @@ export const DURATIONS: { sec: number; label: string }[] = [
 export function clipCountFor(durationSec: number): number {
   return Math.max(3, Math.min(120, Math.round(durationSec / 5.5)))
 }
+
+/** Seconds per clip the user can ask for; null keeps one clip per scripted scene (about 5 seconds). */
+export const CLIP_PACES: { sec: number | null; label: string }[] = [
+  { sec: null, label: 'Otomatis' },
+  { sec: 3, label: '3 detik' },
+  { sec: 2, label: '2 detik' },
+  { sec: 1, label: '1 detik' },
+  { sec: 0.5, label: '0,5 detik' }
+]
+
+/** At this pace or faster, clips change with a plain cut: a fade would take most of each clip. */
+export const FAST_CUT_SEC = 1
+
+/** Clips a video of this length ends up with: the scripted scenes, or the pieces they are split into. */
+export function clipEstimateFor(durationSec: number, clipSec: number | null): number {
+  return clipSec ? Math.max(clipCountFor(durationSec), Math.round(durationSec / clipSec)) : clipCountFor(durationSec)
+}

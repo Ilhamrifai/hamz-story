@@ -4,7 +4,7 @@ import { readFile } from 'node:fs/promises'
 import { basename, dirname, extname } from 'node:path'
 import { estimateWordTimings } from '@shared/captions'
 import { clipCaptionWords, clipShots, usesShots } from '@shared/timeline'
-import { splitAvoid, videoPromptFor } from '@shared/script'
+import { VOICE_PAD_MS, minVoicedClipMs, splitAvoid, videoPromptFor } from '@shared/script'
 import { stripVoiceTags } from '@shared/speech'
 import { getImageModel, getVideoModel, imageBody, maxRefs, promptLimit, videoBody, type HfModel } from '@shared/higgsfield'
 import { getStyle } from '@shared/styles'
@@ -628,7 +628,7 @@ export function generateClipTts(clipId: string): Job {
       meta: { words, estimatedTimings: estimated, voice }
     })
     emit.asset(asset)
-    const durationMs = Math.max(1500, audioMs + 400)
+    const durationMs = Math.max(minVoicedClipMs(p.clipSec), audioMs + VOICE_PAD_MS)
     const patch = { audioAssetId: asset.id, durationMs, voiceInMs: 0, voiceOutMs: null, voiceStartMs: 0 }
     patchClip(clipId, patch)
     emit.clip({ clipId, patch })
@@ -691,7 +691,13 @@ export async function setActiveAsset(clipId: string, assetId: string): Promise<v
       : asset.kind === 'video'
         ? { videoAssetId: asset.id, mediaInMs: 0 }
         : asset.kind === 'audio'
-          ? { audioAssetId: asset.id, durationMs: Math.max(1500, (asset.durationMs ?? 0) + 400), voiceInMs: 0, voiceOutMs: null, voiceStartMs: 0 }
+          ? {
+              audioAssetId: asset.id,
+              durationMs: Math.max(minVoicedClipMs(getProject(asset.projectId).clipSec), (asset.durationMs ?? 0) + VOICE_PAD_MS),
+              voiceInMs: 0,
+              voiceOutMs: null,
+              voiceStartMs: 0
+            }
           : {}
   patchClip(clipId, patch)
   emit.clip({ clipId, patch })

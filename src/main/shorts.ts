@@ -116,9 +116,9 @@ export function createShorts(projectId: string, clipIds: string[], title: string
   db.transaction(() => {
     db.prepare(
       `INSERT INTO projects (id, title, synopsis, duration_sec, language, aspect_ratio, style_id, tts_provider, tts_voice,
-         image_model, video_model, video_resolution, status, step, cover_asset_id, editor_json, created_at, updated_at)
+         image_model, video_model, video_resolution, clip_sec, status, step, cover_asset_id, editor_json, created_at, updated_at)
        SELECT @newId, @title, synopsis, @duration, language, '9:16', style_id, tts_provider, tts_voice,
-         image_model, video_model, video_resolution, 'storyboard', 3, NULL, '{}', @now, @now FROM projects WHERE id = @id`
+         image_model, video_model, video_resolution, clip_sec, 'storyboard', 3, NULL, '{}', @now, @now FROM projects WHERE id = @id`
     ).run({ newId, id: projectId, title: title.trim() || `${src.project.title} (Shorts)`, duration: Math.round(total / 1000), now })
 
     for (const c of src.characters) {

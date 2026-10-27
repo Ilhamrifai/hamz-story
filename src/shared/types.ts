@@ -174,6 +174,8 @@ export interface Project {
   videoModel: string | null
   /** One of the video model's resolutions, e.g. "720p"; null or unsupported uses the default (1080p when offered). */
   videoResolution: string | null
+  /** Seconds of speech per clip; each scripted scene is split into pieces this long. Null keeps one clip per scene. */
+  clipSec: number | null
   status: ProjectStatus
   step: Step
   coverAssetId: string | null

@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { CAMERA_PRESETS, MOTION_STRENGTHS, TRANSITIONS, isFocusPreset } from '@shared/motion'
-import { LANGUAGES, clipCountFor } from '@shared/models'
-import { estimateNarrationMs, needsVisual } from '@shared/script'
+import { FAST_CUT_SEC, LANGUAGES, clipCountFor } from '@shared/models'
+import { estimateNarrationMs, needsVisual, splitNarration } from '@shared/script'
 import { stripVoiceTags } from '@shared/speech'
 import { getStyle } from '@shared/styles'
 import { clipCaptionWords, plannedShots, type ShotSpan } from '@shared/timeline'
@@ -226,15 +226,22 @@ export async function generateScript(projectId: string): Promise<ProjectBundle> 
   }
   if (!scenes.length) throw new Error('Model tidak menghasilkan adegan. Coba lagi atau pilih model lain di Pengaturan.')
 
+  // Fast cuts: the model still writes whole scenes, so the voice-over reads as full sentences; each scene is then
+  // cut into short pieces between words, all sharing the scene's story.
   replaceScript(
     projectId,
     title || project.title,
-    scenes.map((c, i) => ({
-      title: str(c.title) || `Adegan ${i + 1}`,
-      story: str(c.story),
-      narration: str(c.narration),
-      durationMs: estimateNarrationMs(str(c.narration))
-    }))
+    scenes.flatMap((c, i) => {
+      const name = str(c.title) || `Adegan ${i + 1}`
+      const narration = str(c.narration)
+      const pieces = project.clipSec && narration ? splitNarration(narration, project.clipSec) : [{ narration, durationMs: estimateNarrationMs(narration) }]
+      return pieces.map((p, k) => ({
+        title: pieces.length > 1 ? `${name} (${k + 1}/${pieces.length})` : name,
+        story: str(c.story),
+        narration: p.narration,
+        durationMs: p.durationMs
+      }))
+    })
   )
   return getBundle(projectId)
 }
@@ -453,6 +460,11 @@ async function visualBatch(projectId: string, clips: Clip[], targets: { clip: Cl
     '4. Clothing must suit the place and action: no spacesuits or helmets inside a pressurized room, a spacesuit outside on an airless surface, period clothing for history. A recurring character keeps their default outfit (source "reference") unless the scene needs something else; then use "custom" and describe the new outfit in full. Describe the clothing of every extra too.',
     '5. Keep every recurring character visually consistent: reuse the existing characters exactly as given (same name, identity and outfit) and only add characters that are missing. Characters are only people who appear in several scenes; one-off people are extras described inside the scene.',
     '6. No readable text, signs, captions or labels in the image. Vary shot sizes, angles and camera moves across scenes so the video never feels repetitive.',
+    ...(project.clipSec
+      ? [
+          `7. This video uses fast cuts: every scene lasts only about ${project.clipSec} seconds and carries a few words of a longer sentence. Consecutive scenes with the same story are one moment seen in quick shots: give each its own picture (another angle, subject or close-up detail) that shows its own words, never the same image twice.`
+        ]
+      : []),
     'Write "world", "identity", "outfit", "setting", "action", "wardrobe", "framing", "avoid" and "motion" in English.'
   ].join('\n')
   const script = clips
@@ -484,7 +496,7 @@ async function visualBatch(projectId: string, clips: Clip[], targets: { clip: Cl
   for (const t of targets) {
     const a = byNumber.get(t.n) ?? loose.shift()
     if (!a) continue
-    updates.push(toSceneVisual(t.clip, a))
+    updates.push(toSceneVisual(t.clip, a, project.clipSec != null && project.clipSec <= FAST_CUT_SEC))
   }
 
   applyVisuals(
@@ -496,7 +508,7 @@ async function visualBatch(projectId: string, clips: Clip[], targets: { clip: Cl
   )
 }
 
-function toSceneVisual(clip: Clip, a: NonNullable<VisualPlan['scenes']>[number]): SceneVisual {
+function toSceneVisual(clip: Clip, a: NonNullable<VisualPlan['scenes']>[number], fastCut: boolean): SceneVisual {
   const camera = str(a.camera) as CameraPresetId
   const strength = str(a.strength) as MotionStrength
   const transition = str(a.transition) as TransitionId
@@ -507,7 +519,8 @@ function toSceneVisual(clip: Clip, a: NonNullable<VisualPlan['scenes']>[number])
     cameraPreset: CAMERA_IDS.includes(camera) ? camera : clip.cameraPreset,
     motionStrength: STRENGTH_IDS.includes(strength) ? strength : clip.motionStrength,
     videoPrompt: str(a.motion),
-    transition: TRANSITION_IDS.includes(transition) ? transition : clip.transition
+    // A fade would fill most of a clip this short.
+    transition: fastCut ? 'cut' : TRANSITION_IDS.includes(transition) ? transition : clip.transition
   }
 }
 
