@@ -146,6 +146,10 @@ const MIGRATIONS: string[] = [
   // Seconds per clip when scenes are split into fast cuts.
   `
   ALTER TABLE projects ADD COLUMN clip_sec REAL;
+  `,
+  // Which part of a picture shows when it does not fit the frame (JSON {x, y}), e.g. a 16:9 picture in a Short.
+  `
+  ALTER TABLE clips ADD COLUMN crop_pos TEXT;
   `
 ]
 

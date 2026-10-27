@@ -1,5 +1,5 @@
 import { useRef, type PointerEvent } from 'react'
-import { focusWindow } from '@shared/motion'
+import { cropCss, focusWindow } from '@shared/motion'
 import type { AspectRatio, CameraFocus, CameraPresetId, MotionStrength } from '@shared/types'
 import { cx } from './ui'
 
@@ -14,6 +14,7 @@ export function FocusPicker({
   aspect,
   preset,
   focus,
+  crop = null,
   strength,
   onChange
 }: {
@@ -21,6 +22,8 @@ export function FocusPicker({
   aspect: AspectRatio
   preset: CameraPresetId
   focus: CameraFocus | null
+  /** The part of the picture the frame shows (cropPos), so the point is picked on what the video shows. */
+  crop?: CameraFocus | null
   strength: MotionStrength
   onChange: (focus: CameraFocus) => void
 }) {
@@ -57,7 +60,7 @@ export function FocusPicker({
         )}
       >
         {url ? (
-          <img src={url} alt="" draggable={false} className="pointer-events-none size-full object-cover" />
+          <img src={url} alt="" draggable={false} className="pointer-events-none size-full object-cover" style={{ objectPosition: cropCss(crop) }} />
         ) : (
           <span className="absolute inset-0 grid place-items-center text-xs text-muted">Belum ada gambar</span>
         )}

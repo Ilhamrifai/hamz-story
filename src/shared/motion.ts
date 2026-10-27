@@ -151,6 +151,21 @@ export function shotCamera(preset: CameraPresetId, index: number): CameraPresetI
   return index % 2 === 1 ? (REVERSED[preset] ?? preset) : preset
 }
 
+/**
+ * Which part of a picture that is wider or taller than its frame shows, as CSS object-position. The export crops at the
+ * same place (cropOffset), so a Short shows the character the user moved into view.
+ */
+export function cropCss(pos: CameraFocus | null): string {
+  const p = pos ?? { x: 0.5, y: 0.5 }
+  return `${(p.x * 100).toFixed(2)}% ${(p.y * 100).toFixed(2)}%`
+}
+
+/** FFmpeg crop x and y for the same position, after the picture was scaled to cover the frame. */
+export function cropOffset(pos: CameraFocus | null): string {
+  const p = pos ?? { x: 0.5, y: 0.5 }
+  return `(iw-ow)*${p.x.toFixed(4)}:(ih-oh)*${p.y.toFixed(4)}`
+}
+
 /** CSS transform for an image that exactly covers its frame. */
 export function cameraCss(frame: CameraFrame): string {
   const free = ((frame.zoom - 1) / 2) * 100

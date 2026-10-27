@@ -1,4 +1,5 @@
 import { AlertCircle, Image as ImageIcon } from 'lucide-react'
+import { cropCss } from '@shared/motion'
 import type { Asset, Clip, Job } from '@shared/types'
 import { isRunning } from '../store/project'
 import { Progress, cx } from './ui'
@@ -23,16 +24,18 @@ export function ClipVisual({
   const failed = job?.status === 'failed' && !image
   // An imported video may have no image; its first frame then stands in as the still.
   const showVideo = clip.motionType === 'video' && video && (playVideo || !image)
+  // The part of the picture the video frame shows, as in the editor and the export.
+  const crop = { objectPosition: cropCss(clip.cropPos) }
   return (
     <div className="absolute inset-0">
       {showVideo ? (
         playVideo ? (
-          <video src={video.url} poster={image?.url} className="size-full object-cover" autoPlay loop muted playsInline />
+          <video src={video.url} poster={image?.url} className="size-full object-cover" style={crop} autoPlay loop muted playsInline />
         ) : (
-          <video src={`${video.url}#t=0.1`} preload="metadata" className="size-full object-cover" muted playsInline />
+          <video src={`${video.url}#t=0.1`} preload="metadata" className="size-full object-cover" style={crop} muted playsInline />
         )
       ) : image ? (
-        <img src={image.url} alt="" className="size-full object-cover" draggable={false} />
+        <img src={image.url} alt="" className="size-full object-cover" style={crop} draggable={false} />
       ) : running ? null : (
         <div
           className={cx(

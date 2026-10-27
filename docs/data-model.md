@@ -36,6 +36,7 @@ dalam transaksi, lalu `user_version` dinaikkan.
 | 8 | `clips.shots_json` (gambar tambahan dalam klip), `jobs.shot_id` |
 | 9 | `clips.camera_focus` (titik tujuan gerak Zoom ke titik / Mundur dari titik, JSON `{x, y}`) |
 | 10 | `projects.clip_sec` (detik per klip saat adegan dipotong jadi klip pendek; null = satu klip per adegan) |
+| 11 | `clips.crop_pos` (bagian gambar yang tampil kalau gambar tidak pas bingkai, JSON `{x, y}`; juga `ClipShot.cropPos`) |
 
 **Aturan:** tambahkan migrasi baru di akhir. Jangan mengubah migrasi yang sudah ada, karena pengguna lama sudah
 menjalankannya.

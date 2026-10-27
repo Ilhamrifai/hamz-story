@@ -12,12 +12,14 @@ import {
   resolveCaption,
   type CaptionChunk
 } from '@shared/captions'
-import { cameraAt, cameraCss, transitionSecOf } from '@shared/motion'
+import { cameraAt, cameraCss, cropCss, transitionSecOf } from '@shared/motion'
 import { anchorOffset, contrastColor, overlayVisible, textEffects } from '@shared/overlays'
 import type { AspectRatio, Asset, EditorSettings, Overlay } from '@shared/types'
 import { IconButton, cx } from '../../../components/ui'
 import { timecode } from '../../../lib/format'
 import { shotStyles } from '../../../lib/shots'
+import { useProject } from '../../../store/project'
+import { saveShots } from '../ClipShots'
 import { auditionWindow, itemAt, updateOverlay, useAudition, useOverlayUi, usePlayback, type TimelineItem } from './engine'
 import { transitionStyles } from './transitionStyle'
 
@@ -67,7 +69,7 @@ function Shots({ item, local, playing }: { item: TimelineItem; local: number; pl
             url={s.asset.url}
             vt={s.mediaInSec + Math.max(0, local - s.start)}
             playing={playing && looks[i].opacity > 0}
-            style={looks[i]}
+            style={{ ...looks[i], objectPosition: cropCss(s.cropPos) }}
           />
         ) : (
           <img
@@ -76,7 +78,7 @@ function Shots({ item, local, playing }: { item: TimelineItem; local: number; pl
             alt=""
             draggable={false}
             className="absolute inset-0 size-full object-cover will-change-transform"
-            style={looks[i]}
+            style={{ ...looks[i], objectPosition: cropCss(s.cropPos) }}
           />
         )
       )}
@@ -107,12 +109,101 @@ function Frame({ item, local, playing, style }: { item: TimelineItem; local: num
           className="absolute inset-0 size-full object-cover will-change-transform"
           // A moving video is kept just short of opaque so it is never promoted to a hardware overlay,
           // which would snap the camera move to whole pixels and make it tremble.
-          style={{ transform: cameraCss(videoCam), opacity: (item.clip.videoCamera ?? 'static') === 'static' ? 1 : 0.999 }}
+          style={{
+            transform: cameraCss(videoCam),
+            opacity: (item.clip.videoCamera ?? 'static') === 'static' ? 1 : 0.999,
+            objectPosition: cropCss(item.clip.cropPos)
+          }}
         />
       ) : item.shots.length > 0 ? (
         <Shots item={item} local={local} playing={playing} />
       ) : (
         <div className="flex size-full items-center justify-center text-sm text-muted">Klip {item.index + 1} belum punya gambar</div>
+      )}
+    </div>
+  )
+}
+
+/**
+ * The picture on screen as the frame shows it: which part of it is visible (cropPos) and how far it can slide. Only a
+ * picture wider (or taller) than the frame has room, e.g. a 16:9 picture in a 9:16 Short.
+ */
+function cropTarget(item: TimelineItem, local: number, box: { w: number; h: number }) {
+  const single = item.shots.length === 0
+  let k = 0
+  item.shots.forEach((s, i) => {
+    if (local >= s.start) k = i
+  })
+  const span = single ? null : item.shots[k]
+  const media = single ? item.video : span?.asset
+  const pos = single ? item.clip.cropPos : (span?.cropPos ?? null)
+  if (!media?.width || !media.height) return null
+  const ratio = media.width / media.height
+  const frame = box.w / box.h
+  return {
+    shotId: span?.shotId ?? null,
+    pos: pos ?? { x: 0.5, y: 0.5 },
+    // Pixels the picture overhangs the frame on each axis, once it covers the frame.
+    roomX: ratio > frame ? box.h * ratio - box.w : 0,
+    roomY: ratio < frame ? box.w / ratio - box.h : 0
+  }
+}
+
+/**
+ * Drag on the preview to slide the picture inside the frame (Klip tab). A click without dragging still plays or
+ * pauses. The new position is saved on the clip (picture 1) or on its further picture, and the export crops there.
+ */
+function CropDrag({ item, local, box, onClick }: { item: TimelineItem; local: number; box: { w: number; h: number }; onClick: () => void }) {
+  const drag = useRef<{ x: number; y: number; pos: { x: number; y: number }; moved: boolean } | null>(null)
+  const target = cropTarget(item, local, box)
+  const movable = !!target && (target.roomX > 1 || target.roomY > 1)
+
+  const apply = (pos: { x: number; y: number }): void => {
+    if (!target) return
+    const p = { x: Math.round(pos.x * 10000) / 10000, y: Math.round(pos.y * 10000) / 10000 }
+    if (target.shotId === null) useProject.getState().updateClip(item.clip.id, { cropPos: p })
+    else
+      void saveShots(
+        item.clip.id,
+        item.clip.shots.map((s) => (s.id === target.shotId ? { ...s, cropPos: p } : s)),
+        300
+      )
+  }
+
+  return (
+    <div
+      className={cx('absolute inset-0 z-[3] touch-none select-none', movable && 'cursor-grab active:cursor-grabbing')}
+      onClick={(e) => {
+        e.stopPropagation()
+        if (!drag.current?.moved) onClick()
+        drag.current = null
+      }}
+      onPointerDown={(e) => {
+        if (!movable || !target) return
+        // Without this the drag also selects text around the preview.
+        e.preventDefault()
+        drag.current = { x: e.clientX, y: e.clientY, pos: target.pos, moved: false }
+        e.currentTarget.setPointerCapture(e.pointerId)
+      }}
+      onPointerMove={(e) => {
+        const d = drag.current
+        if (!d || !target) return
+        const dx = e.clientX - d.x
+        const dy = e.clientY - d.y
+        if (!d.moved && Math.hypot(dx, dy) < 4) return
+        d.moved = true
+        // Dragging the picture right brings its left side into view, so the position moves the other way.
+        const unit = (v: number): number => Math.min(1, Math.max(0, v))
+        apply({
+          x: target.roomX > 1 ? unit(d.pos.x - dx / target.roomX) : d.pos.x,
+          y: target.roomY > 1 ? unit(d.pos.y - dy / target.roomY) : d.pos.y
+        })
+      }}
+    >
+      {movable && (
+        <span className="pointer-events-none absolute left-2.5 top-2.5 rounded-full bg-ink/75 px-2.5 py-1 text-[11px] font-medium text-paper">
+          Seret untuk menggeser gambar
+        </span>
       )}
     </div>
   )
@@ -268,7 +359,8 @@ export function Player({
   aspect,
   editor,
   assets,
-  editOverlays
+  editOverlays,
+  editCrop = false
 }: {
   items: TimelineItem[]
   total: number
@@ -278,6 +370,8 @@ export function Player({
   assets: Record<string, Asset>
   /** The Overlay tab is open: overlays can be selected and dragged. */
   editOverlays: boolean
+  /** The Klip tab is open: the picture on screen can be dragged to choose which part of it the frame shows. */
+  editCrop?: boolean
 }) {
   const { t, playing, toggle, seek } = usePlayback()
   const audition = useAudition((s) => s.audition)
@@ -363,6 +457,7 @@ export function Player({
           {cur && <Frame key={cur.clip.id} item={cur} local={local} playing={viewPlaying} style={{ ...fx?.cur, zIndex: 1 }} />}
           {next && <Frame key={next.clip.id} item={next} local={0} playing={false} style={{ opacity: 0, zIndex: 0 }} />}
         </div>
+        {editCrop && cur && !audition && <CropDrag item={cur} local={local} box={box} onClick={toggle} />}
         {/* Logos sit under the captions and overlay text sits above them, as in the export. */}
         {shown
           .filter((o) => o.kind === 'image')

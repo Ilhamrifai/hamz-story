@@ -130,6 +130,7 @@ export const useProject = create<ProjectState>((set, get) => {
         cameraPreset: 'zoomin',
         motionStrength: 'halus',
         cameraFocus: null,
+        cropPos: null,
         videoPrompt: '',
         transition: 'fade',
         videoCamera: 'static',

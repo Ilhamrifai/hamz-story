@@ -87,6 +87,7 @@ function splitPictures(clip: Clip, atMs: number): { a: Partial<Clip>; b: Partial
       cameraPreset: first.cameraPreset,
       motionStrength: first.motionStrength,
       cameraFocus: first.cameraFocus,
+      cropPos: first.cropPos,
       mediaInMs: first.videoAssetId ? Math.round((sec - first.start) * 1000) : 0
     }
   }
@@ -236,7 +237,7 @@ export function copyVisual(clipId: string, direction: -1 | 1): void {
   }))
   const patch: Partial<Clip> = video
     ? { shots }
-    : { motionType: 'camera', cameraPreset: clip.cameraPreset, motionStrength: clip.motionStrength, cameraFocus: clip.cameraFocus, shots }
+    : { motionType: 'camera', cameraPreset: clip.cameraPreset, motionStrength: clip.motionStrength, cameraFocus: clip.cameraFocus, cropPos: clip.cropPos, shots }
   patchClip(target.id, patch)
   emit.clip({ clipId: target.id, patch })
   touchProject(clip.projectId)

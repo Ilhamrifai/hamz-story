@@ -211,6 +211,8 @@ export interface ClipShot {
   motionStrength: MotionStrength | null
   /** Where a focus move (focusin/focusout) heads; null is the middle. */
   cameraFocus: CameraFocus | null
+  /** Which part of a picture wider or taller than the frame shows (0..1 per axis, like CSS object-position); null is the middle. */
+  cropPos: CameraFocus | null
 }
 
 /** What the storyboard sets on a further picture; its files are set by the main process. */
@@ -234,6 +236,8 @@ export interface Clip {
   motionStrength: MotionStrength
   /** Where a focus move (focusin/focusout) heads; null is the middle. */
   cameraFocus: CameraFocus | null
+  /** Which part of a picture wider or taller than the frame shows (0..1 per axis, like CSS object-position); null is the middle. */
+  cropPos: CameraFocus | null
   videoPrompt: string
   transition: TransitionId
   /** Camera move drawn over the AI video ('static' keeps the video as it is). */

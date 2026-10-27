@@ -19,6 +19,7 @@ import type { Asset, Clip, WordTiming } from '@shared/types'
 import { Select } from '../../../components/Select'
 import { AutoTextarea } from '../../../components/AutoTextarea'
 import { FocusPicker } from '../../../components/FocusPicker'
+import { saveShots } from '../ClipShots'
 import { Button, Segmented, Switch, cx, inputCls } from '../../../components/ui'
 import { clipNumber, errorText, secLabel, timecode } from '../../../lib/format'
 import { useApp } from '../../../store/app'
@@ -174,6 +175,26 @@ function ClipTab({ clip, index }: { clip: Clip; index: number }) {
               onChange={(f) => updateClip(clip.id, { cameraFocus: f })}
             />
           )}
+          <p className="text-xs leading-relaxed text-muted">
+            Gambar yang lebih lebar dari bingkai (misalnya 16:9 di Shorts) bisa diseret langsung di pratinjau untuk memilih bagian
+            yang tampil.{' '}
+            {(clip.cropPos || clip.shots.some((s) => s.cropPos)) && (
+              <button
+                type="button"
+                className="font-semibold text-accent-dark hover:underline"
+                onClick={() => {
+                  updateClip(clip.id, { cropPos: null })
+                  if (clip.shots.some((s) => s.cropPos))
+                    void saveShots(
+                      clip.id,
+                      clip.shots.map((s) => ({ ...s, cropPos: null }))
+                    )
+                }}
+              >
+                Kembalikan ke tengah
+              </button>
+            )}
+          </p>
           <div className="flex flex-wrap gap-2">
             <Button size="sm" icon={<Play className="size-4" />} disabled={!image} onClick={audition}>
               Putar pratinjau gerak

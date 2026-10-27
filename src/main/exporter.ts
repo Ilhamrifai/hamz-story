@@ -17,12 +17,12 @@ import {
   type CaptionChunk,
   type ResolvedCaption
 } from '@shared/captions'
-import { cameraPerspective, TRANSITIONS, transitionSecOf } from '@shared/motion'
+import { cameraPerspective, cropOffset, TRANSITIONS, transitionSecOf } from '@shared/motion'
 import { getStyle } from '@shared/styles'
 import { getVoiceFx } from '@shared/voiceFx'
 import { SHOT_FADE_SEC, clipCaptionWords, clipShots, musicSpan, usesShots, voiceSpan } from '@shared/timeline'
 import { anchorOffset, contrastColor, overlayEnd, textEffects } from '@shared/overlays'
-import type { Asset, Clip, ExportOptions, ImageOverlay, Job, ProjectBundle, TextOverlay } from '@shared/types'
+import type { Asset, CameraFocus, Clip, ExportOptions, ImageOverlay, Job, ProjectBundle, TextOverlay } from '@shared/types'
 import { emit } from './events'
 import { runJob, type TaskCtx } from './jobs'
 import { fontMeasure } from './fontMetrics'
@@ -314,10 +314,17 @@ function workSize(srcW: number | null | undefined, srcH: number | null | undefin
 }
 
 /** Scale and crop to the work size, the camera move, then down to the output size. */
-function cameraChain(cam: string | null, work: { w: number; h: number }, size: { w: number; h: number }, between: string[] = []): string {
+function cameraChain(
+  cam: string | null,
+  work: { w: number; h: number },
+  size: { w: number; h: number },
+  between: string[] = [],
+  crop: CameraFocus | null = null
+): string {
   return [
     `scale=${work.w}:${work.h}:force_original_aspect_ratio=increase:flags=lanczos`,
-    `crop=${work.w}:${work.h}`,
+    // Which part of a picture that does not fit shows, as in the preview's object-position (cropCss).
+    `crop=${work.w}:${work.h}:${cropOffset(crop)}`,
     'setsar=1',
     ...between,
     ...(cam ? [cam] : []),
@@ -353,7 +360,7 @@ async function renderSegment(
   if (video) {
     const cam = cameraPerspective(clip.videoCamera, clip.videoStrength, Math.max(2, Math.round(seg.own * opts.fps)), opts.fps)
     const work = cam ? workSize(video.width, video.height, size) : size
-    const vf = cameraChain(cam, work, size, [`fps=${opts.fps}`, `tpad=stop_mode=clone:stop_duration=${len.toFixed(3)}`])
+    const vf = cameraChain(cam, work, size, [`fps=${opts.fps}`, `tpad=stop_mode=clone:stop_duration=${len.toFixed(3)}`], clip.cropPos)
     // A video trimmed on the timeline starts that far into its file.
     const from = clip.mediaInMs > 0 ? ['-ss', (clip.mediaInMs / 1000).toFixed(3)] : []
     await runFfmpeg([...from, '-i', assetAbsPath(bundle.project.id, video.localPath), '-vf', vf, '-t', len.toFixed(3), ...enc, out], tmp, signal)
@@ -382,7 +389,7 @@ async function renderSegment(
       // An imported video plays from its in-point as it is (no camera move); a short one holds its last frame.
       const lenSec = (lenF / opts.fps).toFixed(3)
       inputs.push(...(s.mediaInSec > 0 ? ['-ss', s.mediaInSec.toFixed(3)] : []), '-t', lenSec, '-i', assetAbsPath(bundle.project.id, image.localPath))
-      chains.push(cameraChain(null, size, size, [`fps=${opts.fps}`, `tpad=stop_mode=clone:stop_duration=${lenSec}`]))
+      chains.push(cameraChain(null, size, size, [`fps=${opts.fps}`, `tpad=stop_mode=clone:stop_duration=${lenSec}`], s.cropPos))
       if (k > 0) offsets.push(startF / opts.fps)
       return
     }
@@ -390,7 +397,7 @@ async function renderSegment(
     // The Real-ESRGAN copy has the same picture with more detail; the frame and camera move do not change.
     const src = sharp.get(image.id)
     inputs.push('-loop', '1', '-framerate', String(opts.fps), '-t', (lenF / opts.fps).toFixed(3), '-i', src?.path ?? assetAbsPath(bundle.project.id, image.localPath))
-    chains.push(cameraChain(cam, cam ? workSize(src?.w ?? image.width, src?.h ?? image.height, size) : size, size))
+    chains.push(cameraChain(cam, cam ? workSize(src?.w ?? image.width, src?.h ?? image.height, size) : size, size, [], s.cropPos))
     if (k > 0) offsets.push(startF / opts.fps)
   })
   const filter =

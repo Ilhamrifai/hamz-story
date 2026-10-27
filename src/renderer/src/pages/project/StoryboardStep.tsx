@@ -24,7 +24,7 @@ import {
   Volume2
 } from 'lucide-react'
 import { effectiveResolution, fitDuration, getImageModel, getVideoModel } from '@shared/higgsfield'
-import { CAMERA_PRESETS, MOTION_STRENGTHS, isFocusPreset, shotCamera } from '@shared/motion'
+import { CAMERA_PRESETS, MOTION_STRENGTHS, cropCss, isFocusPreset, shotCamera } from '@shared/motion'
 import { usesShots, type ShotSpan } from '@shared/timeline'
 import { needsVisual } from '@shared/script'
 import { geminiVoiceName, geminiVoiceTone } from '@shared/models'
@@ -98,6 +98,7 @@ function MotionPreview({ clip, pictures }: { clip: Clip; pictures: (ShotSpan & {
         el.style.transform = playing ? look.transform : ''
         el.style.opacity = String(look.opacity)
         el.style.zIndex = String(look.zIndex)
+        el.style.objectPosition = cropCss(pictures[i].cropPos)
         if (!(el instanceof HTMLVideoElement)) return
         // A picture's video plays while it is on screen, from its in-point.
         const p = pictures[i]
@@ -256,6 +257,7 @@ function ShotMotion({ clip, shot, n, span }: { clip: Clip; shot: ClipShot; n: nu
               aspect={project?.aspectRatio ?? '16:9'}
               preset={preset}
               focus={shot.cameraFocus}
+              crop={shot.cropPos}
               strength={shot.motionStrength ?? clip.motionStrength}
               onChange={(f) => set({ cameraFocus: f }, 300)}
             />
@@ -651,6 +653,7 @@ function ClipPanel({ clip, index, total }: { clip: Clip; index: number; total: n
                   aspect={project.aspectRatio}
                   preset={clip.cameraPreset}
                   focus={clip.cameraFocus}
+                  crop={clip.cropPos}
                   strength={clip.motionStrength}
                   onChange={(f) => updateClip(clip.id, { cameraFocus: f })}
                 />

@@ -70,6 +70,10 @@ Aturan edit (`renderer/src/pages/project/editor/Timeline.tsx`):
      jadi input `-loop 1` sendiri dengan gerak kameranya (`shotCamera`: gambar genap membalik arah zoom/geser), lalu
      disambung `xfade=fade` selama `SHOT_FADE_SEC` di dalam segmen. Pratinjau (`Shots` di `Player.tsx`,
      `MotionPreview` di Storyboard) memakai jadwal dan `shotStyles` yang sama;
+   - **posisi potongan** (`cropPos` di klip dan di tiap gambar tambahan): bagian gambar/video yang tampil kalau tidak
+     pas bingkai (misalnya 16:9 di Shorts). Pratinjau memakai `object-position` (`cropCss`), ekspor memotong di
+     tempat yang sama (`crop=W:H:(iw-ow)*x:(ih-oh)*y`, `cropOffset` di `cameraChain`). Diatur dengan menyeret pratinjau
+     di tab Klip Editor (`CropDrag` di `Player.tsx`); pemilih titik fokus dan kartu Storyboard ikut posisinya;
    - gerak **Zoom ke titik** / **Mundur dari titik** (`focusin`/`focusout`, `shared/motion.ts`): zoom 1,3×/1,6×/2×
      (`focusZoom`) menuju `cameraFocus` (pecahan bingkai). `focusOffset` menaruh titik itu di tengah sejauh gambar
      masih menutup bingkai, jadi titik dekat tepi berhenti di tepi. Rumus yang sama ditulis sebagai ekspresi FFmpeg di
@@ -131,13 +135,13 @@ Aturan edit (`renderer/src/pages/project/editor/Timeline.tsx`):
   proyek bisa dibaca konten web.
 - Teks: font caption, ukuran relatif tinggi frame, garis tepi + bayangan. Baris yang terlalu lebar dikecilkan
   sampai 92% lebar, dan blok teks selalu dijaga di dalam frame (`layout`), termasuk saat digeser.
+- Foto kecil (`ThumbnailDesign.photos`, `ThumbnailPhoto`): gambar proyek atau file impor, bulat (potongan persegi)
+  atau kotak tumpul (rasio gambarnya), dengan bingkai berwarna dan bayangan. Digambar di bawah teks (`drawPhotos`), bisa
+  digeser seperti teks (`photoBoxes`), dan ikut dipetakan ulang saat proyek diduplikat.
 - Latar baru dari prompt: `generateThumbnailImage` (16:9, lewat Higgsfield atau endpoint OpenAI, dengan lembar
   karakter sebagai referensi bila modelnya mendukung). Ide teks + prompt: `generateThumbnailIdeas` (LLM, 3 ide).
 - Saat ekspor dengan paket upload, versi terpilih (atau yang terbaru) disalin ke `<nama>-thumbnail.jpg`.
 
-- Foto kecil (`ThumbnailDesign.photos`, `ThumbnailPhoto`): gambar proyek atau file impor, bulat (potongan persegi)
-  atau kotak tumpul (rasio gambarnya), dengan bingkai berwarna dan bayangan. Digambar di bawah teks (`drawPhotos`), bisa
-  digeser seperti teks (`photoBoxes`), dan ikut dipetakan ulang saat proyek diduplikat.
 ## Menambah fitur di editor: daftar periksa
 
 - Aturan baru yang memengaruhi hasil? Tulis di `src/shared/` dan pakai di Player **dan** exporter.

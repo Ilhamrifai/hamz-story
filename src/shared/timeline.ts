@@ -72,6 +72,8 @@ export interface ShotSpan {
   cameraPreset: CameraPresetId
   /** Where a focus move heads (CameraFocus); null is the middle. */
   cameraFocus: CameraFocus | null
+  /** Which part of the picture shows when it does not fit the frame (cropCss); null is the middle. */
+  cropPos: CameraFocus | null
   motionStrength: MotionStrength
   /** 0 is the first picture shown. */
   index: number
@@ -96,6 +98,7 @@ export function toClipShot(v: { id: string } & { [K in keyof ClipShot]?: unknown
     motionType: v.motionType === 'camera' || v.motionType === 'video' ? v.motionType : videoAssetId ? 'video' : 'camera',
     cameraPreset: CAMERA_PRESETS.some((c) => c.id === v.cameraPreset) ? (v.cameraPreset as CameraPresetId) : null,
     cameraFocus: toCameraFocus(v.cameraFocus),
+    cropPos: toCameraFocus(v.cropPos),
     motionStrength: MOTION_STRENGTHS.some((m) => m.id === v.motionStrength) ? (v.motionStrength as MotionStrength) : null
   }
 }
@@ -115,7 +118,7 @@ export function usesShots(clip: Pick<Clip, 'shots'>): boolean {
  * time (clipCaptionWords).
  */
 export function clipShots(
-  clip: Pick<Clip, 'durationMs' | 'imageAssetId' | 'shots' | 'motionType' | 'videoAssetId' | 'mediaInMs' | 'cameraPreset' | 'motionStrength' | 'cameraFocus'>,
+  clip: Pick<Clip, 'durationMs' | 'imageAssetId' | 'shots' | 'motionType' | 'videoAssetId' | 'mediaInMs' | 'cameraPreset' | 'motionStrength' | 'cameraFocus' | 'cropPos'>,
   words: WordTiming[] = []
 ): ShotSpan[] {
   const pics = [
@@ -126,6 +129,7 @@ export function clipShots(
       mediaInSec: (clip.mediaInMs ?? 0) / 1000,
       cameraPreset: clip.cameraPreset as CameraPresetId | null,
       cameraFocus: clip.cameraFocus ?? null,
+      cropPos: clip.cropPos ?? null,
       motionStrength: clip.motionStrength
     },
     ...(clip.shots ?? []).map((s) => ({
@@ -136,6 +140,7 @@ export function clipShots(
       mediaInSec: 0,
       cameraPreset: s.cameraPreset ?? null,
       cameraFocus: s.cameraFocus ?? null,
+      cropPos: s.cropPos ?? null,
       motionStrength: s.motionStrength ?? clip.motionStrength
     }))
   ]
