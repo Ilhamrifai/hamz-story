@@ -46,6 +46,7 @@ import { getStyle } from '@shared/styles'
 import { assetAbsPath } from './paths'
 import { copyVisual, detachVoice, removeShotVideo, setShots, splitClip } from './editing'
 import { planAllPictures, planPictures } from './pictures'
+import { gflowStatus, openGflowLogin } from './services/gflow'
 import { emit } from './events'
 import {
   createProject,
@@ -359,6 +360,8 @@ export function registerIpc(): void {
   })
 
   handle('app:version', () => app.getVersion())
+  handle('gflow:status', () => gflowStatus())
+  handle('gflow:login', () => openGflowLogin())
   handle('app:copyText', (text: string) => clipboard.writeText(String(text)))
   handle('app:openExternal', (url: string) => {
     if (/^https:\/\//i.test(url)) return shell.openExternal(url)

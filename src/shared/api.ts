@@ -12,6 +12,7 @@ import type {
   WordTiming,
   ExportOptions,
   FactCheck,
+  GflowStatus,
   HookIdea,
   Job,
   KeyStatus,
@@ -167,6 +168,13 @@ export interface StudioApi {
     openExternal(url: string): Promise<void>
     copyText(text: string): Promise<void>
     version(): Promise<string>
+  }
+  /** Google Flow videos through gflow-cli on this computer. */
+  gflow: {
+    /** Installed, signed in, and the Flow credits (read-only; it spends nothing). */
+    status(): Promise<GflowStatus>
+    /** Opens gflow's Google sign-in in its own Chrome window. */
+    login(): Promise<void>
   }
   whisper: {
     status(): Promise<WhisperStatus>

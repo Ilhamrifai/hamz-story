@@ -6,6 +6,8 @@ export type TtsProvider = 'gemini' | 'elevenlabs'
 export type LlmProvider = 'gemini' | 'openrouter' | 'groq' | 'custom' | 'router'
 /** Who draws clip images and character sheets. AI video always comes from Higgsfield. */
 export type ImageProvider = 'higgsfield' | 'openai'
+/** Who makes AI videos from clip pictures: Higgsfield, or Google Flow through gflow-cli on this computer. */
+export type VideoProvider = 'higgsfield' | 'gflow'
 /**
  * 'gemini-tts' is an optional second Gemini key for narration only; without it narration uses 'gemini'.
  * 'openai-image' is the (optional) key of the OpenAI-compatible image endpoint, e.g. a local 9router.
@@ -474,10 +476,25 @@ export interface AppSettings {
   imageBaseUrl: string
   /** Model id on that endpoint, e.g. cx/gpt-image-2. */
   imageApiModel: string
+  /** Who animates clip pictures: Higgsfield (API key) or Google Flow through the user's gflow-cli. */
+  videoProvider: VideoProvider
+  /** gflow-cli video model: veo-fast, veo-lite, veo-quality or omni-flash. */
+  gflowModel: string
+  /** gflow.exe when it is not found by itself; empty finds it. */
+  gflowPath: string
   /** Time captions against the real voice with Whisper after narration is made (when the model is present). */
   whisperAuto: boolean
   /** Channel presets (Home › new project). */
   channelPresets: ChannelPreset[]
+}
+
+/** gflow-cli on this computer: missing, installed but not signed in to Google, or ready with the account's Flow credits. */
+export interface GflowStatus {
+  state: 'missing' | 'signedOut' | 'ready'
+  message: string
+  path?: string
+  credits?: number
+  plan?: string | null
 }
 
 /** What one Higgsfield request would cost, from the API's estimate endpoint. */

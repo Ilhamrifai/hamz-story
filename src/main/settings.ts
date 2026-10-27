@@ -16,6 +16,9 @@ export const DEFAULT_SETTINGS: AppSettings = {
   imageProvider: 'higgsfield',
   imageBaseUrl: '',
   imageApiModel: '',
+  videoProvider: 'higgsfield',
+  gflowModel: 'veo-fast',
+  gflowPath: '',
   whisperAuto: true,
   channelPresets: []
 }

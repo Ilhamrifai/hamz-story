@@ -117,6 +117,30 @@ ChatGPT/Codex) maupun API resmi OpenAI (`https://api.openai.com/v1`).
 - Aturan kunci sama dengan endpoint custom: hanya dikirim lewat `https://` atau ke `localhost` (`sendsKeySafely`
   di `services/http.ts`).
 
+## Video lewat Google Flow (`services/gflow.ts`, `shared/gflow.ts`)
+
+Pilihan kedua untuk video AI (Pengaturan › Gambar dan video › Video AI, `settings.videoProvider = 'gflow'`).
+Bang Story menjalankan [gflow-cli](https://github.com/ffroliva/gflow-cli) (MIT, dipasang pengguna lewat
+`py -m pip install gflow-cli` + `py -m playwright install chromium`), yang mengendalikan Chrome berisi login Google
+pengguna dan memakai kredit Flow dari langganan Google AI-nya.
+
+- Tidak ada kunci, kata sandi, atau cookie Google yang masuk ke Bang Story. Login dilakukan pengguna sendiri lewat
+  tombol **Login Google** (`gflow auth login --browser chrome` di jendela konsol terpisah).
+- `findGflow()`: path di `settings.gflowPath`, lalu `PATH`, lalu folder `Scripts` tiap instalasi Python dari
+  python.org (sering tidak masuk `PATH`).
+- Video: `gflow video i2v --initial-frame <gambar klip> "<prompt>" --model <gflowModel> --aspect 16:9|9:16
+  --duration 4|6|8 --count 1 -o <file> --json`. Prompt sama dengan Higgsfield (`videoPromptFor` + `NO_MUSIC`),
+  durasi = panjang Veo terpendek yang menutup klip (`gflowDuration`). Hasil JSON `status: "ok"` + `local_path`;
+  gagal berupa `error` (RFC 9457) dan kode keluar (3 = belum login, 39 = tidak punya akses Flow), yang diubah jadi
+  pesan berbahasa Indonesia di `failure()`.
+- Status (`gflow:status`) memakai `gflow credits user --json`: hanya membaca, tidak memakai kredit.
+- Antrean `gflow` hanya 1 job sekaligus: Flow berjalan di satu jendela Chrome dan akun Google yang sama. Job yang
+  terputus karena aplikasi ditutup ditandai gagal.
+- Uji tanpa akun: arahkan `gflowPath` ke `gflow.exe` tiruan yang mencetak JSON di atas dan menyalin mp4 ke `-o`
+  (`execFile` tidak bisa menjalankan `.cmd`, jadi tiruannya harus `.exe`, misalnya dikompilasi dengan `csc.exe`).
+- Ini mengotomatiskan situs Google, bukan API resmi: bisa melanggar ketentuan Google dan berhenti bekerja kalau
+  situsnya berubah. Pengaturan menampilkan peringatan itu dan menyarankan akun Google terpisah.
+
 ## Real-ESRGAN lokal (`src/main/upscaler.ts`)
 
 - Paket resmi `realesrgan-ncnn-vulkan-20220424-windows.zip` dari rilis Real-ESRGAN v0.2.5.0 di GitHub (±45 MB,

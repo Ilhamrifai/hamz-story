@@ -16,9 +16,10 @@ import {
   SlidersHorizontal,
   Trash2
 } from 'lucide-react'
+import { GFLOW_MODELS, gflowModel } from '@shared/gflow'
 import { HF_IMAGE_MODELS, HF_VIDEO_MODELS } from '@shared/higgsfield'
 import { LANGUAGES, LLM_PROVIDERS, llmKeyOf } from '@shared/models'
-import type { ApiProvider, AppSettings, ImageProvider, KeyStatus, KeyTestResult, LlmProvider, TtsProvider } from '@shared/types'
+import type { ApiProvider, AppSettings, GflowStatus, ImageProvider, KeyStatus, KeyTestResult, LlmProvider, TtsProvider, VideoProvider } from '@shared/types'
 import { Logo } from '../components/Logo'
 import { ModelPicker } from '../components/ModelPicker'
 import { ProviderLogo, type ProviderLogoId } from '../components/ProviderLogo'
@@ -26,7 +27,7 @@ import { Select } from '../components/Select'
 import { AboutSection } from './AboutSection'
 import { UpscalerSection } from './UpscalerSection'
 import { WhisperSection } from './WhisperSection'
-import { Badge, Button, Field, IconButton, confirmDialog, cx, inputCls } from '../components/ui'
+import { Badge, Button, Field, IconButton, Segmented, confirmDialog, cx, inputCls } from '../components/ui'
 import { errorText, relativeTime } from '../lib/format'
 import { geminiTtsKey } from '../lib/keys'
 import { useModels } from '../lib/useModels'
@@ -585,17 +586,111 @@ function ImageSection({ settings, statusOf, onChanged, onSettings }: { settings:
     { id: 'higgsfield', name: 'Higgsfield', note: 'GPT Image 2.5, Soul, Recraft, dan model lain. Bisa pakai lembar karakter.', logo: 'higgsfield', status: statusOf('higgsfield') },
     { id: 'openai', name: 'ChatGPT / OpenAI', note: 'Lewat 9router (akun ChatGPT) atau API resmi OpenAI.', logo: 'openai', status: statusOf('openai-image') }
   ]
+  const videoOptions: ProviderOption<VideoProvider>[] = [
+    { id: 'higgsfield', name: 'Higgsfield', note: 'Kling, Seedance, Veo, dan lainnya lewat API key Higgsfield.', logo: 'higgsfield', status: statusOf('higgsfield') },
+    { id: 'gflow', name: 'Google Flow (gflow-cli)', note: 'Veo 3.1 dari akun Google AI kamu sendiri, lewat gflow-cli di komputer ini.', logo: 'gemini' }
+  ]
   return (
     <>
       <SectionTitle
         icon={<ImageIcon className="size-5" />}
         title="Gambar dan video"
-        sub="Pilih siapa yang membuat gambar klip dan lembar karakter. Video AI selalu lewat Higgsfield, atau impor video sendiri di Storyboard."
+        sub="Pilih siapa yang membuat gambar klip dan lembar karakter, dan siapa yang menjadikannya video AI. Video juga bisa diimpor sendiri di Storyboard."
       />
       <ProviderSelect value={settings.imageProvider} options={options} onChange={async (id) => onSettings(await window.api.settings.set({ imageProvider: id }))} />
       {settings.imageProvider === 'openai' && <OpenAiImageCard settings={settings} status={statusOf('openai-image')} onChanged={onChanged} onSettings={onSettings} />}
+      <span className="text-sm font-semibold">Video AI</span>
+      <ProviderSelect
+        value={settings.videoProvider}
+        options={videoOptions}
+        onChange={async (id) => onSettings(await window.api.settings.set({ videoProvider: id }))}
+      />
+      {settings.videoProvider === 'gflow' && <GflowCard settings={settings} onSettings={onSettings} />}
       <HiggsfieldCard status={statusOf('higgsfield')} onChanged={onChanged} imagesElsewhere={settings.imageProvider !== 'higgsfield'} />
     </>
+  )
+}
+
+/**
+ * Google Flow videos through gflow-cli on this computer. Signing in happens in gflow's own Chrome window, so Bang Story
+ * never holds the Google password or cookies; it only checks the session and reads the Flow credits.
+ */
+function GflowCard({ settings, onSettings }: { settings: AppSettings; onSettings: (s: AppSettings) => void }) {
+  const { toast } = useApp()
+  const [status, setStatus] = useState<GflowStatus | null>(null)
+  const [checking, setChecking] = useState(false)
+  const check = async (): Promise<void> => {
+    setChecking(true)
+    try {
+      setStatus(await window.api.gflow.status())
+    } catch (e) {
+      toast('error', errorText(e))
+    } finally {
+      setChecking(false)
+    }
+  }
+  const login = async (): Promise<void> => {
+    try {
+      await window.api.gflow.login()
+      toast('info', 'Jendela login terbuka. Login dengan akun Google di Chrome, lalu klik Cek koneksi & kredit.')
+    } catch (e) {
+      toast('error', errorText(e))
+    }
+  }
+  const model = gflowModel(settings.gflowModel)
+  return (
+    <Card>
+      <div className="flex items-center gap-3">
+        <ProviderLogo id="gemini" />
+        <div className="flex flex-1 flex-col">
+          <span className="text-base font-bold">Google Flow (gflow-cli)</span>
+          <span className="text-[13px] text-ink-2">Video Veo 3.1 dari akun Google AI kamu sendiri, memakai kredit Flow-nya.</span>
+        </div>
+        {status && (
+          <Badge tone={status.state === 'ready' ? 'ok' : 'warn'}>
+            {status.state === 'ready' ? 'Terhubung' : status.state === 'missing' ? 'Belum terpasang' : 'Belum login'}
+          </Badge>
+        )}
+      </div>
+      {status && (
+        <p className={cx('text-[13px] leading-relaxed', status.state === 'ready' ? 'text-ok-ink' : 'text-sun-ink')}>
+          {status.state === 'ready'
+            ? `Terhubung · ${status.credits ?? 0} kredit Flow${status.plan ? ` · ${status.plan}` : ''}`
+            : status.message}
+        </p>
+      )}
+      {status?.state === 'missing' && (
+        <div className="flex flex-col gap-1.5 text-[13px] text-ink-2">
+          <span>Pasang sekali lewat Command Prompt atau PowerShell:</span>
+          <code className="rounded-lg bg-sand px-2.5 py-1.5 font-mono text-xs text-ink">py -m pip install gflow-cli</code>
+          <code className="rounded-lg bg-sand px-2.5 py-1.5 font-mono text-xs text-ink">py -m playwright install chromium</code>
+        </div>
+      )}
+      <div className="flex flex-wrap gap-2">
+        <Button size="sm" loading={checking} onClick={() => void check()}>
+          Cek koneksi & kredit
+        </Button>
+        {status?.state !== 'missing' && (
+          <Button size="sm" variant={status?.state === 'signedOut' ? 'accent' : 'secondary'} onClick={() => void login()}>
+            Login Google
+          </Button>
+        )}
+      </div>
+      <div className="flex flex-col gap-1.5 border-t border-dashed border-line pt-4">
+        <span className="text-sm font-semibold">Model video</span>
+        <Segmented
+          size="sm"
+          value={model.id}
+          onChange={async (id) => onSettings(await window.api.settings.set({ gflowModel: id }))}
+          options={GFLOW_MODELS.map((m) => ({ id: m.id, label: m.label }))}
+        />
+        <p className="text-[13px] text-muted">{model.note} Durasi 4, 6, atau 8 detik, dipilih sesuai panjang klip.</p>
+      </div>
+      <p className="border-t border-dashed border-line pt-4 text-[13px] leading-relaxed text-ink-2">
+        gflow-cli tidak resmi dari Google: ia membuka Chrome yang login ke akunmu lalu memakai website Flow. Google bisa menandai akun yang
+        diotomasi, jadi sebaiknya pakai akun Google terpisah yang punya langganan Google AI. Video dibuat satu per satu.
+      </p>
+    </Card>
   )
 }
 

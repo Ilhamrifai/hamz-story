@@ -23,6 +23,7 @@ import {
   Upload,
   Volume2
 } from 'lucide-react'
+import { gflowDuration, gflowModel } from '@shared/gflow'
 import { effectiveResolution, fitDuration, getImageModel, getVideoModel } from '@shared/higgsfield'
 import { CAMERA_PRESETS, MOTION_STRENGTHS, cropCss, isFocusPreset, shotCamera } from '@shared/motion'
 import { usesShots, type ShotSpan } from '@shared/timeline'
@@ -38,6 +39,7 @@ import { clipNumber, errorText, mmss, secLabel } from '../../lib/format'
 import { useElapsed, useVisualsProgress, visualsLabel } from '../../lib/progress'
 import { shotStyles } from '../../lib/shots'
 import { useNarration } from '../../lib/useNarration'
+import { useVideoProvider } from '../../lib/useVideoProvider'
 import { useApp } from '../../store/app'
 import { isRunning, jobFor, useProject } from '../../store/project'
 import { CharacterModal } from './CharacterModal'
@@ -311,7 +313,7 @@ function ShotMotion({ clip, shot, n, span }: { clip: Clip; shot: ClipShot; n: nu
 
 function ClipPanel({ clip, index, total }: { clip: Clip; index: number; total: number }) {
   const { project, clips, characters, assets, jobs, updateClip, updateProject, removeClip, moveClip, addClip, select, flush } = useProject()
-  const { toast } = useApp()
+  const { toast, go } = useApp()
   const audio = useAudio()
   const [editPrompt, setEditPrompt] = useState(false)
   /** The picture the Gerak section edits: 0 is the clip's own, 1 and 2 its further pictures. */
@@ -334,6 +336,7 @@ function ClipPanel({ clip, index, total }: { clip: Clip; index: number; total: n
   const voice = clip.audioAssetId ? assets[clip.audioAssetId] : null
   const imageJob = jobFor(jobs, 'image', { clipId: clip.id })
   const narration = useNarration()
+  const videoMaker = useVideoProvider()
   const videoJob = jobFor(jobs, 'video', { clipId: clip.id })
   // Pictures in the other frame format (9:16 for Shorts in a 16:9 video, or the reverse) are kept apart: they are
   // for downloading or for a copy of the project in that format, not for this video.
@@ -676,14 +679,21 @@ function ClipPanel({ clip, index, total }: { clip: Clip; index: number; total: n
               {project && (
                 <div className="flex items-center gap-1.5 text-xs text-ink-2">
                   <Film className="size-3.5 shrink-0" />
-                  <span className="truncate">
-                    {getVideoModel(project.videoModel).name} · video {fitDuration(getVideoModel(project.videoModel), ownMs / 1000)} detik
-                    {effectiveResolution(getVideoModel(project.videoModel), project.videoResolution) &&
-                      ` · ${effectiveResolution(getVideoModel(project.videoModel), project.videoResolution)}`}
-                  </span>
+                  {videoMaker.provider === 'gflow' ? (
+                    <span className="truncate">
+                      Google Flow · {gflowModel(videoMaker.gflowModel).label} · video {gflowDuration(ownMs / 1000)} detik
+                    </span>
+                  ) : (
+                    <span className="truncate">
+                      {getVideoModel(project.videoModel).name} · video {fitDuration(getVideoModel(project.videoModel), ownMs / 1000)} detik
+                      {effectiveResolution(getVideoModel(project.videoModel), project.videoResolution) &&
+                        ` · ${effectiveResolution(getVideoModel(project.videoModel), project.videoResolution)}`}
+                    </span>
+                  )}
                   <button
                     type="button"
-                    onClick={() => updateProject({ step: 1 })}
+                    // Google Flow is set up once for every project in Settings; Higgsfield models per project in Ide cerita.
+                    onClick={() => (videoMaker.provider === 'gflow' ? go({ name: 'settings', back: { name: 'project', id: project.id } }) : updateProject({ step: 1 }))}
                     className="shrink-0 font-semibold text-accent-dark hover:underline"
                   >
                     Ganti model
@@ -812,6 +822,7 @@ export function StoryboardStep() {
   }
 
   const narration = useNarration()
+  const videoMaker = useVideoProvider()
   const narrationElapsed = useElapsed(narration.running, narration.startedAt)
   // Videos are made last: every clip has its picture, and the voice is final so each video matches its clip length.
   const readyForVideo =
@@ -825,8 +836,10 @@ export function StoryboardStep() {
     const ok = await confirmDialog({
       title: `Jadikan ${n} klip video AI?`,
       body:
-        `Setiap gambar klip dianimasikan dengan ${getVideoModel(project!.videoModel).name}, panjangnya mengikuti suara narasi klip itu.` +
-        (videoCredits != null ? ` Perkiraan biaya ${Math.round(videoCredits * 10) / 10} kredit Higgsfield.` : '') +
+        (videoMaker.provider === 'gflow'
+          ? `Setiap gambar klip dianimasikan Google Flow (${gflowModel(videoMaker.gflowModel).label}) satu per satu, memakai kredit Flow akun Google-mu. Tiap video sekitar 1–3 menit.`
+          : `Setiap gambar klip dianimasikan dengan ${getVideoModel(project!.videoModel).name}, panjangnya mengikuti suara narasi klip itu.` +
+            (videoCredits != null ? ` Perkiraan biaya ${Math.round(videoCredits * 10) / 10} kredit Higgsfield.` : '')) +
         ' Klip yang sudah punya video tidak dibuat ulang.',
       confirm: `Buat ${n} video`
     })

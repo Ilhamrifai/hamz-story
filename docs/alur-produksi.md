@@ -80,7 +80,9 @@ menyusun ulang semuanya. Pemeran lama tidak ditimpa; pemeran baru ditambahkan be
 - **Video AI** (`generateClipVideo`): gambar klip + `videoPrompt` (atau prompt cadangan). Setiap prompt video
   diakhiri `NO_MUSIC` ("Silent clip: no background music...") dan audio dimatikan lewat parameter kalau
   modelnya punya (`sound: off`, `generate_audio: false`). Durasi video = durasi terpendek model yang menutup
-  panjang klip (`fitDuration`), resolusi dari `project.videoResolution`.
+  panjang klip (`fitDuration`), resolusi dari `project.videoResolution`. Kalau Pengaturan memilih Google Flow
+  (`videoProvider = 'gflow'`), video dibuat lewat gflow-cli (`startGflowVideo`, lihat
+  [layanan-ai.md](layanan-ai.md#video-lewat-google-flow-servicesgflowts-sharedgflowts)).
 - Hasil diunduh ke folder proyek, dicatat di `assets`, lalu klip diperbarui lewat `attachToClip` (`patchClip` +
   `emit.clip`; gambar klip pertama jadi sampul, video memindah klip ke mode `video`).
 - **Versi format lain** (`generateClipImage(clipId, aspect)`): gambar klip bisa dibuat dalam format lain (9:16 untuk

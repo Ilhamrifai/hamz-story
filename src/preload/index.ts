@@ -105,6 +105,10 @@ const api: StudioApi = {
     copyText: call('app:copyText'),
     version: call('app:version')
   },
+  gflow: {
+    status: call('gflow:status'),
+    login: call('gflow:login')
+  },
   whisper: {
     status: call('whisper:status'),
     download: call('whisper:download'),

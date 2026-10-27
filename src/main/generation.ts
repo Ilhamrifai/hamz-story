@@ -6,7 +6,7 @@ import { estimateWordTimings } from '@shared/captions'
 import { clipCaptionWords, clipShots, usesShots } from '@shared/timeline'
 import { VOICE_PAD_MS, minVoicedClipMs, splitAvoid, videoPromptFor } from '@shared/script'
 import { stripVoiceTags } from '@shared/speech'
-import { getImageModel, getVideoModel, imageBody, maxRefs, promptLimit, videoBody, type HfModel } from '@shared/higgsfield'
+import { NO_MUSIC, getImageModel, getVideoModel, imageBody, maxRefs, promptLimit, videoBody, type HfModel } from '@shared/higgsfield'
 import { getStyle } from '@shared/styles'
 import type { AspectRatio, Asset, AssetMeta, Character, Clip, CreditEstimate, Job, Project, WordTiming } from '@shared/types'
 import { getDb } from './db'
@@ -36,6 +36,7 @@ import { probeDurationMs, probeSize } from './services/audio'
 import * as eleven from './services/elevenlabs'
 import * as gemini from './services/gemini'
 import * as hf from './services/higgsfield'
+import * as gflow from './services/gflow'
 import * as openaiImage from './services/openaiImage'
 import { downloadTo, sleep } from './services/http'
 import { writeShotPrompts } from './story'
@@ -559,11 +560,64 @@ function videoSeconds(clip: Clip): number {
   return first && first.shotId === null ? first.end - first.start : clip.durationMs / 1000
 }
 
+/**
+ * The clip's AI video from Google Flow through gflow-cli: its picture is the first frame, its motion direction the
+ * prompt. gflow reports no progress while Flow renders (one to three minutes), so the bar creeps on its own.
+ */
+function startGflowVideo(clip: Clip): Job {
+  const job = insertJob({ projectId: clip.projectId, clipId: clip.id, kind: 'video', provider: 'gflow' })
+  emit.job(job)
+  return runJob(job, 'gflow', async (ctx) => {
+    const fresh = getClip(clip.id)
+    const image = getAsset(fresh.imageAssetId)
+    if (!image) throw new Error('Gambar klip tidak ditemukan')
+    const project = getProject(fresh.projectId)
+    const rel = `videos/${randomUUID()}.mp4`
+    const abs = assetAbsPath(project.id, rel)
+    mkdirSync(dirname(abs), { recursive: true })
+    const prompt = `${videoPromptFor(fresh.visualPrompt, fresh.videoPrompt)} ${NO_MUSIC}`
+    ctx.progress(0.05, 'Membuka Google Flow')
+    const started = Date.now()
+    const tick = setInterval(() => ctx.progress(Math.min(0.9, 0.08 + ((Date.now() - started) / 180_000) * 0.82), 'Membuat video di Google Flow'), 5000)
+    try {
+      await gflow.imageToVideo({
+        image: assetAbsPath(project.id, image.localPath),
+        prompt,
+        aspect: project.aspectRatio,
+        seconds: videoSeconds(fresh),
+        out: abs,
+        signal: ctx.signal
+      })
+    } finally {
+      clearInterval(tick)
+    }
+    ctx.progress(0.95, 'Menyimpan video')
+    const size = await probeSize(abs).catch(() => null)
+    const durationMs = await probeDurationMs(abs).catch(() => null)
+    const asset = insertAsset({
+      projectId: project.id,
+      clipId: clip.id,
+      kind: 'video',
+      provider: 'gflow',
+      model: getSettings().gflowModel,
+      prompt,
+      localPath: rel,
+      durationMs,
+      width: size?.width ?? null,
+      height: size?.height ?? null
+    })
+    emit.asset(asset)
+    attachResult(job, asset)
+    return asset.id
+  })
+}
+
 export function generateClipVideo(clipId: string): Job {
   const existing = activeJobFor({ clipId }, 'video')
   if (existing) return existing
   const clip = getClip(clipId)
   if (!clip.imageAssetId) throw new Error('Buat gambar klip ini dulu sebelum membuat video AI.')
+  if (getSettings().videoProvider === 'gflow') return startGflowVideo(clip)
   const job = insertJob({ projectId: clip.projectId, clipId, kind: 'video', provider: 'higgsfield' })
   return startHiggsfield(job, async (ctx) => {
     const fresh = getClip(clipId)
