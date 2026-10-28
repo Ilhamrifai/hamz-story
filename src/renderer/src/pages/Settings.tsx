@@ -637,6 +637,13 @@ function GflowCard({ settings, onSettings }: { settings: AppSettings; onSettings
       toast('error', errorText(e))
     }
   }
+  const openFlow = async (): Promise<void> => {
+    try {
+      await window.api.gflow.openFlow()
+    } catch (e) {
+      toast('error', errorText(e))
+    }
+  }
   const model = gflowModel(settings.gflowModel)
   return (
     <Card>
@@ -675,7 +682,18 @@ function GflowCard({ settings, onSettings }: { settings: AppSettings; onSettings
             Login Google
           </Button>
         )}
+        {status?.state === 'ready' && (
+          <Button size="sm" variant="secondary" onClick={() => void openFlow()}>
+            Buka Flow
+          </Button>
+        )}
       </div>
+      {status?.state === 'ready' && (
+        <p className="text-[13px] leading-relaxed text-ink-2">
+          Akun baru: klik Buka Flow sekali, tutup popup sambutan, buat satu project, lalu unggah satu gambar dan setujui
+          &quot;Rights to use this image&quot;. Setelah itu video bisa dibuat otomatis. Tutup jendela Flow itu sebelum membuat video.
+        </p>
+      )}
       <div className="flex flex-col gap-1.5 border-t border-dashed border-line pt-4">
         <span className="text-sm font-semibold">Model video</span>
         <Segmented

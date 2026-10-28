@@ -118,7 +118,8 @@ const api: StudioApi = {
   },
   gflow: {
     status: call('gflow:status'),
-    login: call('gflow:login')
+    login: call('gflow:login'),
+    openFlow: call('gflow:openFlow')
   },
   whisper: {
     status: call('whisper:status'),

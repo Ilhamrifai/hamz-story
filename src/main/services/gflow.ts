@@ -1,5 +1,5 @@
 import { execFile, spawn } from 'node:child_process'
-import { copyFileSync, existsSync, readdirSync } from 'node:fs'
+import { copyFileSync, existsSync, readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { gflowDuration } from '@shared/gflow'
 import type { AspectRatio, GflowStatus } from '@shared/types'
@@ -90,6 +90,11 @@ function failure(r: Run, json: Record<string, unknown> | null): Error {
       'Google Flow di akun ini sudah pindah ke tampilan baru, dan gflow-cli belum bisa membuat video dari gambar di sana (baru teks ke video). ' +
         'Untuk sekarang: pilih Higgsfield di Pengaturan › Video AI, atau buat videonya manual di flow.google.com (pakai Salin prompt video) lalu klik Impor video di klip ini.'
     )
+  // gflow hides the cause of untyped failures; on a fresh account it is nearly always a Flow screen nobody clicked.
+  if (r.code === 1 && error && !error.remediation_hint)
+    return new Error(
+      'Google Flow berhenti tanpa keterangan (kode 1). Biasanya ada layar Flow yang menunggu kamu: buka Pengaturan › Video AI › Google Flow, klik Buka Flow, tutup popup sambutan, buat satu project, unggah satu gambar dan setujui "Rights to use this image", lalu coba lagi.'
+    )
   if (error) {
     const hint = error.remediation_hint ? ` ${error.remediation_hint}` : ''
     return new Error(`Google Flow gagal (kode ${error.exit_code ?? r.code}): ${error.detail ?? error.title ?? 'tanpa keterangan'}.${hint}`)
@@ -153,6 +158,31 @@ export async function gflowStatus(): Promise<GflowStatus> {
   } catch (e) {
     return { state: 'signedOut', path: exe, message: (e as Error).message }
   }
+}
+
+/**
+ * Flow on the signed-in gflow profile, in a normal Chrome window. A new account first meets Flow's welcome and
+ * terms screens, and its first upload asks the owner to confirm the rights to the image; gflow runs off-screen and
+ * will not accept those for the user, so its runs stall on them (a click timeout, "Unexpected error") until the
+ * user clears them here once.
+ */
+export function openGflowFlow(): void {
+  const home = process.env.GFLOW_CLI_HOME || join(process.env.LOCALAPPDATA ?? '', 'ffroliva', 'gflow-cli')
+  let profile = 'default'
+  try {
+    profile = /^\s*default_profile\s*=\s*"([^"]+)"/m.exec(readFileSync(join(home, 'config.toml'), 'utf8'))?.[1] ?? profile
+  } catch {
+    // No config.toml yet: gflow uses its "default" profile.
+  }
+  const dir = join(home, `profile_${profile}`)
+  if (!existsSync(dir)) throw new Error('Profil login gflow belum ada. Klik Login Google dulu.')
+  const chrome = [
+    join(process.env.ProgramFiles ?? 'C:\\Program Files', 'Google', 'Chrome', 'Application', 'chrome.exe'),
+    join(process.env['ProgramFiles(x86)'] ?? 'C:\\Program Files (x86)', 'Google', 'Chrome', 'Application', 'chrome.exe'),
+    join(process.env.LOCALAPPDATA ?? '', 'Google', 'Chrome', 'Application', 'chrome.exe')
+  ].find((p) => existsSync(p))
+  if (!chrome) throw new Error('Google Chrome tidak ditemukan di komputer ini.')
+  spawn(chrome, [`--user-data-dir=${dir}`, '--no-first-run', 'https://flow.google.com/'], { detached: true, stdio: 'ignore' }).unref()
 }
 
 /**

@@ -202,6 +202,8 @@ export interface StudioApi {
     status(): Promise<GflowStatus>
     /** Opens gflow's Google sign-in in its own Chrome window. */
     login(): Promise<void>
+    /** Opens flow.google.com on gflow's signed-in profile, to clear Flow's first-run screens by hand. */
+    openFlow(): Promise<void>
   }
   whisper: {
     status(): Promise<WhisperStatus>
