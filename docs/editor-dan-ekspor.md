@@ -124,6 +124,16 @@ Aturan edit (`renderer/src/pages/project/editor/Timeline.tsx`):
   `roundedRectPath`) di layer 0. Lebar teks diukur dari file TTF (`fontMetrics.ts`), dan baris dipecah dengan
   `layoutCaptionLines` yang sama dengan pratinjau.
 - Kata yang sedang diucapkan diwarnai lewat event per kata (`\c`).
+- **Kata per caption** (`EditorSettings.captionWords`, tab Caption): batas kata satu potongan caption, 1–5
+  (`captionWordsOf`, bawaan `CAPTION_MAX_WORDS` = 5). Pratinjau (`useTimeline`) dan ekspor sama-sama mengirimnya ke
+  `timelineChunks`. Pilihan **1 kata** dipakai untuk gaya video pendek yang cepat. File `.srt` sengaja tetap memakai
+  potongan 5 kata, karena subtitle YouTube berisi satu kata per baris tidak bisa dibaca.
+- **Label adegan** (`EditorSettings.sceneLabels`, tab Overlay): judul tiap klip tampil dalam kotak kecil di atas
+  gambar. `sceneLabelOverlays` (`shared/overlays.ts`) mengubahnya jadi teks overlay biasa, jadi pratinjau dan ekspor
+  menggambarnya seperti overlay teks lain, tapi label ini tidak disimpan di `overlays` dan tidak bisa diseret.
+  `sceneLabelText` membuang akhiran "(2/3)" pada potongan klip cepat, melewati nama cadangan "Adegan N", dan memecah
+  judul panjang jadi dua baris. Klip berurutan dengan label yang sama memakai satu overlay, supaya kotaknya tidak
+  berkedip di setiap potongan. Naskah AI menulis judul adegan sebagai label 2–4 kata (skema `title` di `story.ts`).
 
 ## Thumbnail (langkah 5, `ThumbnailStep.tsx`)
 

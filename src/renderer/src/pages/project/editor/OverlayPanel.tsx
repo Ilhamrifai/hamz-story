@@ -198,7 +198,7 @@ function TextSettings({ o }: { o: TextOverlay }) {
 
 /** The editor's Overlay tab: logos, watermarks and free text placed over the video. */
 export function OverlayPanel({ total }: { total: number }) {
-  const { project, assets, addAsset } = useProject()
+  const { project, assets, addAsset, updateEditor } = useProject()
   const { toast } = useApp()
   const selectedId = useOverlayUi((s) => s.selectedId)
   const select = useOverlayUi((s) => s.select)
@@ -260,6 +260,13 @@ export function OverlayPanel({ total }: { total: number }) {
             <span className="text-[13px] font-semibold">Teks</span>
             <span className="text-[11.5px] leading-tight text-muted">Judul, keterangan, ajakan</span>
           </button>
+        </div>
+      </Section>
+
+      <Section title="Label adegan">
+        <div className="flex items-center gap-3">
+          <p className="flex-1 text-[13px] text-muted">Judul tiap adegan tampil di kotak kecil di atas gambar. Ubah teksnya lewat judul adegan di langkah Naskah.</p>
+          <Switch on={!!project.editor.sceneLabels} onChange={(v) => updateEditor({ sceneLabels: v })} label="Tampilkan label adegan" />
         </div>
       </Section>
 

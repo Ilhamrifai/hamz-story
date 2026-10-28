@@ -94,6 +94,10 @@ export interface EditorSettings {
   captionHighlight?: string
   /** Box behind the caption: a color and opacity, or null for no box. */
   captionBg?: { color: string; opacity: number } | null
+  /** Most words a caption shows at once (1 for one word at a time); unset is CAPTION_MAX_WORDS. */
+  captionWords?: number
+  /** Each scene's title as a small box at the top of the picture (sceneLabelOverlays in shared/overlays.ts). */
+  sceneLabels?: boolean
   musicAssetId: string | null
   musicVolumeDb: number
   duckMusic: boolean

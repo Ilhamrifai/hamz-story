@@ -284,8 +284,19 @@ export function estimateWordTimings(text: string, durationSec: number): WordTimi
   })
 }
 
+/** Most words a caption shows at once unless the project asks for fewer. */
+export const CAPTION_MAX_WORDS = 5
+
+/** Choices for words per caption; 1 is the fast one-word-at-a-time look of short videos. */
+export const CAPTION_WORD_CHOICES = [1, 2, 3, CAPTION_MAX_WORDS]
+
+export function captionWordsOf(editor: { captionWords?: number }): number {
+  const n = Math.round(editor.captionWords ?? CAPTION_MAX_WORDS)
+  return Math.max(1, Math.min(CAPTION_MAX_WORDS, Number.isFinite(n) ? n : CAPTION_MAX_WORDS))
+}
+
 /** Groups words into short caption lines, breaking on sentence ends, long pauses and length. */
-export function chunkWords(words: WordTiming[], maxWords = 5, maxChars = 30, key = '', offset = 0): CaptionChunk[] {
+export function chunkWords(words: WordTiming[], maxWords = CAPTION_MAX_WORDS, maxChars = 30, key = '', offset = 0): CaptionChunk[] {
   const chunks: CaptionChunk[] = []
   let cur: WordTiming[] = []
   let from = 0
@@ -308,10 +319,13 @@ export function chunkWords(words: WordTiming[], maxWords = 5, maxChars = 30, key
 }
 
 /** Word timings of every clip shifted onto the video timeline, chunked per clip so a line never spans two scenes. */
-export function timelineChunks(items: { start: number; words: WordTiming[]; key?: string; offset?: number }[]): CaptionChunk[] {
+export function timelineChunks(
+  items: { start: number; words: WordTiming[]; key?: string; offset?: number }[],
+  maxWords = CAPTION_MAX_WORDS
+): CaptionChunk[] {
   const out: CaptionChunk[] = []
   for (const item of items) {
-    for (const c of chunkWords(item.words, undefined, undefined, item.key ?? '', item.offset ?? 0)) {
+    for (const c of chunkWords(item.words, maxWords, undefined, item.key ?? '', item.offset ?? 0)) {
       out.push({
         start: c.start + item.start,
         end: c.end + item.start,

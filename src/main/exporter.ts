@@ -8,6 +8,7 @@ import {
   CAPTION_MAX_WIDTH,
   captionFontFile,
   captionScaleOf,
+  captionWordsOf,
   layoutCaptionLines,
   roundedRectPath,
   POPPINS_CELL,
@@ -21,7 +22,7 @@ import { cameraPerspective, cropOffset, TRANSITIONS, transitionSecOf } from '@sh
 import { getStyle } from '@shared/styles'
 import { getVoiceFx } from '@shared/voiceFx'
 import { SHOT_FADE_SEC, clipCaptionWords, clipShots, musicSpan, usesShots, voiceSpan } from '@shared/timeline'
-import { anchorOffset, contrastColor, overlayEnd, textEffects } from '@shared/overlays'
+import { anchorOffset, contrastColor, overlayEnd, sceneLabelOverlays, textEffects } from '@shared/overlays'
 import type { Asset, CameraFocus, Clip, ExportOptions, ImageOverlay, Job, ProjectBundle, TextOverlay } from '@shared/types'
 import { emit } from './events'
 import { runJob, type TaskCtx } from './jobs'
@@ -478,17 +479,24 @@ async function renderProject(ctx: TaskCtx, projectId: string, opts: ExportOption
     // 2. captions
     const style = resolveCaption(bundle.project.editor)
     // Captions follow each clip's voice as trimmed and placed on the timeline.
-    const chunks = timelineChunks(
-      segs.map((s) => {
-        const audio = assetOf(bundle, s.clip.audioAssetId)
-        if (!audio) return { start: s.start, words: [] }
-        const shown = clipCaptionWords(s.clip, audio.meta.words ?? [], audio.durationMs ?? UNKNOWN_AUDIO_MS)
-        return { start: s.start, words: shown.words, key: audio.id, offset: shown.offset }
-      })
-    )
+    const spoken = segs.map((s) => {
+      const audio = assetOf(bundle, s.clip.audioAssetId)
+      if (!audio) return { start: s.start, words: [] }
+      const shown = clipCaptionWords(s.clip, audio.meta.words ?? [], audio.durationMs ?? UNKNOWN_AUDIO_MS)
+      return { start: s.start, words: shown.words, key: audio.id, offset: shown.offset }
+    })
+    const chunks = timelineChunks(spoken, captionWordsOf(bundle.project.editor))
+    // The .srt is for YouTube's subtitle track, where one word per line would be unreadable: it keeps full lines.
+    const srtChunks = timelineChunks(spoken)
     const burn = opts.burnCaptions && !!style && chunks.length > 0
-    // Overlays are part of the picture, so they are drawn even when captions are left out.
-    const overlays = bundle.project.editor.overlays ?? []
+    // Overlays are part of the picture, so they are drawn even when captions are left out; scene labels too.
+    const labels = bundle.project.editor.sceneLabels
+      ? sceneLabelOverlays(
+          segs.map((s) => ({ clipId: s.clip.id, title: s.clip.title, start: s.start, end: s.start + s.own })),
+          size.w / size.h
+        )
+      : []
+    const overlays = [...(bundle.project.editor.overlays ?? []), ...labels]
     const texts = overlays.filter((o): o is TextOverlay => o.kind === 'text' && !!o.text.trim() && o.start < total)
     const images = overlays
       .filter((o): o is ImageOverlay => o.kind === 'image' && o.start < total)
@@ -642,7 +650,7 @@ async function renderProject(ctx: TaskCtx, projectId: string, opts: ExportOption
       total,
       (f) => ctx.progress(0.64 + 0.34 * f, 'Menggabungkan klip, suara, dan caption')
     )
-    if (opts.writeSrt && chunks.length) writeFileSync(outPath.replace(/\.mp4$/i, '.srt'), buildSrt(chunks), 'utf8')
+    if (opts.writeSrt && srtChunks.length) writeFileSync(outPath.replace(/\.mp4$/i, '.srt'), buildSrt(srtChunks), 'utf8')
     return { outPath, bundle, starts: segs.map((s) => s.start), total }
   } finally {
     rmSync(tmp, { recursive: true, force: true })

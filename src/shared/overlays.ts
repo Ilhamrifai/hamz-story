@@ -77,6 +77,57 @@ export function newImageOverlay(assetId: string, frameAspect: number): ImageOver
   }
 }
 
+/**
+ * The on-screen label a scene title gives: without the "(2/3)" that fast-cut pieces carry, and none for the
+ * "Adegan 4" fallback names, which say nothing to the viewer. Long titles break into two balanced lines,
+ * because text overlays never wrap on their own (\q2 in the export, white-space: pre in the preview).
+ */
+export function sceneLabelText(title: string): string {
+  const t = title.replace(/\s*\(\d+\/\d+\)\s*$/, '').trim()
+  if (!t || /^adegan \d+$/i.test(t)) return ''
+  const words = t.split(/\s+/)
+  if (t.length <= 18 || words.length < 2) return t
+  let at = 1
+  for (let k = 1; k < words.length; k++) {
+    const worst = (i: number): number => Math.max(words.slice(0, i).join(' ').length, words.slice(i).join(' ').length)
+    if (worst(k) < worst(at)) at = k
+  }
+  return `${words.slice(0, at).join(' ')}\n${words.slice(at).join(' ')}`
+}
+
+/**
+ * Scene labels as text overlays, so the preview and the export draw them like any other overlay text: dark
+ * text on a light box near the top. Neighbouring clips with the same label (the pieces of one scene) share
+ * one overlay, so the box does not blink at each cut. `items` are the clips' spans on the timeline.
+ */
+export function sceneLabelOverlays(items: { clipId: string; title: string; start: number; end: number }[], frameAspect: number): TextOverlay[] {
+  const out: TextOverlay[] = []
+  for (const it of items) {
+    const text = sceneLabelText(it.title)
+    const last = out[out.length - 1]
+    if (last && last.text === text && Math.abs((last.end ?? 0) - it.start) < 0.05) {
+      last.end = it.end
+      continue
+    }
+    if (!text) continue
+    out.push({
+      id: `scene-label-${it.clipId}`,
+      kind: 'text',
+      text,
+      anchor: 8,
+      x: 0.5,
+      y: frameAspect < 1 ? 0.08 : 0.06,
+      size: frameAspect < 1 ? 0.03 : 0.045,
+      color: '#1F1D1A',
+      style: 'box',
+      bold: true,
+      start: it.start,
+      end: it.end
+    })
+  }
+  return out
+}
+
 export function newTextOverlay(start: number, end: number, frameAspect: number): TextOverlay {
   return {
     id: crypto.randomUUID(),

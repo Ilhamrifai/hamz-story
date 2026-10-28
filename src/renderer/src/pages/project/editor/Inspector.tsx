@@ -4,8 +4,10 @@ import {
   CAPTION_FONTS,
   CAPTION_POSITIONS,
   CAPTION_STYLES,
+  CAPTION_WORD_CHOICES,
   captionNeedsSync,
   captionScaleOf,
+  captionWordsOf,
   getCaptionFont,
   replaceCaptionWords,
   resolveCaption
@@ -710,6 +712,14 @@ function CaptionTab() {
       {e.captionStyle !== 'none' && <CaptionCustom />}
       <Section title="Posisi">
         <Segmented value={e.captionPosition} onChange={(v) => updateEditor({ captionPosition: v })} options={CAPTION_POSITIONS} />
+      </Section>
+      <Section title="Kata per caption">
+        <Segmented
+          value={String(captionWordsOf(e))}
+          onChange={(v) => updateEditor({ captionWords: Number(v) })}
+          options={CAPTION_WORD_CHOICES.map((n) => ({ id: String(n), label: n === 1 ? '1 kata' : String(n) }))}
+        />
+        <span className="text-xs text-muted">1 kata cocok untuk video pendek yang cepat: caption berganti tiap kata diucapkan.</span>
       </Section>
       <Section title="Ukuran caption" className="border-b-0">
         <label className="flex items-center gap-3 text-[13px]">

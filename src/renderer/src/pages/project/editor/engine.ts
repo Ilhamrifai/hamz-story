@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef } from 'react'
 import { create } from 'zustand'
-import { timelineChunks, type CaptionChunk } from '@shared/captions'
+import { captionWordsOf, timelineChunks, type CaptionChunk } from '@shared/captions'
 import { transitionSecOf } from '@shared/motion'
 import { clipCaptionWords, clipShots, usesShots, voiceSpan, type ShotSpan } from '@shared/timeline'
 import type { Asset, Clip, Overlay, TransitionId } from '@shared/types'
@@ -104,6 +104,7 @@ export function removeOverlay(id: string): void {
 export function useTimeline(): { items: TimelineItem[]; total: number; chunks: CaptionChunk[] } {
   const clips = useProject((s) => s.clips)
   const assets = useProject((s) => s.assets)
+  const captionWords = useProject((s) => (s.project ? captionWordsOf(s.project.editor) : undefined))
   return useMemo(() => {
     let acc = 0
     const items = clips.map((clip, index) => {
@@ -133,10 +134,11 @@ export function useTimeline(): { items: TimelineItem[]; total: number; chunks: C
         if (!it.audio) return { start: it.start, words: [] }
         const shown = clipCaptionWords(it.clip, it.audio.meta.words ?? [], it.audio.durationMs ?? UNKNOWN_AUDIO_MS)
         return { start: it.start, words: shown.words, key: it.audio.id, offset: shown.offset }
-      })
+      }),
+      captionWords
     )
     return { items, total: acc, chunks }
-  }, [clips, assets])
+  }, [clips, assets, captionWords])
 }
 
 /** An audio length to assume when an older asset never recorded its duration. */

@@ -48,7 +48,11 @@ const SCRIPT_SCHEMA = {
         type: 'object',
         additionalProperties: false,
         properties: {
-          title: { type: 'string', description: 'Short scene title in the target language.' },
+          title: {
+            type: 'string',
+            // The editor can show it over the picture as the scene label, so it reads as a caption, not a chapter name.
+            description: 'Scene label in the target language, 2 to 4 words that sum up what this scene says or shows (e.g. "Food runs out", "Stay or leave?"). It may appear on screen.'
+          },
           story: {
             type: 'string',
             description: 'What happens in this scene, one or two sentences in the target language, so the writer can check the plot.'

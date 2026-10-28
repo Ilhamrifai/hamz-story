@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent, type RefObject } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent, type RefObject } from 'react'
 import { Pause, Play, SkipBack, SkipForward } from 'lucide-react'
 import {
   CAPTION_BOX_PAD,
@@ -13,7 +13,7 @@ import {
   type CaptionChunk
 } from '@shared/captions'
 import { cameraAt, cameraCss, cropCss, transitionSecOf } from '@shared/motion'
-import { anchorOffset, contrastColor, overlayVisible, textEffects } from '@shared/overlays'
+import { anchorOffset, contrastColor, overlayVisible, sceneLabelOverlays, textEffects } from '@shared/overlays'
 import type { AspectRatio, Asset, EditorSettings, Overlay } from '@shared/types'
 import { IconButton, cx } from '../../../components/ui'
 import { timecode } from '../../../lib/format'
@@ -423,6 +423,11 @@ export function Player({
   const fx = inTransition && prevClip ? transitionStyles(prevClip.transition, local / trSec) : null
 
   const shown = (editor.overlays ?? []).filter((o) => overlayVisible(o, viewT, total))
+  // Scene labels come from the clips' titles, so they are drawn like overlay text but cannot be dragged.
+  const labels = useMemo(
+    () => (editor.sceneLabels ? sceneLabelOverlays(items.map((it) => ({ clipId: it.clip.id, title: it.clip.title, start: it.start, end: it.end })), ratio) : []),
+    [editor.sceneLabels, items, ratio]
+  )
 
   const jump = (dir: -1 | 1): void => {
     stopAudition()
@@ -469,6 +474,11 @@ export function Player({
           .filter((o) => o.kind === 'text')
           .map((o) => (
             <OverlayItem key={o.id} o={o} asset={null} box={box} editable={editOverlays} />
+          ))}
+        {labels
+          .filter((o) => overlayVisible(o, viewT, total))
+          .map((o) => (
+            <OverlayItem key={o.id} o={o} asset={null} box={box} editable={false} />
           ))}
         {!items.length && <div className="flex size-full items-center justify-center text-paper">Belum ada klip</div>}
         {audition && win && (
