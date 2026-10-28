@@ -134,6 +134,16 @@ export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => 
                 Buka paket upload
               </Button>
             )}
+            {(project.editor.research?.sources.length || project.editor.factCheck?.claims.some((c) => c.source.trim())) && (
+              <Button
+                icon={<FileText className="size-4" />}
+                onClick={async () => {
+                  if (job.message && !(await window.api.exporter.openSources(job.message))) toast('error', 'File sumber tidak ditemukan di folder video.')
+                }}
+              >
+                Buka sumber
+              </Button>
+            )}
             <Button icon={<RotateCcw className="size-4" />} onClick={() => setJobId(null)}>
               Ekspor lagi
             </Button>

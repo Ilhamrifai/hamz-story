@@ -28,6 +28,7 @@ import type {
   ProjectBundle,
   ProjectSnapshot,
   ProjectSummary,
+  Research,
   ShortsPlan,
   ShotEdit,
   TaskProgress,
@@ -90,6 +91,8 @@ export interface StudioApi {
     hooks(projectId: string): Promise<HookIdea[]>
     /** The script's checkable facts with verdicts and search queries (keeps what the user already checked). */
     factCheck(projectId: string): Promise<FactCheck>
+    /** Facts about the idea from a real web search (Google through Gemini, or Wikipedia), each with its pages; `note` says when it fell back. */
+    research(projectId: string): Promise<{ research: Research; note: string | null }>
   }
   generate: {
     /** The clip picture in the project format, or in `aspect` (kept as a version when it differs from the project). */
@@ -191,6 +194,8 @@ export interface StudioApi {
     reveal(path: string): Promise<void>
     /** Opens <video>-upload.txt in the default text editor; false when the export wrote none. */
     openUploadKit(videoPath: string): Promise<boolean>
+    /** Opens `<video>-sumber.txt` in the default editor; false when the export wrote none. */
+    openSources(videoPath: string): Promise<boolean>
   }
   app: {
     openExternal(url: string): Promise<void>

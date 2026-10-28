@@ -201,9 +201,14 @@ export async function writeUploadKit(
       : 'Belum ada thumbnail. Buat di langkah 5 Thumbnail, lalu ekspor lagi atau unggah file-nya langsung.'
   )
 
-  // Only sources the user confirmed in the fact check go out; nothing the AI suggested on its own.
+  // Only sources the user confirmed in the fact check, or search results behind the ticked research facts, go out;
+  // never a link the AI wrote on its own.
   const claims = bundle.project.editor.factCheck?.claims ?? []
-  const sources = [...new Set(claims.map((c) => c.source.trim()).filter(Boolean))]
+  const research = bundle.project.editor.research
+  const researched = research
+    ? research.sources.filter((s) => s.manual || research.facts.some((f) => f.use && f.sourceIds.includes(s.id))).map((s) => `${s.title}: ${s.url}`)
+    : []
+  const sources = [...new Set([...researched, ...claims.map((c) => c.source.trim()).filter(Boolean)])]
   const open = claims.filter((c) => c.verdict !== 'likely' && !c.done).length
   if (open) notes.unshift(`Masih ada ${open} klaim di cek fakta (langkah Naskah) yang belum kamu tandai sudah dicek. Periksa dulu sebelum upload.`)
   const section = (name: string, body: string): string => `=== ${name} ===\n${body.trim()}\n`

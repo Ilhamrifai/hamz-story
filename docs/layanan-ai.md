@@ -38,6 +38,15 @@ Pengguna memasukkan kuncinya sendiri di **Pengaturan › Layanan AI dan kunci**.
   - Lainnya: `/chat/completions`, dicoba berurutan `json_schema` (strict) → `json_object` → teks biasa, lalu JSON
     diambil dari teks (`extractJson`) untuk model yang tidak mendukung structured output.
 - `listModels(source)`: daftar model live dari penyedia, dicache di tabel `cache` dan disegarkan saat basi.
+- `searchGrounded(model, prompt)` (`gemini.ts`): teks biasa dengan alat `googleSearch`, untuk *Cari sumber* di langkah
+  Ide (`research.ts`). Selalu memakai kunci Gemini, apa pun penyusun cerita yang aktif. Halaman sumber diambil dari
+  metadata grounding, tidak pernah dari teks jawaban. Pencarian Google bisa dikenai biaya di luar kuota gratis Gemini.
+  Kunci tier gratis tidak dapat jatah pencarian di model Gemini 3 (Google menjawab 429, kadang tanpa nama kuotanya).
+  Saat 429, `searchRefusal` membaca nama kuota dan batasnya kalau ada. Kalau tidak ada, ia mengirim satu panggilan
+  biasa tanpa pencarian untuk membedakan "tier tanpa jatah pencarian" dari "kuota kunci habis". Pesan lengkap Google
+  dicetak ke konsol main (`[search]`). Model Gemini 2.5 tidak bisa dijadikan cadangan: sudah ditutup untuk pengguna
+  baru (404).
+  Cadangannya Wikipedia API (`*.wikipedia.org/w/api.php`, tanpa kunci).
 - **Menambah penyedia LLM baru** yang kompatibel OpenAI: tambahkan ke `LlmProvider` dan `ApiProvider`
   (`types.ts`), `LLM_PROVIDERS` (`shared/models.ts`), konfigurasi base URL di `llm.ts`, dan `DEFAULT_SETTINGS.llmModels`.
 

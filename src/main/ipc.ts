@@ -21,6 +21,7 @@ import type {
 import { startExport } from './exporter'
 import { importFlowVideos, rememberPicked, writeFlowKit } from './flowKit'
 import { addStyleRefs, listStyleRefs, removeStyleRef } from './styleRefs'
+import { researchIdea, sourcesPath } from './research'
 import { uploadKitPath } from './uploadKit'
 import { createFromPreset, listPresets, removePreset, savePreset } from './presets'
 import { createShorts, suggestShorts } from './shorts'
@@ -129,6 +130,7 @@ export function registerIpc(): void {
   handle('story:thumbnailIdeas', (projectId: string) => generateThumbnailIdeas(projectId))
   handle('story:hooks', (projectId: string) => generateHooks(projectId))
   handle('story:factCheck', (projectId: string) => generateFactCheck(projectId))
+  handle('story:research', (projectId: string) => researchIdea(projectId))
   handle('generate:thumbnail', (projectId: string, prompt: string, characterIds: string[], aspect?: string) =>
     generateThumbnailImage(projectId, String(prompt ?? ''), Array.isArray(characterIds) ? characterIds.map(String) : [], aspect === '9:16' ? '9:16' : '16:9')
   )
@@ -401,6 +403,12 @@ export function registerIpc(): void {
     const kit = uploadKitPath(videoPath)
     if (!existsSync(kit)) return false
     return (await shell.openPath(kit)) === ''
+  })
+  handle('export:openSources', async (videoPath: string) => {
+    if (!/\.mp4$/i.test(String(videoPath))) return false
+    const file = sourcesPath(videoPath)
+    if (!existsSync(file)) return false
+    return (await shell.openPath(file)) === ''
   })
 
   handle('app:version', () => app.getVersion())

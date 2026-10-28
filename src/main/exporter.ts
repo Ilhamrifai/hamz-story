@@ -32,6 +32,7 @@ import { getBundle, insertJob, touchProject } from './repo'
 import { copyThumbnailNextTo } from './thumbnail'
 import { upscaleImage, upscalerReady } from './upscaler'
 import { voiceWithFx } from './voiceFx'
+import { writeSourceNotes } from './research'
 import { writeUploadKit } from './uploadKit'
 
 function ffmpegPath(): string {
@@ -662,6 +663,12 @@ export function startExport(projectId: string, opts: ExportOptions): Job {
   emit.job(job)
   return runJob(job, 'export', async (ctx) => {
     const r = await renderProject(ctx, projectId, opts)
+    // Always, not only with the upload kit: the sources belong with the video wherever it goes.
+    try {
+      writeSourceNotes(r.bundle, r.outPath, r.starts)
+    } catch (e) {
+      console.warn('[sources]', (e as Error).message)
+    }
     if (opts.uploadKit) {
       let thumbnail: string | null = null
       try {

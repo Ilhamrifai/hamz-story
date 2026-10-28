@@ -115,6 +115,55 @@ export async function generateJson(model: string, system: string, prompt: string
   }
 }
 
+/** An answer written from a live Google Search: the pages Google used, and which parts of the text each one backs. */
+export interface GroundedAnswer {
+  text: string
+  pages: { uri: string; title: string }[]
+  supports: { text: string; pages: number[] }[]
+}
+
+const BILLING = 'Pencarian Google di Gemini butuh billing aktif di Google AI Studio (setelah itu ada jatah gratis bulanan)'
+
+/**
+ * Tells why a search was refused with 429. Google sometimes names the quota ("Quota exceeded for metric: …,
+ * limit: 0"; limit 0 = the tier never had it), but often only says "exceeded your current quota". Then one
+ * plain call without the search tool tells "this tier gets no search" from "the key is out of quota".
+ */
+async function searchRefusal(ai: GoogleGenAI, model: string, msg: string): Promise<string> {
+  const hits = [...msg.matchAll(/Quota exceeded for metric:\s*([^,\s]+),\s*limit:\s*(\d+)/gi)]
+  if (hits.some((h) => h[2] === '0')) return `tier kuncimu tidak dapat jatah pencarian Google (batas 0). ${BILLING}`
+  if (hits.length) return `jatah ${hits[0][1].split('/').pop()} habis (batas ${hits[0][2]}). Coba lagi besok`
+  try {
+    await ai.models.generateContent({ model, contents: 'Reply with OK.' })
+    return `${model} bisa dipakai biasa, tapi pencarian Google-nya ditolak: tier kuncimu tidak dapat jatah pencarian. ${BILLING}`
+  } catch (e) {
+    if (/RESOURCE_EXHAUSTED|429/i.test((e as Error)?.message ?? '')) return `kuota Gemini kuncimu untuk ${model} sedang habis, bukan cuma pencarian. Coba lagi nanti`
+    return 'kuota habis atau terlalu banyak permintaan'
+  }
+}
+
+/**
+ * Plain text with Google Search as a tool. The sources come from the grounding metadata (pages Google actually
+ * returned), never from the text, which a model may fill with links that do not exist.
+ */
+export async function searchGrounded(model: string, prompt: string): Promise<GroundedAnswer> {
+  const ai = client(keyFor('text'))
+  try {
+    const res = await ai.models.generateContent({ model, contents: prompt, config: { tools: [{ googleSearch: {} }] } })
+    const meta = res.candidates?.[0]?.groundingMetadata
+    return {
+      text: res.text ?? '',
+      pages: (meta?.groundingChunks ?? []).map((c) => ({ uri: c.web?.uri ?? '', title: c.web?.title ?? '' })),
+      supports: (meta?.groundingSupports ?? []).map((s) => ({ text: s.segment?.text ?? '', pages: s.groundingChunkIndices ?? [] }))
+    }
+  } catch (e) {
+    const msg = (e as Error)?.message ?? String(e)
+    if (!/RESOURCE_EXHAUSTED|429/i.test(msg)) throw friendly(e)
+    console.warn(`[search] ${model} refused: ${msg.slice(0, 600)}`)
+    throw new Error(await searchRefusal(ai, model, msg))
+  }
+}
+
 /** Speaks one narration line. Returns a WAV file (24 kHz mono 16-bit). */
 export async function speak(text: string, voice: string, languageCode: string, signal?: AbortSignal): Promise<Buffer> {
   try {

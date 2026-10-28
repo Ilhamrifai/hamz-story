@@ -246,6 +246,12 @@ export function touchProject(id: string, patch: Partial<Pick<Project, 'status' |
     .run({ ...patch, id, now: Date.now() })
 }
 
+/** Merges into the project's editor settings from the main process (the renderer then reloads the bundle). */
+export function patchEditor(id: string, patch: Partial<EditorSettings>): void {
+  const editor = { ...getProject(id).editor, ...patch }
+  getDb().prepare('UPDATE projects SET editor_json = ?, updated_at = ? WHERE id = ?').run(JSON.stringify(editor), Date.now(), id)
+}
+
 /** Saves the editable parts of a project. Asset links stay owned by the main process. */
 export function saveSnapshot(snap: ProjectSnapshot): number {
   const db = getDb()

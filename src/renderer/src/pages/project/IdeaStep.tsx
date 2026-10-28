@@ -15,6 +15,7 @@ import { TTS_NAMES, ttsReadiness, usableTts } from '../../lib/keys'
 import { useApp } from '../../store/app'
 import { useProject } from '../../store/project'
 import { ModelSection } from './ModelSection'
+import { ResearchPanel } from './ResearchPanel'
 
 /** One sample plays at a time, from the list rows or the button beside the picker. */
 function usePreviewPlayer(): { playing: string | null; toggle: (id: string, url: string) => void } {
@@ -201,6 +202,8 @@ export function IdeaStep() {
                 <span className="font-mono">{project.synopsis.length.toLocaleString('id-ID')} / 4.000</span>
               </div>
             </div>
+
+            <ResearchPanel />
 
             <div className="flex flex-col gap-2">
               <span className="text-sm font-semibold">Durasi video</span>

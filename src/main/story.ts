@@ -8,7 +8,8 @@ import { getStyle } from '@shared/styles'
 import { clipCaptionWords, plannedShots, type ShotSpan } from '@shared/timeline'
 import type { CameraPresetId, Clip, ClipShot, FactCheck, FactClaim, HookIdea, MotionStrength, MusicPrompt, ProjectBundle, ThumbnailIdea, TransitionId } from '@shared/types'
 import { emit } from './events'
-import { applyVisuals, charactersOf, clipsOf, getAsset, getBundle, getClip, getProject, patchClip, patchClipText, replaceScript, type SceneVisual } from './repo'
+import { applyVisuals, charactersOf, clipsOf, getAsset, getBundle, getClip, getProject, patchClip, patchClipText, patchEditor, replaceScript, type SceneVisual } from './repo'
+import { usableFacts } from './research'
 import { generateJson } from './services/llm'
 
 // Focus moves need a point picked on the finished picture, so the visual plan never chooses them.
@@ -72,7 +73,7 @@ const SCRIPT_SCHEMA = {
 
 interface ScriptPlan {
   title?: string
-  scenes?: { title?: string; story?: string; narration?: string }[]
+  scenes?: { title?: string; story?: string; narration?: string; facts?: unknown }[]
 }
 
 const OUTLINE_SCHEMA = {
@@ -116,19 +117,49 @@ const NARRATION_SCHEMA = {
   required: ['scenes']
 }
 
+const FACTS_PROP = {
+  type: 'array',
+  items: { type: 'integer' },
+  description: 'Numbers of the researched facts this scene states. Empty when it states none.'
+}
+
+/** A script schema whose scenes also say which researched facts they state (for the source list on export). */
+function withFacts<S extends { properties: { scenes: { items: { properties: object; required: string[] } } } }>(schema: S): S {
+  const items = schema.properties.scenes.items
+  return {
+    ...schema,
+    properties: {
+      ...schema.properties,
+      scenes: { ...schema.properties.scenes, items: { ...items, properties: { ...items.properties, facts: FACTS_PROP }, required: [...items.required, 'facts'] } }
+    }
+  }
+}
+
+/** Fact numbers a scene reported, kept to the list's range. */
+function factNumbers(v: unknown, max: number): number[] {
+  return [...new Set(list<unknown>(v).map((n) => Math.round(Number(n))))].filter((n) => n >= 1 && n <= max)
+}
+
 /** Up to this many scenes are written in one answer; a longer video is outlined first, then voiced in batches. */
 const SCRIPT_SINGLE_MAX = 20
 const SCRIPT_BATCH = 15
 const OUTLINE_PART = 40
 
-type ScriptScene = { title: string; story: string; narration: string }
+type ScriptScene = { title: string; story: string; narration: string; facts: number[] }
 
 /**
  * A long script in one answer takes slower models (e.g. GPT through 9router) several minutes, runs into their time
  * or output limit, and then fails as a whole. So the story is outlined first (short), and the voice-over is written
  * in batches that all see the full outline, three at a time; a failed batch is tried again on its own.
  */
-async function writeLongScript(projectId: string, system: string, idea: string, count: number, lang: string): Promise<{ title: string; scenes: ScriptScene[] }> {
+async function writeLongScript(
+  projectId: string,
+  system: string,
+  idea: string,
+  count: number,
+  lang: string,
+  factCount: number
+): Promise<{ title: string; scenes: ScriptScene[] }> {
   emit.progress({ projectId, task: 'script', done: 0, total: count })
   // The outline itself comes in parts, each continuing the scenes planned so far, so no single answer gets long.
   let title = ''
@@ -160,6 +191,7 @@ async function writeLongScript(projectId: string, system: string, idea: string, 
   const outlineText = beats.map((b, i) => `${i + 1}. ${b.title}: ${b.story}`).join('\n')
 
   const narration = new Map<number, string>()
+  const factsOf = new Map<number, number[]>()
   const batches: { from: number; to: number }[] = []
   for (let i = 0; i < beats.length; i += SCRIPT_BATCH) batches.push({ from: i + 1, to: Math.min(beats.length, i + SCRIPT_BATCH) })
   let done = 0
@@ -173,13 +205,15 @@ async function writeLongScript(projectId: string, system: string, idea: string, 
         `Full outline (${beats.length} scenes):\n${outlineText}`,
         `Write the voice-over for scenes ${b.from} to ${b.to} only, one line per scene, following the outline and flowing on from the scene before. Write in ${lang}.`
       ].join('\n\n'),
-      schema: NARRATION_SCHEMA,
+      schema: factCount ? withFacts(NARRATION_SCHEMA) : NARRATION_SCHEMA,
       name: 'narration'
     })
-    const lines = list<{ scene?: unknown; narration?: unknown }>(plan.scenes).filter((s) => s && str(s.narration))
+    const lines = list<{ scene?: unknown; narration?: unknown; facts?: unknown }>(plan.scenes).filter((s) => s && str(s.narration))
     lines.forEach((s, k) => {
       const n = Number(s.scene)
-      narration.set(Number.isInteger(n) && n >= b.from && n <= b.to ? n : b.from + k, str(s.narration))
+      const at = Number.isInteger(n) && n >= b.from && n <= b.to ? n : b.from + k
+      narration.set(at, str(s.narration))
+      factsOf.set(at, factNumbers(s.facts, factCount))
     })
     const missing = Array.from({ length: b.to - b.from + 1 }, (_, k) => b.from + k).filter((n) => !narration.has(n))
     if (missing.length > (b.to - b.from + 1) / 2) throw new Error('model tidak menulis narasinya')
@@ -200,7 +234,7 @@ async function writeLongScript(projectId: string, system: string, idea: string, 
   }
   await Promise.all([worker(), worker(), worker()])
   if (failure) throw new Error(`${failure} Klik Susun naskah lagi untuk mencoba ulang.`)
-  return { title, scenes: beats.map((b, i) => ({ ...b, narration: narration.get(i + 1) ?? '' })) }
+  return { title, scenes: beats.map((b, i) => ({ ...b, narration: narration.get(i + 1) ?? '', facts: factsOf.get(i + 1) ?? [] })) }
 }
 
 /** Writes the scene-by-scene script (story and voice-over) that the user reviews before any visuals exist. */
@@ -217,38 +251,65 @@ export async function generateScript(projectId: string): Promise<ProjectBundle> 
     'Keep facts accurate for history and science topics, and always call each character by the same name.',
     'The narration is voiced by an expressive text-to-speech model. Where it helps the delivery, add a few English vocal tags in angle brackets inside the narration, such as <short pause>, <long pause>, <chuckles>, <sigh>, <gasp> or <whispers>. Use them sparingly, at most one or two per scene, and never other markup.',
     `Write everything in ${lang}, except the vocal tags, which stay in English.`
-  ].join(' ')
-  const idea = [`Idea / synopsis:\n${project.synopsis}`, `Target video length: about ${project.durationSec} seconds.`].join('\n\n')
+  ]
+  // Researched facts (Ide step) replace the model's memory for anything stated as fact: it is where scripts go wrong.
+  const research = project.editor.research
+  const facts = usableFacts(research)
+  if (facts.length)
+    system.push(
+      'The user researched this topic. The numbered facts below are your ONLY source for dates, numbers, names of real people and places, and events.',
+      'Do not state any other specific fact as true. Where the story needs more, tell it as legend, tradition or dramatization (for example "konon", "diceritakan", "menurut kisah"), and never invent statistics or quotes from real people.',
+      'For every scene, list the numbers of the facts it states.'
+    )
+  const idea = [
+    `Idea / synopsis:\n${project.synopsis}`,
+    facts.length ? `Researched facts:\n${facts.map((f, i) => `${i + 1}. ${f.text}`).join('\n')}` : '',
+    `Target video length: about ${project.durationSec} seconds.`
+  ]
+    .filter(Boolean)
+    .join('\n\n')
 
   let title: string
   let scenes: ScriptScene[]
-  if (count > SCRIPT_SINGLE_MAX) ({ title, scenes } = await writeLongScript(projectId, system, idea, count, lang))
+  if (count > SCRIPT_SINGLE_MAX) ({ title, scenes } = await writeLongScript(projectId, system.join(' '), idea, count, lang, facts.length))
   else {
-    const plan = await generateJson<ScriptPlan>({ system, prompt: `${idea}\n\nWrite exactly ${count} scenes.`, schema: SCRIPT_SCHEMA, name: 'script' })
+    const plan = await generateJson<ScriptPlan>({
+      system: system.join(' '),
+      prompt: `${idea}\n\nWrite exactly ${count} scenes.`,
+      schema: facts.length ? withFacts(SCRIPT_SCHEMA) : SCRIPT_SCHEMA,
+      name: 'script'
+    })
     title = str(plan.title)
     scenes = list<NonNullable<ScriptPlan['scenes']>[number]>(plan.scenes)
       .filter((c) => c && (str(c.narration) || str(c.story)))
-      .map((c) => ({ title: str(c.title), story: str(c.story), narration: str(c.narration) }))
+      .map((c) => ({ title: str(c.title), story: str(c.story), narration: str(c.narration), facts: factNumbers(c.facts, facts.length) }))
   }
   if (!scenes.length) throw new Error('Model tidak menghasilkan adegan. Coba lagi atau pilih model lain di Pengaturan.')
 
   // Fast cuts: the model still writes whole scenes, so the voice-over reads as full sentences; each scene is then
   // cut into short pieces between words, all sharing the scene's story.
-  replaceScript(
-    projectId,
-    title || project.title,
-    scenes.flatMap((c, i) => {
-      const name = str(c.title) || `Adegan ${i + 1}`
-      const narration = str(c.narration)
-      const pieces = project.clipSec && narration ? splitNarration(narration, project.clipSec) : [{ narration, durationMs: estimateNarrationMs(narration) }]
-      return pieces.map((p, k) => ({
-        title: pieces.length > 1 ? `${name} (${k + 1}/${pieces.length})` : name,
-        story: str(c.story),
-        narration: p.narration,
-        durationMs: p.durationMs
-      }))
+  const pieces = scenes.flatMap((c, i) => {
+    const name = str(c.title) || `Adegan ${i + 1}`
+    const narration = str(c.narration)
+    const parts = project.clipSec && narration ? splitNarration(narration, project.clipSec) : [{ narration, durationMs: estimateNarrationMs(narration) }]
+    return parts.map((p, k) => ({
+      title: parts.length > 1 ? `${name} (${k + 1}/${parts.length})` : name,
+      story: str(c.story),
+      narration: p.narration,
+      durationMs: p.durationMs,
+      facts: c.facts
+    }))
+  })
+  replaceScript(projectId, title || project.title, pieces)
+  if (research) {
+    // Clip ids exist only now; the source list on export reads which facts each clip states from here.
+    const usage: Record<string, string[]> = {}
+    clipsOf(projectId).forEach((clip, i) => {
+      const ids = (pieces[i]?.facts ?? []).map((n) => facts[n - 1]?.id).filter(Boolean)
+      if (ids.length) usage[clip.id] = ids
     })
-  )
+    patchEditor(projectId, { research: { ...research, usage } })
+  }
   return getBundle(projectId)
 }
 
@@ -1024,13 +1085,41 @@ export async function generateFactCheck(projectId: string): Promise<FactCheck> {
     'Skip what is clearly dramatized or invented for the story (a character\'s thoughts, made-up dialogue) unless it is presented as fact.',
     'Judge each one honestly; say "doubtful" when it is wrong, disputed or cannot be known. Never give links or cite sources you are unsure of.',
     `Write "claim" and "note" in ${languageOf(project.language)}.`
-  ].join(' ')
+  ]
+  // With research from the Ide step, a claim that one of its facts backs gets that fact's page as its source.
+  const research = project.editor.research
+  const facts = research ? research.facts.filter((f) => f.use && f.sourceIds.length) : []
+  if (facts.length) system.push('Some facts were researched with sources. For each statement, give the number of the researched fact that backs it, or 0 when none does.')
   const prompt = [
     `Video title: ${project.title}`,
+    facts.length ? `Researched facts:\n${facts.map((f, i) => `${i + 1}. ${f.text}`).join('\n')}` : '',
     `Script:\n${clips.map((c, i) => `Scene ${i + 1}: ${c.title}\nStory: ${c.story || '(none)'}\nNarration: ${stripVoiceTags(c.narration) || '(none)'}`).join('\n\n')}`
-  ].join('\n\n')
-  const r = await generateJson<{ claims?: unknown }>({ system, prompt, schema: FACT_SCHEMA, name: 'fact_check' })
+  ]
+    .filter(Boolean)
+    .join('\n\n')
+  const item = FACT_SCHEMA.properties.claims.items
+  const schema = facts.length
+    ? {
+        ...FACT_SCHEMA,
+        properties: {
+          claims: {
+            ...FACT_SCHEMA.properties.claims,
+            items: {
+              ...item,
+              properties: { ...item.properties, fact: { type: 'integer', description: 'Number of the researched fact that backs this statement; 0 when none.' } },
+              required: [...item.required, 'fact']
+            }
+          }
+        }
+      }
+    : FACT_SCHEMA
+  const r = await generateJson<{ claims?: unknown }>({ system: system.join(' '), prompt, schema, name: 'fact_check' })
   const before = project.editor.factCheck?.claims ?? []
+  const backing = (n: unknown): string => {
+    const f = facts[Math.round(Number(n)) - 1]
+    const s = f && research?.sources.find((x) => x.id === f.sourceIds[0])
+    return s ? `${s.title}: ${s.url}` : ''
+  }
   const claims: FactClaim[] = list<Record<string, unknown>>(r.claims)
     .filter((c) => c && str(c.claim))
     .map((c) => {
@@ -1038,7 +1127,7 @@ export async function generateFactCheck(projectId: string): Promise<FactCheck> {
       const scene = Math.min(clips.length, Math.max(1, Math.round(Number(c.scene)) || 1))
       const verdict = VERDICTS.find((v) => v === str(c.verdict)) ?? 'check'
       const old = before.find((b) => b.claim.trim().toLowerCase() === claim.toLowerCase())
-      return { id: old?.id ?? randomUUID(), scene, claim, verdict, note: str(c.note), query: str(c.query) || claim, source: old?.source ?? '', done: old?.done ?? false }
+      return { id: old?.id ?? randomUUID(), scene, claim, verdict, note: str(c.note), query: str(c.query) || claim, source: old?.source || backing(c.fact), done: old?.done ?? false }
     })
     .sort((a, b) => a.scene - b.scene)
   return { checkedAt: Date.now(), claims }

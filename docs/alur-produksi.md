@@ -37,6 +37,22 @@ Ide cerita ──LLM──► Naskah (adegan + narasi) ──LLM──► Rencan
   Perkiraan jumlah klip di UI: `clipEstimateFor`. Rencana visual diberi aturan tambahan agar tiap potongan punya
   sudut/detail sendiri, dan pada ≤ 1 detik (`FAST_CUT_SEC`) transisinya selalu `cut`.
 
+- **Sumber fakta** (panel di langkah Ide, `ResearchPanel.tsx`; `src/main/research.ts`, IPC `story:research`):
+  sebelum naskah disusun, *Cari sumber* mencari fakta tentang ide di web.
+  - Kalau kunci Gemini ada: `searchGrounded` (Gemini + alat Google Search, model `llmModels.gemini`; kalau ditolak 429,
+    pesannya menjelaskan apakah tier kunci tidak dapat jatah pencarian atau kuotanya habis). Teksnya berisi
+    6–10 fakta per baris. Sumber tiap fakta diambil dari `groundingSupports` → `groundingChunks`, jadi link-nya berasal
+    dari hasil Google, bukan dari teks model. Link redirect `vertexaisearch` diikuti ke halaman aslinya, dan judul
+    halaman diambil dari `<title>` (best effort).
+  - Tanpa kunci Gemini, atau kalau Gemini gagal: Wikipedia (bahasa proyek + Inggris). LLM aktif hanya memilih kata
+    pencarian, lalu menyusun fakta dari cuplikan artikel bernomor.
+  - Hasil disimpan di `editor.research`. Fakta tanpa sumber tidak dicentang. Link yang ditambah pengguna (`manual`)
+    tetap ada saat cari ulang.
+  - Kalau `useInScript` aktif dan ada fakta yang dicentang (`usableFacts`), `generateScript` menaruh fakta bernomor
+    di prompt dengan aturan: hanya fakta itu yang boleh dinyatakan sebagai fakta, selebihnya ditulis sebagai
+    legenda/dramatisasi. Skema adegan mendapat `facts: number[]` (`withFacts`). Setelah `replaceScript`, nomor
+    itu disimpan per ID klip di `research.usage` (`patchEditor`).
+
 Di langkah **Naskah** pengguna boleh mengubah, menambah, menghapus, dan mengurutkan adegan.
 
 ## 2. Naskah → rencana visual (`generateVisuals`)
@@ -221,7 +237,9 @@ manual). Adegan yang kata-katanya berubah hanya dihitung dan tetap perlu rekam u
   dan kata kunci pencarian. AI sengaja tidak diminta link (sering mengarang); pengguna mencari lewat tombol Cari,
   menandai sudah dicek, dan mengisi sumbernya. Klaim yang sama di pemeriksaan ulang mempertahankan sumber dan tandanya.
   Hasil disimpan di `editor.factCheck`; sumber yang diisi masuk ke deskripsi paket upload, dan klaim yang belum dicek
-  disebut di catatan upload.
+  disebut di catatan upload. Kalau ada sumber fakta dari langkah Ide, fakta bersumber ikut dikirim bernomor dan skema
+  klaim mendapat `fact`. Klaim yang didukung fakta itu langsung terisi sumbernya (`judul: link`), kecuali sumbernya
+  sudah diisi pengguna.
 
 ## Shorts/Reels (`src/main/shorts.ts`, `ShortsDialog.tsx`)
 

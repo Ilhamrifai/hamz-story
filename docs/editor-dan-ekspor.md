@@ -115,6 +115,12 @@ Aturan edit (`renderer/src/pages/project/editor/Timeline.tsx`):
    - Kalau LLM gagal, isinya diambil dari judul dan sinopsis proyek dengan chapter rata ±45 detik; ekspor tidak
      pernah gagal karena paket ini. Dialog ekspor punya tombol *Buka paket upload* (IPC `export:openUploadKit`,
      hanya membuka `-upload.txt` di sebelah `.mp4`).
+   - Bagian *Sumber* di deskripsi berisi sumber riset dari fakta yang dicentang, link pengguna, dan sumber cek fakta.
+6. Daftar sumber (`writeSourceNotes` di `src/main/research.ts`): `<nama>-sumber.txt` selalu ditulis, terlepas dari
+   pilihan paket upload, kalau proyek punya sumber riset atau sumber cek fakta. Isinya: daftar sumber bernomor, fakta yang
+   dipakai dengan nomor sumbernya, fakta per klip (`research.usage`, dengan waktu mulai klip di file), dan klaim cek fakta.
+   File memakai BOM + CRLF supaya Notepad menampilkannya dengan benar. Tombol *Buka sumber* di dialog ekspor
+   (IPC `export:openSources`) hanya membuka file itu di sebelah `.mp4`.
 
 ### Caption di ekspor
 

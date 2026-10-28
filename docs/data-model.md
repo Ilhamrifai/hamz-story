@@ -135,6 +135,7 @@ Narasi dianggap **basi** (perlu direkam ulang) kalau `asset.prompt` berbeda dari
 | `shortsThumbnail` | desain kedua untuk proyek 16:9: thumbnail Shorts 9:16 (bentuknya sama dengan `thumbnail`) |
 | `creativeVisuals` | sakelar *Visual kreatif* langkah Naskah: rencana visual boleh membuat gambar perbandingan/peta/diagram berlabel (`shared/layouts.ts`); kosong = semua gambar tanpa teks |
 | `factCheck` | hasil cek fakta terakhir (`FactCheck`): klaim per adegan dengan `verdict`, `query`, dan `source`/`done` yang diisi pengguna. Sumber yang diisi masuk paket upload |
+| `research` | sumber fakta dari langkah Ide (`Research`): `facts` (teks, `sourceIds`, `use`), `sources` (judul, link, situs, `manual` untuk link pengguna), `engine` (`google`/`wikipedia`), `useInScript`, dan `usage` (ID klip → ID fakta, diisi saat naskah disusun). Ditulis ke `<video>-sumber.txt` saat ekspor |
 
 Properti opsional baru di `EditorSettings` tidak butuh migrasi; berikan nilai bawaan saat dibaca (`?? 0`).
 `duplicateProject` memetakan ulang ID aset di dalam `EditorSettings` (`musicAssetId`, overlay gambar, `thumbnail`, `shortsThumbnail`) ke

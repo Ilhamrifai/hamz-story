@@ -125,6 +125,8 @@ export interface EditorSettings {
   voiceFx?: VoiceFxId
   /** The last fact check of the script (Naskah step), with the sources the user confirmed. */
   factCheck?: FactCheck
+  /** Facts and sources found for the idea (Ide step, Cari sumber); written next to the exported video. */
+  research?: Research
   /**
    * The visual plan may turn some scenes into explainer pictures with a few words in them (comparison, map, diagram;
    * shared/layouts.ts). Unset keeps every picture free of text.
@@ -314,6 +316,41 @@ export interface FactClaim {
 export interface FactCheck {
   checkedAt: number
   claims: FactClaim[]
+}
+
+/** A web page found while researching the idea, or a link the user added. */
+export interface ResearchSource {
+  id: string
+  title: string
+  url: string
+  /** Host name, shown beside the title. */
+  site: string
+  /** Added by the user; kept when the research is run again. */
+  manual?: boolean
+}
+
+export interface ResearchFact {
+  id: string
+  text: string
+  /** The pages that back it up; empty when the search found none (shown as "tanpa sumber"). */
+  sourceIds: string[]
+  /** Ticked facts are the only ones the script may state as fact. */
+  use: boolean
+}
+
+/**
+ * Facts gathered from a real web search before the script is written (Ide step), so the narration rests on them
+ * instead of on what a language model remembers. The links come from the search itself, never from the model.
+ */
+export interface Research {
+  searchedAt: number
+  engine: 'google' | 'wikipedia'
+  facts: ResearchFact[]
+  sources: ResearchSource[]
+  /** Script writing keeps to the ticked facts. */
+  useInScript: boolean
+  /** Which facts each clip states, by clip id; filled when the script is written from this research. */
+  usage?: Record<string, string[]>
 }
 
 /** An alternative opening line for scene 1, written to keep viewers past the first seconds. */

@@ -44,7 +44,8 @@ const api: StudioApi = {
     musicPrompt: call('story:musicPrompt'),
     thumbnailIdeas: call('story:thumbnailIdeas'),
     hooks: call('story:hooks'),
-    factCheck: call('story:factCheck')
+    factCheck: call('story:factCheck'),
+    research: call('story:research')
   },
   generate: {
     clipImage: call('generate:clipImage'),
@@ -109,7 +110,8 @@ const api: StudioApi = {
     defaultFolder: call('export:defaultFolder'),
     pickFolder: call('export:pickFolder'),
     reveal: call('export:reveal'),
-    openUploadKit: call('export:openUploadKit')
+    openUploadKit: call('export:openUploadKit'),
+    openSources: call('export:openSources')
   },
   app: {
     openExternal: call('app:openExternal'),
