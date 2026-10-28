@@ -100,6 +100,15 @@ seperlima bawah bingkai karena area itu dipakai caption. Label maksimal 3 buah, 
 - **Gambar klip** (`clipPrompt`): adegan dulu, lalu pemeran (tubuh dari lembar karakter, baju mengikuti baris
   `Wardrobe`), lalu gaya visual, lalu baris `Avoid` sebagai "Must not appear", lalu format frame. Lembar karakter
   dikirim sebagai gambar referensi.
+- **Gaya dengan figur tetap** (`VisualStyle.figure`, misalnya Stickman berwarna dan Stickman edukasi): semua pemeran
+  digambar sebagai figur gaya itu (`figureRule`). Kulit, rambut, dan bentuk badan dari deskripsi pemeran diabaikan;
+  baju mengikuti aturan baju gaya itu. Gaya visual ditaruh di awal prompt, karena adegan yang detail kalau dibaca
+  duluan menarik gambar ke arah realistis.
+- **Gambar contoh gaya** (`src/main/styleRefs.ts`): maksimal 2 gambar per gaya, disimpan di `<data>/style-refs/<styleId>/`
+  (berlaku untuk semua proyek dengan gaya itu) dan diatur di bagian bawah pemilih gaya. Gambar ini dikirim di akhir daftar
+  referensi gambar klip, gambar lanjutan, lembar karakter, dan thumbnail (`pictureRefs`), disertai `styleRefRule`
+  ("tiru cara menggambarnya, jangan isinya"). Kalau gaya punya contoh, satu slot referensi disisakan untuknya; sisanya
+  dipakai lembar karakter dulu. Hanya berlaku untuk model gambar yang menerima referensi.
 - **Video AI** (`generateClipVideo`): gambar klip + `videoPrompt` (atau prompt cadangan). Setiap prompt video
   diakhiri `NO_MUSIC` ("Silent clip: no background music...") dan audio dimatikan lewat parameter kalau
   modelnya punya (`sound: off`, `generate_audio: false`). Durasi video = durasi terpendek model yang menutup

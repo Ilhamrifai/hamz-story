@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { Check } from 'lucide-react'
 import { STYLE_CATEGORIES, VISUAL_STYLES, type StyleCategory } from '@shared/styles'
 import { StyleSwatch } from './StyleArt'
+import { StyleRefs } from './StyleRefs'
 import { Segmented, cx } from './ui'
 
 const CATEGORY_LABEL: Record<StyleCategory, string> = { '2d': '2D', '3d': '3D', realistis: 'Realistis' }
@@ -51,6 +52,7 @@ export function StylePicker({ value, onChange }: { value: string; onChange: (id:
         })}
       </div>
       {current && cat !== 'all' && current.category !== cat && <p className="text-[13px] text-muted">Terpilih: {current.name}</p>}
+      <StyleRefs styleId={value} className="rounded-[14px] border border-line bg-surface px-3 py-2.5" />
     </div>
   )
 }

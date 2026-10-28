@@ -6,9 +6,9 @@ import { estimateWordTimings } from '@shared/captions'
 import { clipCaptionWords, clipShots, usesShots } from '@shared/timeline'
 import { VOICE_PAD_MS, minVoicedClipMs, splitAvoid, videoPromptFor } from '@shared/script'
 import { stripVoiceTags } from '@shared/speech'
-import { NO_MUSIC, getImageModel, getVideoModel, imageBody, maxRefs, promptLimit, videoBody, type HfModel } from '@shared/higgsfield'
+import { NO_MUSIC, getImageModel, getVideoModel, imageBody, maxRefs, promptLimit, videoBody } from '@shared/higgsfield'
 import { labelRule, textLabels } from '@shared/layouts'
-import { NO_TEXT, getStyle } from '@shared/styles'
+import { NO_TEXT, getStyle, type VisualStyle } from '@shared/styles'
 import type { AspectRatio, Asset, AssetMeta, Character, Clip, CreditEstimate, Job, Project, WordTiming } from '@shared/types'
 import { getDb } from './db'
 import { emit } from './events'
@@ -41,6 +41,7 @@ import * as gflow from './services/gflow'
 import * as openaiImage from './services/openaiImage'
 import { downloadTo, sleep } from './services/http'
 import { writeShotPrompts } from './story'
+import { styleRefDataUrl, styleRefPaths, styleRefPublicUrl } from './styleRefs'
 
 const DAY = 24 * 60 * 60 * 1000
 
@@ -98,18 +99,29 @@ function clipPrompt(
   limit: number,
   aspect: AspectRatio = project.aspectRatio,
   /** The first reference image is picture 1 of this clip (for its further pictures). */
-  sceneRef = false
+  sceneRef = false,
+  /** How many of the last reference images are the style's example pictures. */
+  styleRefs = 0
 ): string {
   const style = getStyle(project.styleId)
   const { scene, avoid } = splitAvoid(clip.visualPrompt)
   const wardrobe = /^\s*wardrobe\s*:/im.test(scene)
-  const parts = [`Scene:\n${scene}`]
+  const figure = figureRule(style)
+  // A creative picture (comparison, map, diagram) shows its own labels, so the style's "no text" rule gives way to
+  // exactly those words; every other picture keeps it.
+  const labels = textLabels(scene)
+  const styleText = labels.length ? style.prompt.replace(NO_TEXT, '').trim() : style.prompt
+  const words = labels.length ? labelRule(labels) : ''
+  // A detailed scene read first pulls the picture toward realism; a fixed figure design has to lead instead.
+  const parts = figure ? [`Art style: ${styleText}`, `Scene:\n${scene}`] : [`Scene:\n${scene}`]
   if (chars.length)
     parts.push(
-      `Recurring characters in this scene. Keep each one's body, face, hair and skin exactly as described${refNames.length ? ' and as on their reference sheet' : ''}.` +
-        (wardrobe
-          ? ' Their clothing follows the Wardrobe line of the scene: the default outfit only where it says so, otherwise the custom outfit.'
-          : ' They wear their default outfit.') +
+      `Recurring characters in this scene. ${figure ?? `Keep each one's body, face, hair and skin exactly as described${refNames.length ? ' and as on their reference sheet' : ''}.`}` +
+        (figure
+          ? ''
+          : wardrobe
+            ? ' Their clothing follows the Wardrobe line of the scene: the default outfit only where it says so, otherwise the custom outfit.'
+            : ' They wear their default outfit.') +
         `\n${chars.map(characterLine).join('\n')}`
     )
   if (sceneRef)
@@ -120,16 +132,16 @@ function clipPrompt(
     )
   if (refNames.length)
     parts.push(
-      `${sceneRef ? 'The other reference images' : 'Reference images'} are character sheets, in this order: ${refNames.join(', ')}. Use them for each character's identity, proportions and colors. ` +
-        (wardrobe ? 'Copy the costume from a sheet only for characters whose Wardrobe line says "default outfit". ' : 'Match the costume to the sheet. ') +
+      `${sceneRef ? 'The other reference images' : 'Reference images'} are character sheets, in this order: ${refNames.join(', ')}. ` +
+        // Sheets drawn before the figure rule existed may show full outfits; the rule wins over them.
+        (figure
+          ? "Use them only for each character's colors and headwear; the figure design and clothing rule above win over the sheet. "
+          : "Use them for each character's identity, proportions and colors. " +
+            (wardrobe ? 'Copy the costume from a sheet only for characters whose Wardrobe line says "default outfit". ' : 'Match the costume to the sheet. ')) +
         'Do not copy the sheet layout, poses or plain background.'
     )
-  // A creative picture (comparison, map, diagram) shows its own labels, so the style's "no text" rule gives way to
-  // exactly those words; every other picture keeps it.
-  const labels = textLabels(scene)
-  const styleText = labels.length ? style.prompt.replace(NO_TEXT, '').trim() : style.prompt
-  const words = labels.length ? labelRule(labels) : ''
-  parts.push(`Art style: ${styleText}`)
+  if (styleRefs) parts.push(styleRefRule(styleRefs))
+  if (!figure) parts.push(`Art style: ${styleText}`)
   if (words) parts.push(words)
   if (avoid) parts.push(`Must not appear in the image: ${avoid}.`)
   parts.push(
@@ -140,16 +152,33 @@ function clipPrompt(
   const full = parts.join('\n\n')
   if (full.length <= limit) return full
   // Models with short prompt limits get the scene first, so trimming only loses style detail.
-  return [scene, words, chars.map(characterLine).join('; '), avoid && `Must not appear: ${avoid}.`, styleText].filter(Boolean).join('\n\n')
+  return [scene, words, chars.map(characterLine).join('; '), chars.length && figure, avoid && `Must not appear: ${avoid}.`, styleRefRule(styleRefs), styleText]
+    .filter(Boolean)
+    .join('\n\n')
 }
 
-function sheetPrompt(project: Project, c: Character): string {
+/** For styles that draw everyone as one stylized figure: what of the cast descriptions still applies. */
+function figureRule(style: VisualStyle): string | null {
+  if (!style.figure) return null
+  return (
+    `Draw EVERY character as ${style.characterHint}, exactly in the art style. The skin tone, face shape, hair, ` +
+    `facial hair and body build in the descriptions do NOT apply to this figure. ${style.figure} ` +
+    'Tell the characters apart only by these colors, headwear and props.'
+  )
+}
+
+function sheetPrompt(project: Project, c: Character, styleRefs = 0): string {
   const style = getStyle(project.styleId)
+  const figure = figureRule(style)
   return [
     style.prompt,
-    `Character reference sheet for "${c.name}": ${c.description}. The character is ${style.characterHint}.`,
-    'Show the SAME character three times side by side: front view, three-quarter view and side view, full body, neutral standing pose, evenly spaced, on a plain light neutral background (this overrides any background instruction above). Consistent proportions, costume and colors in all three views.'
-  ].join('\n\n')
+    `Character reference sheet for "${c.name}": ${c.description}. The character is ${style.characterHint}.${figure ? ` ${figure}` : ''}`,
+    'Show the SAME character three times side by side: front view, three-quarter view and side view, full body, neutral standing pose, evenly spaced, on a plain light neutral background (this overrides any background instruction above). Consistent proportions, costume and colors in all three views.',
+    // A sheet's only references are style examples, so "the last" means all of them.
+    styleRefRule(styleRefs).replace(/^The last (\d+ )?/, 'The ')
+  ]
+    .filter(Boolean)
+    .join('\n\n')
 }
 
 // ---------- waiting for character sheets ----------
@@ -190,8 +219,45 @@ async function collectSheets(
   return { urls, names }
 }
 
-function referenceUrls(model: HfModel, chars: Character[], signal: AbortSignal): Promise<{ urls: string[]; names: string[] }> {
-  return collectSheets(maxRefs(model), chars, signal, (sheet) => publicUrlFor(sheet, signal))
+interface PictureRefs {
+  urls: string[]
+  /** Characters whose sheets are in `urls`, in order. */
+  names: string[]
+  /** How many of the last `urls` are the style's example pictures. */
+  styleCount: number
+}
+
+/**
+ * Everything sent along with a picture, in the order the prompt names it: picture 1 of the scene, character sheets,
+ * then the style's example pictures. When the style has examples one slot is kept for them; sheets get the rest first.
+ */
+async function pictureRefs(
+  limit: number,
+  project: Project,
+  chars: Character[],
+  signal: AbortSignal,
+  via: 'data' | 'higgsfield',
+  first: Asset | null = null
+): Promise<PictureRefs> {
+  const toRef = (a: Asset): Promise<string> => (via === 'data' ? sheetDataUrl(a) : publicUrlFor(a, signal))
+  const examples = limit > 0 ? styleRefPaths(project.styleId) : []
+  const room = Math.max(0, limit - (first ? 1 : 0))
+  const sheets = await collectSheets(Math.max(0, room - Math.min(1, examples.length)), chars, signal, toRef)
+  const style = await Promise.all(
+    examples.slice(0, room - sheets.urls.length).map((p) => (via === 'data' ? styleRefDataUrl(p) : styleRefPublicUrl(p, signal)))
+  )
+  const head = first ? [await toRef(first)] : []
+  return { urls: [...head, ...sheets.urls, ...style], names: sheets.names, styleCount: style.length }
+}
+
+/** Tells the model what the style's example pictures (the last references) are for. */
+function styleRefRule(count: number): string {
+  if (!count) return ''
+  const which = count === 1 ? 'The last reference image is a STYLE EXAMPLE' : `The last ${count} reference images are STYLE EXAMPLES`
+  return (
+    `${which}: draw this picture exactly in that drawing style, with the same line weight, outlines, colors, shading, ` +
+    `character design and proportions. Do not copy ${count === 1 ? 'its' : 'their'} subjects, scene, layout, text or composition.`
+  )
 }
 
 const IMAGE_MIME: Record<string, string> = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp' }
@@ -408,9 +474,9 @@ export function generateClipImage(clipId: string, aspect?: AspectRatio): Job {
       const fresh = getClip(clipId)
       const project = getProject(fresh.projectId)
       const chars = charactersOf(project.id).filter((c) => fresh.characterIds.includes(c.id))
-      const refs = await collectSheets(await openaiImage.referenceLimit(), chars, ctx.signal, sheetDataUrl)
+      const refs = await pictureRefs(await openaiImage.referenceLimit(), project, chars, ctx.signal, 'data')
       const frame = aspect ?? project.aspectRatio
-      return { prompt: clipPrompt(project, fresh, chars, refs.names, OPENAI_PROMPT_LIMIT, frame), aspect: frame, refs: refs.urls }
+      return { prompt: clipPrompt(project, fresh, chars, refs.names, OPENAI_PROMPT_LIMIT, frame, false, refs.styleCount), aspect: frame, refs: refs.urls }
     })
   }
   const job = insertJob({ projectId: clip.projectId, clipId, kind: 'image', provider: 'higgsfield' })
@@ -419,9 +485,9 @@ export function generateClipImage(clipId: string, aspect?: AspectRatio): Job {
     const project = getProject(fresh.projectId)
     const model = getImageModel(project.imageModel)
     const chars = charactersOf(project.id).filter((c) => fresh.characterIds.includes(c.id))
-    const refs = await referenceUrls(model, chars, ctx.signal)
+    const refs = await pictureRefs(maxRefs(model), project, chars, ctx.signal, 'higgsfield')
     const frame = aspect ?? project.aspectRatio
-    const prompt = clipPrompt(project, fresh, chars, refs.names, promptLimit(model), frame)
+    const prompt = clipPrompt(project, fresh, chars, refs.names, promptLimit(model), frame, false, refs.styleCount)
     return {
       endpoint: model.id,
       body: imageBody(model, prompt, frame, refs.urls),
@@ -467,11 +533,11 @@ export function generateShotImage(clipId: string, shotId: string): Job {
       const { clip: c, project, chars } = await scene()
       const limit = await openaiImage.referenceLimit()
       const first = limit > 0 ? await sceneReference(clipId, ctx) : null
-      const refs = await collectSheets(limit - (first ? 1 : 0), chars, ctx.signal, sheetDataUrl)
+      const refs = await pictureRefs(limit, project, chars, ctx.signal, 'data', first)
       return {
-        prompt: clipPrompt(project, c, chars, refs.names, OPENAI_PROMPT_LIMIT, project.aspectRatio, !!first),
+        prompt: clipPrompt(project, c, chars, refs.names, OPENAI_PROMPT_LIMIT, project.aspectRatio, !!first, refs.styleCount),
         aspect: project.aspectRatio,
-        refs: first ? [await sheetDataUrl(first), ...refs.urls] : refs.urls
+        refs: refs.urls
       }
     })
   }
@@ -481,9 +547,8 @@ export function generateShotImage(clipId: string, shotId: string): Job {
     const model = getImageModel(project.imageModel)
     const limit = maxRefs(model)
     const first = limit > 0 ? await sceneReference(clipId, ctx) : null
-    const sheets = await collectSheets(limit - (first ? 1 : 0), chars, ctx.signal, (sheet) => publicUrlFor(sheet, ctx.signal))
-    const refs = { names: sheets.names, urls: first ? [await publicUrlFor(first, ctx.signal), ...sheets.urls] : sheets.urls }
-    const prompt = clipPrompt(project, c, chars, refs.names, promptLimit(model), project.aspectRatio, !!first)
+    const refs = await pictureRefs(limit, project, chars, ctx.signal, 'higgsfield', first)
+    const prompt = clipPrompt(project, c, chars, refs.names, promptLimit(model), project.aspectRatio, !!first, refs.styleCount)
     return {
       endpoint: model.id,
       body: imageBody(model, prompt, project.aspectRatio, refs.urls),
@@ -496,15 +561,23 @@ export function generateShotImage(clipId: string, shotId: string): Job {
  * The picture behind a thumbnail's title: the user's (or the AI idea's) prompt in the project's style, with room
  * left for the big text that is drawn on top later.
  */
-function thumbnailPrompt(project: Project, prompt: string, chars: Character[], refNames: string[], limit: number): string {
+function thumbnailPrompt(
+  project: Project,
+  prompt: string,
+  chars: Character[],
+  refNames: string[],
+  limit: number,
+  styleRefs = 0
+): string {
   const style = getStyle(project.styleId)
   const parts = [`YouTube thumbnail picture, 16:9.\n${prompt.trim()}`]
   if (chars.length)
     parts.push(
-      `Recurring characters. Keep each one's body, face, hair and outfit exactly as described${refNames.length ? ' and as on their reference sheet' : ''}.\n${chars.map(characterLine).join('\n')}`
+      `Recurring characters. ${figureRule(style) ?? `Keep each one's body, face, hair and outfit exactly as described${refNames.length ? ' and as on their reference sheet' : ''}.`}\n${chars.map(characterLine).join('\n')}`
     )
   if (refNames.length)
     parts.push(`Reference images are character sheets, in this order: ${refNames.join(', ')}. Do not copy the sheet layout, poses or plain background.`)
+  if (styleRefs) parts.push(styleRefRule(styleRefs))
   parts.push(
     'Composition: one clear focal subject with a strong, readable emotion, high contrast and saturated colors that still read at a small size. Keep the left third calmer, a big title is added there later.',
     `Art style: ${style.prompt}`,
@@ -523,16 +596,16 @@ export function generateThumbnailImage(projectId: string, prompt: string, charac
     const job = insertJob({ projectId, kind: 'image', provider: 'openai' })
     return startOpenAiImage(job, async (ctx) => {
       const chars = pick()
-      const refs = await collectSheets(await openaiImage.referenceLimit(), chars, ctx.signal, sheetDataUrl)
-      return { prompt: thumbnailPrompt(project, prompt, chars, refs.names, OPENAI_PROMPT_LIMIT), aspect: '16:9', refs: refs.urls }
+      const refs = await pictureRefs(await openaiImage.referenceLimit(), project, chars, ctx.signal, 'data')
+      return { prompt: thumbnailPrompt(project, prompt, chars, refs.names, OPENAI_PROMPT_LIMIT, refs.styleCount), aspect: '16:9', refs: refs.urls }
     })
   }
   const job = insertJob({ projectId, kind: 'image', provider: 'higgsfield' })
   return startHiggsfield(job, async (ctx) => {
     const model = getImageModel(project.imageModel)
     const chars = pick()
-    const refs = await referenceUrls(model, chars, ctx.signal)
-    const full = thumbnailPrompt(project, prompt, chars, refs.names, promptLimit(model))
+    const refs = await pictureRefs(maxRefs(model), project, chars, ctx.signal, 'higgsfield')
+    const full = thumbnailPrompt(project, prompt, chars, refs.names, promptLimit(model), refs.styleCount)
     return { endpoint: model.id, body: imageBody(model, full, '16:9', refs.urls), payload: { target: 'thumbnail', model: model.id, prompt: full } }
   })
 }
@@ -543,16 +616,21 @@ export function generateCharacterSheet(characterId: string): Job {
   const c = getCharacter(characterId)
   if (usesOpenAiImages()) {
     const job = insertJob({ projectId: c.projectId, characterId, kind: 'sheet', provider: 'openai' })
-    return startOpenAiImage(job, async () => ({ prompt: sheetPrompt(getProject(c.projectId), getCharacter(characterId)), aspect: '16:9' }))
+    return startOpenAiImage(job, async (ctx) => {
+      const project = getProject(c.projectId)
+      const refs = await pictureRefs(await openaiImage.referenceLimit(), project, [], ctx.signal, 'data')
+      return { prompt: sheetPrompt(project, getCharacter(characterId), refs.styleCount), aspect: '16:9', refs: refs.urls }
+    })
   }
   const job = insertJob({ projectId: c.projectId, characterId, kind: 'sheet', provider: 'higgsfield' })
-  return startHiggsfield(job, async () => {
+  return startHiggsfield(job, async (ctx) => {
     const project = getProject(c.projectId)
     const model = getImageModel(project.imageModel)
-    const prompt = sheetPrompt(project, getCharacter(characterId))
+    const refs = await pictureRefs(maxRefs(model), project, [], ctx.signal, 'higgsfield')
+    const prompt = sheetPrompt(project, getCharacter(characterId), refs.styleCount)
     return {
       endpoint: model.id,
-      body: imageBody(model, prompt, '16:9', []),
+      body: imageBody(model, prompt, '16:9', refs.urls),
       payload: { target: 'sheet', model: model.id, prompt }
     }
   })

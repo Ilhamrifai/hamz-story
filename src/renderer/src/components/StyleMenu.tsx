@@ -3,10 +3,11 @@ import { Check, ChevronDown } from 'lucide-react'
 import { VISUAL_STYLES, getStyle, type StyleCategory } from '@shared/styles'
 import { Popover } from './Popover'
 import { StyleSwatch } from './StyleArt'
+import { StyleRefs } from './StyleRefs'
 import { cx } from './ui'
 
 const CATEGORY_LABEL: Record<StyleCategory, string> = { '2d': '2D', '3d': '3D', realistis: 'Realistis' }
-const COLUMNS = 8
+const COLUMNS = 9
 
 /** A pill that opens every visual style as a grid of square previews, so the look is clear before picking. */
 export function StyleMenu({ value, onChange }: { value: string; onChange: (id: string) => void }) {
@@ -66,7 +67,7 @@ export function StyleMenu({ value, onChange }: { value: string; onChange: (id: s
           setOpen(false)
           if (why === 'escape') trigger.current?.focus()
         }}
-        width={880} maxHeight={520} label="Pilih gaya visual">
+        width={980} maxHeight={520} label="Pilih gaya visual">
         <div className="flex items-end gap-4 border-b border-line px-4 pb-3 pt-3.5">
           <div className="flex flex-col">
             <span className="text-[15px] font-semibold">Gaya visual</span>
@@ -123,6 +124,7 @@ export function StyleMenu({ value, onChange }: { value: string; onChange: (id: s
             )
           })}
         </div>
+        <StyleRefs styleId={value} />
       </Popover>
     </>
   )

@@ -12,6 +12,12 @@ export interface VisualStyle {
   prompt: string
   /** How characters should look on the character sheet. */
   characterHint: string
+  /**
+   * Set when every character is drawn as the same stylized figure (characterHint): how clothing is drawn on it.
+   * Cast descriptions name real skin, hair, build and full outfits, and without this the image model draws those
+   * instead of the figure design.
+   */
+  figure?: string
 }
 
 export const STYLE_CATEGORIES: { id: StyleCategory | 'all'; label: string }[] = [
@@ -22,6 +28,15 @@ export const STYLE_CATEGORIES: { id: StyleCategory | 'all'; label: string }[] = 
 ]
 
 export const NO_TEXT = 'No text, no letters, no captions, no watermark, no logo.'
+
+/** An example picture the user gave a style; `id` is its file name, `thumb` a small data URL for the picker. */
+export interface StyleRef {
+  id: string
+  thumb: string
+}
+
+/** Each example takes a reference slot that character sheets could use, so only a couple are kept. */
+export const MAX_STYLE_REFS = 2
 
 export const VISUAL_STYLES: VisualStyle[] = [
   {
@@ -34,7 +49,26 @@ export const VISUAL_STYLES: VisualStyle[] = [
     prompt:
       '2D flat vector illustration frame for a YouTube storytelling video. Colorful, detailed flat background (never plain white). ALL characters are simple STICKMAN figures: thin black line bodies, arms and legs, plain round white heads with minimal cartoon faces (dot eyes, small eyebrows, simple mouth), no realistic anatomy. Each stickman wears only small costume pieces that match their role (hat, crown, sash, headcloth, props) while the stick body stays visible. Clean bold outlines, flat colors with light soft shading, every character in the same consistent stickman style, cinematic composition with depth. ' +
       NO_TEXT,
-    characterHint: 'a stickman figure with a round white head and thin black line limbs, wearing role-specific costume pieces'
+    characterHint: 'a stickman figure with a round white head and thin black line limbs, wearing role-specific costume pieces',
+    figure:
+      'Clothing: only small costume pieces from their outfit (hat, headcloth, sash, vest, props) in its colors, while the thin black stick body stays visible.'
+  },
+  {
+    id: 'explainer',
+    name: 'Stickman edukasi',
+    category: '2d',
+    niche: 'Sains, sejarah, penjelasan',
+    swatch: '#5DB85C',
+    ink: '#1F1D1A',
+    // Modeled on popular stickman explainer channels: one fixed character design, the scene explains the topic
+    // (maps, comparison panels) and the character points at it. Labels come from "Visual kreatif".
+    prompt:
+      'Simple 2D cartoon explainer illustration like an educational YouTube explainer channel, drawn like vector clip art: heavy uniform black outlines (as bold on the background objects as on the character), flat bright colors with only one soft shadow tone, smooth fills, almost no texture; no painterly, anime, realistic or detailed rendering, no hatching, no realistic foam, spray or dramatic painted clouds. EVERY character is the same simple figure: a big perfectly round plain white head (about a third of the whole figure height) with a thick black outline, two small solid black oval eyes, short thick black eyebrow strokes, a small simple line mouth, no nose, no ears, no hair; a SKINNY body: a small plain solid-color crew-neck T-shirt whose torso is no wider than the head, and thin white tube arms and legs with a thick black outline, each about a sixth of the head width, like a stick figure with a T-shirt; no shorts, no trousers, no shoes, just small rounded white feet; white cartoon glove hands with four fingers, often pointing at what is being explained. Backgrounds are drawn like a clean textbook illustration with few simplified shapes and smooth fills, even in dramatic scenes (a storm is a few big outlined wave shapes and flat grey clouds, a beach is flat sand, simple palm shapes and a flat sky gradient): an illustrated scene of the topic, a clear flat atlas-style map with blue oceans and colored regions, or side-by-side framed comparison panels in a bright white gallery. Uncluttered composition with breathing room, the character in front gesturing at the subject. ' +
+      NO_TEXT,
+    characterHint:
+      'a simple explainer cartoon figure with a big perfectly round plain white head (no hair, no nose, no skin color), black oval dot eyes, a small plain solid-color T-shirt on a skinny torso no wider than the head, very thin white black-outlined stick-like tube arms and legs with small rounded white feet, and white glove hands',
+    figure:
+      'Clothing: whatever the descriptions or Wardrobe lines list, draw ONLY a plain solid-color crew-neck T-shirt in the main color of that outfit, plus at most one signature headwear item drawn simply (cap, headscarf, helmet). No vests, jackets, shorts, trousers, shoes, sandals, patterns or clothing folds, and never a bulky or muscular body; the arms and legs stay very thin bare white tubes.'
   },
   {
     id: 'flat',

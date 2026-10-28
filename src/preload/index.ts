@@ -69,6 +69,11 @@ const api: StudioApi = {
     setShots: call('clips:setShots'),
     removeShotVideo: call('clips:removeShotVideo')
   },
+  styleRefs: {
+    list: call('styles:refs'),
+    add: call('styles:addRefs'),
+    remove: call('styles:removeRef')
+  },
   flowKit: {
     exportKit: call('flow:exportKit'),
     pickVideos: call('flow:pickVideos'),

@@ -20,6 +20,7 @@ import type {
 } from '@shared/types'
 import { startExport } from './exporter'
 import { importFlowVideos, rememberPicked, writeFlowKit } from './flowKit'
+import { addStyleRefs, listStyleRefs, removeStyleRef } from './styleRefs'
 import { uploadKitPath } from './uploadKit'
 import { createFromPreset, listPresets, removePreset, savePreset } from './presets'
 import { createShorts, suggestShorts } from './shorts'
@@ -280,6 +281,18 @@ export function registerIpc(): void {
     })
     return res.canceled ? [] : rememberPicked(res.filePaths)
   })
+  handle('styles:refs', (styleId: string) => listStyleRefs(styleId))
+  handle('styles:addRefs', async (styleId: string) => {
+    const win = BrowserWindow.getFocusedWindow()
+    // nativeImage reads only PNG and JPEG reliably, so the picker offers just those.
+    const res = await dialog.showOpenDialog(win!, {
+      title: 'Pilih gambar contoh gaya',
+      filters: [{ name: 'Gambar', extensions: ['png', 'jpg', 'jpeg'] }],
+      properties: ['openFile', 'multiSelections']
+    })
+    return res.canceled ? listStyleRefs(styleId) : addStyleRefs(styleId, res.filePaths)
+  })
+  handle('styles:removeRef', (styleId: string, id: string) => removeStyleRef(styleId, id))
   handle('flow:importVideos', (projectId: string, items: { path: string; clipId: string; shotId: string | null }[]) =>
     importFlowVideos(projectId, Array.isArray(items) ? items : [])
   )

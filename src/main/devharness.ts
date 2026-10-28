@@ -8,6 +8,7 @@ import { anchorPoint } from '@shared/overlays'
 import { flowTargets, guessTargets, targetKey } from '@shared/flowKit'
 import { startExport } from './exporter'
 import { importFlowVideos, rememberPicked, writeFlowKit } from './flowKit'
+import { addStyleRefs } from './styleRefs'
 import { importClipMedia } from './generation'
 import { upscaleBy } from './upscaler'
 import { assetAbsPath, binPath } from './paths'
@@ -199,9 +200,13 @@ export function attachDevHarness(win: BrowserWindow): void {
   const planPath = process.env.STUDIO_CAPTURE_PLAN
   if (!planPath) return
   let plan: {
-    main?: 'seed' | 'export' | 'key' | 'overlays' | 'speech' | 'videos' | 'import' | 'upscale' | 'flowExport' | 'flowImport'
-    /** For main "flowImport": video files the user would pick, matched to pictures as the import dialog guesses. */
+    main?: 'seed' | 'export' | 'key' | 'overlays' | 'speech' | 'videos' | 'import' | 'upscale' | 'flowExport' | 'flowImport' | 'styleRefs'
+    /**
+     * For main "flowImport": video files the user would pick, matched to pictures as the import dialog guesses.
+     * For main "styleRefs": example pictures for style `styleId`.
+     */
     files?: string[]
+    styleId?: string
     exportTo?: string
     /** For main "export": the output resolution (default 1080). */
     resolution?: ExportOptions['resolution']
@@ -262,6 +267,11 @@ export function attachDevHarness(win: BrowserWindow): void {
           })
           const r = await importFlowVideos(demoId, items)
           if (log) appendFileSync(log, `[harness] flow import: ${r.imported} terpasang · ${r.failed} gagal${r.error ? ` · ${r.error}` : ''}\n`)
+        }
+        // The style picker's "Tambah contoh" without its file dialog.
+        if (step.main === 'styleRefs' && step.styleId && step.files) {
+          const refs = addStyleRefs(step.styleId, step.files)
+          if (log) appendFileSync(log, `[harness] style refs ${step.styleId}: ${refs.length}\n`)
         }
         if (step.main === 'speech' && demoId) await addDemoSpeech(demoId)
         if (step.main === 'import' && demoId && step.file)

@@ -1,5 +1,6 @@
 import type { FlowVideoFile } from './flowKit'
 import type { VisualLayout } from './layouts'
+import type { StyleRef } from './styles'
 import type {
   ApiProvider,
   AspectRatio,
@@ -127,6 +128,13 @@ export interface StudioApi {
     setShots(clipId: string, shots: ShotEdit[]): Promise<ClipShot[]>
     /** Takes the imported video off one of the clip's further pictures, so its image shows again. */
     removeShotVideo(clipId: string, shotId: string): Promise<void>
+  }
+  styleRefs: {
+    /** The style's example pictures, sent as references with every picture in that style. */
+    list(styleId: string): Promise<StyleRef[]>
+    /** Lets the user pick PNG/JPG files and adds them (up to MAX_STYLE_REFS); the list after adding. */
+    add(styleId: string): Promise<StyleRef[]>
+    remove(styleId: string, id: string): Promise<StyleRef[]>
   }
   /** Videos made outside the app (Google Flow in the browser): pictures and prompts out, finished videos back in. */
   flowKit: {

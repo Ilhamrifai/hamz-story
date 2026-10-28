@@ -90,6 +90,7 @@ node_modules\electron\dist\electron.exe .
 | `main: "upscale"` + `scale`, `realistic`, `clip` | menjalankan Real-ESRGAN pada gambar klip demo (seperti Unduh 2×/4×), path hasil masuk `STUDIO_LOG` |
 | `main: "flowExport"` + `exportTo` | *Video manual › Siapkan untuk Flow* tanpa dialog folder: menulis folder gambar + prompt di `exportTo` |
 | `main: "flowImport"` + `files` | *Impor video sekaligus* tanpa dialog file: memasangkan `files` (MP4) seperti tebakan dialog, lalu mengimpornya; hasilnya masuk `STUDIO_LOG` |
+| `main: "styleRefs"` + `styleId`, `files` | menambah gambar contoh gaya (PNG/JPG) tanpa dialog file, seperti *Tambah contoh* di pemilih gaya |
 | `main: "key"` + `provider`, `ok` | menyimpan kunci palsu dengan status tes lulus/gagal |
 | `main: "export"` + `exportTo`, `projectId` | mengekspor proyek demo (atau proyek tertentu) ke folder |
 | `js` | menjalankan JavaScript di halaman (boleh `async`); hasil `console.log` masuk ke `STUDIO_LOG` |
