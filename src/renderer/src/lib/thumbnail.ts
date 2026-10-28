@@ -28,6 +28,30 @@ export function twoLines(text: string): string {
   return `${words.slice(0, half).join(' ')}\n${words.slice(half).join(' ')}`
 }
 
+/**
+ * The tilted clickbait look: a big white hook word, a smaller yellow line under it and a row of emoji, all leaning
+ * the same way with a hard shadow. Built from the given title, so only the words need changing afterwards.
+ */
+export function viralThumbnailTexts(title: string, format: ThumbnailFormat = 'video'): ThumbnailText[] {
+  const words = title.replace(/\s+/g, ' ').trim().split(' ').filter(Boolean)
+  const hook = words.slice(0, words.length >= 4 ? 2 : 1).join(' ') || 'Judul'
+  const rest = words.slice(words.length >= 4 ? 2 : 1).join(' ')
+  const shorts = format === 'shorts'
+  const look = { tilt: -5, slant: true, shadow: true, uppercase: true }
+  const text = (s: string, y: number, size: number, color: string): ThumbnailText => ({
+    ...newThumbnailText(s, y, format),
+    ...look,
+    size,
+    color
+  })
+  return [
+    text(hook, shorts ? 0.11 : 0.22, shorts ? 0.11 : 0.2, '#FFFFFF'),
+    ...(rest ? [text(rest, shorts ? 0.21 : 0.44, shorts ? 0.065 : 0.12, '#FFD43B')] : []),
+    // Emoji keep their own colors, and an outline around them reads as a smudge.
+    { ...text('😱😱😱', rest ? (shorts ? 0.285 : 0.6) : shorts ? 0.21 : 0.44, shorts ? 0.04 : 0.08, '#FFFFFF'), outline: null, uppercase: false }
+  ]
+}
+
 export function defaultThumbnailDesign(title: string, bgAssetId: string | null, format: ThumbnailFormat = 'video'): ThumbnailDesign {
   // A thumbnail title works best as a few big words, not the whole video title.
   const text = twoLines(title.trim().split(/\s+/).slice(0, 4).join(' '))
@@ -53,25 +77,59 @@ interface TextBox {
   y1: number
 }
 
+// How far slanted letters lean: the top of a line moves right by this much of its height.
+const SLANT = 0.2
+
+interface TextLayout {
+  lines: string[]
+  px: number
+  lineH: number
+  /** The upright block, before tilting, around its center (cx, cy). */
+  width: number
+  height: number
+  cx: number
+  cy: number
+  angle: number
+  /** What the tilted block covers on the canvas; used for keeping it in frame and for clicks. */
+  box: TextBox
+}
+
 /** Each text block's lines, size and box on a w×h canvas; shared by drawing and by hit testing for drags. */
-function layout(ctx: CanvasRenderingContext2D, w: number, h: number, t: ThumbnailText): { lines: string[]; px: number; lineH: number; box: TextBox } {
+function layout(ctx: CanvasRenderingContext2D, w: number, h: number, t: ThumbnailText): TextLayout {
   const lines = (t.uppercase ? t.text.toLocaleUpperCase('id') : t.text).split('\n')
+  const angle = ((t.tilt ?? 0) * Math.PI) / 180
+  const cos = Math.abs(Math.cos(angle))
+  const sin = Math.abs(Math.sin(angle))
   let px = Math.max(8, t.size * h)
   ctx.font = fontOf(t, px)
-  let width = Math.max(1, ...lines.map((l) => ctx.measureText(l).width))
-  // A long line shrinks to fit the frame instead of running off its edges.
+  const lean = t.slant ? SLANT * px * 1.08 : 0
+  let width = Math.max(1, ...lines.map((l) => ctx.measureText(l).width)) + lean
+  // A long line shrinks to fit the frame instead of running off its edges; a tilted one by its slanted span.
   const maxW = w * 0.92
-  if (width > maxW) {
-    px *= maxW / width
-    width = maxW
+  const span = width * cos + px * 1.08 * lines.length * sin
+  if (span > maxW) {
+    px *= maxW / span
+    width *= maxW / span
   }
   const lineH = px * 1.08
   const height = lineH * lines.length
+  const outerW = width * cos + height * sin
+  const outerH = width * sin + height * cos
   // The block always stays inside the frame, wherever it was dragged.
   const keep = (v: number, half: number, size: number): number => (half * 2 >= size ? size / 2 : Math.min(size - half, Math.max(half, v)))
-  const cx = keep(t.x * w, width / 2 + w * 0.01, w)
-  const cy = keep(t.y * h, height / 2 + h * 0.01, h)
-  return { lines, px, lineH, box: { id: t.id, x0: cx - width / 2, y0: cy - height / 2, x1: cx + width / 2, y1: cy + height / 2 } }
+  const cx = keep(t.x * w, outerW / 2 + w * 0.01, w)
+  const cy = keep(t.y * h, outerH / 2 + h * 0.01, h)
+  return {
+    lines,
+    px,
+    lineH,
+    width,
+    height,
+    cx,
+    cy,
+    angle,
+    box: { id: t.id, x0: cx - outerW / 2, y0: cy - outerH / 2, x1: cx + outerW / 2, y1: cy + outerH / 2 }
+  }
 }
 
 export function textBoxes(ctx: CanvasRenderingContext2D, w: number, h: number, design: ThumbnailDesign): TextBox[] {
@@ -182,35 +240,52 @@ export function drawThumbnail(
   drawPhotos(ctx, w, h, design, pics, selectedId)
   for (const t of design.texts) {
     if (!t.text.trim()) continue
-    const { lines, px, lineH, box } = layout(ctx, w, h, t)
+    const { lines, px, lineH, width, height, cx, cy, angle } = layout(ctx, w, h, t)
+    ctx.save()
+    ctx.translate(cx, cy)
+    ctx.rotate(angle)
     ctx.font = fontOf(t, px)
     ctx.textAlign = 'center'
     ctx.textBaseline = 'middle'
     ctx.lineJoin = 'round'
-    const cx = (box.x0 + box.x1) / 2
+    const drop = px * 0.07
     lines.forEach((line, i) => {
-      const y = box.y0 + lineH * (i + 0.5)
+      const y = -height / 2 + lineH * (i + 0.5)
+      ctx.save()
+      // Slant each line about its own middle, so the block keeps its place and only the letters lean.
+      if (t.slant) ctx.transform(1, 0, -SLANT, 1, SLANT * y, 0)
+      if (t.shadow) {
+        // A solid copy behind, shifted down-right: the raised sticker look of clickbait titles.
+        ctx.fillStyle = 'rgba(0,0,0,0.85)'
+        ctx.strokeStyle = 'rgba(0,0,0,0.85)'
+        ctx.lineWidth = t.outline ? px * 0.16 : 0
+        if (t.outline) ctx.strokeText(line, drop, y + drop)
+        ctx.fillText(line, drop, y + drop)
+      }
       if (t.outline) {
         // A thick outline with a soft shadow keeps the title readable on any picture, even at phone size.
-        ctx.shadowColor = 'rgba(0,0,0,0.45)'
-        ctx.shadowBlur = px * 0.12
-        ctx.shadowOffsetY = px * 0.05
+        if (!t.shadow) {
+          ctx.shadowColor = 'rgba(0,0,0,0.45)'
+          ctx.shadowBlur = px * 0.12
+          ctx.shadowOffsetY = px * 0.05
+        }
         ctx.lineWidth = px * 0.16
         ctx.strokeStyle = t.outline
-        ctx.strokeText(line, cx, y)
+        ctx.strokeText(line, 0, y)
         ctx.shadowColor = 'transparent'
       }
       ctx.fillStyle = t.color
-      ctx.fillText(line, cx, y)
+      ctx.fillText(line, 0, y)
+      ctx.restore()
     })
     if (t.id === selectedId) {
       ctx.setLineDash([w * 0.008, w * 0.006])
       ctx.lineWidth = Math.max(1, w * 0.002)
       ctx.strokeStyle = '#E4572E'
       const pad = px * 0.15
-      ctx.strokeRect(box.x0 - pad, box.y0 - pad, box.x1 - box.x0 + pad * 2, box.y1 - box.y0 + pad * 2)
-      ctx.setLineDash([])
+      ctx.strokeRect(-width / 2 - pad, -height / 2 - pad, width + pad * 2, height + pad * 2)
     }
+    ctx.restore()
   }
   ctx.restore()
 }

@@ -146,6 +146,11 @@ Aturan edit (`renderer/src/pages/project/editor/Timeline.tsx`):
   proyek bisa dibaca konten web.
 - Teks: font caption, ukuran relatif tinggi frame, garis tepi + bayangan. Baris yang terlalu lebar dikecilkan
   sampai 92% lebar, dan blok teks selalu dijaga di dalam frame (`layout`), termasuk saat digeser.
+- Teks miring (`ThumbnailText.tilt`, −15° sampai 15°, berputar di titik tengah blok), huruf condong (`slant`, skew per
+  baris karena font caption tidak punya italic), dan bayangan tebal (`shadow`, salinan hitam bergeser ke kanan bawah).
+  Batas frame dan area klik memakai kotak luar blok yang sudah diputar. Tombol *Gaya viral* (`viralThumbnailTexts`)
+  mengganti teks dengan tiga blok miring: kata pembuka putih besar, sisa judul kuning, dan baris emoji tanpa garis tepi.
+  Emoji digambar dengan font emoji sistem lewat fallback canvas.
 - Foto kecil (`ThumbnailDesign.photos`, `ThumbnailPhoto`): gambar proyek atau file impor, bulat (potongan persegi)
   atau kotak tumpul (rasio gambarnya), dengan bingkai berwarna dan bayangan. Digambar di bawah teks (`drawPhotos`), bisa
   digeser seperti teks (`photoBoxes`), dan ikut dipetakan ulang saat proyek diduplikat.

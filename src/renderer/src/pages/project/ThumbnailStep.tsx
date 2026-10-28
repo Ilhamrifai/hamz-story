@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { Check, Download, ImagePlus, Lightbulb, Plus, Save, Sparkles, Trash2, Upload } from 'lucide-react'
+import { Check, Download, ImagePlus, Lightbulb, Plus, Save, Sparkles, Trash2, Upload, Zap } from 'lucide-react'
 import { CAPTION_FONTS, getCaptionFont } from '@shared/captions'
 import { TEXT_COLORS } from '@shared/overlays'
 import { thumbnailVersions } from '@shared/thumbnails'
@@ -20,6 +20,7 @@ import {
   renderThumbnail,
   textBoxes,
   twoLines,
+  viralThumbnailTexts,
   type PhotoImages
 } from '../../lib/thumbnail'
 import { useApp } from '../../store/app'
@@ -371,6 +372,14 @@ export function ThumbnailStep() {
     setSelectedId(t.id)
   }
 
+  // Replaces the texts, keeping their words: the current title (or the project title) is split into the new lines.
+  const applyViral = (): void => {
+    const words = design.texts.map((t) => t.text).find((s) => s.trim() && !/^\p{Extended_Pictographic}/u.test(s.trim())) ?? project.title
+    const texts = viralThumbnailTexts(words, format)
+    setDesign({ texts })
+    setSelectedId(texts[0].id)
+  }
+
   return (
     <div className="grid h-full min-h-0 grid-cols-[minmax(0,1fr)_420px]">
       <div className="scroll-thin flex min-h-0 flex-col gap-4 overflow-y-auto px-8 py-6">
@@ -553,9 +562,14 @@ export function ThumbnailStep() {
         <Section
           title="Teks"
           action={
-            <Button size="sm" icon={<Plus className="size-4" />} onClick={addText}>
-              Tambah teks
-            </Button>
+            <div className="flex gap-1.5">
+              <Button size="sm" icon={<Zap className="size-4" />} onClick={applyViral} title="Judul miring putih-kuning dengan emoji dan bayangan tebal">
+                Gaya viral
+              </Button>
+              <Button size="sm" icon={<Plus className="size-4" />} onClick={addText}>
+                Tambah teks
+              </Button>
+            </div>
           }
         >
           {design.texts.length > 1 && (
@@ -607,9 +621,26 @@ export function ThumbnailStep() {
                   <Swatch key={o.label} color={o.value} on={selected.outline === o.value} label={o.label} onClick={() => setText(selected.id, { outline: o.value })} />
                 ))}
               </div>
+              <Slider
+                label="Kemiringan"
+                value={selected.tilt ?? 0}
+                min={-15}
+                max={15}
+                step={1}
+                onChange={(v) => setText(selected.id, { tilt: v })}
+                format={(v) => `${v}°`}
+              />
               <div className="flex items-center justify-between gap-2">
                 <span className="text-[13px] text-ink-2">HURUF BESAR SEMUA</span>
                 <Switch on={selected.uppercase} onChange={(v) => setText(selected.id, { uppercase: v })} label="Huruf besar semua" />
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[13px] text-ink-2">Huruf condong (italic)</span>
+                <Switch on={!!selected.slant} onChange={(v) => setText(selected.id, { slant: v })} label="Huruf condong" />
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[13px] text-ink-2">Bayangan tebal</span>
+                <Switch on={!!selected.shadow} onChange={(v) => setText(selected.id, { shadow: v })} label="Bayangan tebal" />
               </div>
               <Button
                 size="sm"

@@ -48,6 +48,12 @@ export interface ThumbnailText {
   x: number
   y: number
   uppercase: boolean
+  /** Turn in degrees around the block's center; negative rises to the right. Unset is level. */
+  tilt?: number
+  /** Leans the letters forward like italics, for fonts that have no italic of their own. */
+  slant?: boolean
+  /** A hard drop shadow down and to the right, so the title looks raised off the picture. */
+  shadow?: boolean
 }
 
 /** The thumbnail being edited (Step 5). Saved versions are assets of kind "thumbnail" holding a copy in meta.design. */
