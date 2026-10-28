@@ -5,7 +5,9 @@ import { app, type BrowserWindow } from 'electron'
 import ffmpegStatic from 'ffmpeg-static'
 import { estimateWordTimings } from '@shared/captions'
 import { anchorPoint } from '@shared/overlays'
+import { flowTargets, guessTargets, targetKey } from '@shared/flowKit'
 import { startExport } from './exporter'
+import { importFlowVideos, rememberPicked, writeFlowKit } from './flowKit'
 import { importClipMedia } from './generation'
 import { upscaleBy } from './upscaler'
 import { assetAbsPath, binPath } from './paths'
@@ -197,7 +199,9 @@ export function attachDevHarness(win: BrowserWindow): void {
   const planPath = process.env.STUDIO_CAPTURE_PLAN
   if (!planPath) return
   let plan: {
-    main?: 'seed' | 'export' | 'key' | 'overlays' | 'speech' | 'videos' | 'import' | 'upscale'
+    main?: 'seed' | 'export' | 'key' | 'overlays' | 'speech' | 'videos' | 'import' | 'upscale' | 'flowExport' | 'flowImport'
+    /** For main "flowImport": video files the user would pick, matched to pictures as the import dialog guesses. */
+    files?: string[]
     exportTo?: string
     /** For main "export": the output resolution (default 1080). */
     resolution?: ExportOptions['resolution']
@@ -243,6 +247,22 @@ export function attachDevHarness(win: BrowserWindow): void {
         if (step.main === 'seed') demoId = seedDemo()
         if (step.main === 'overlays' && demoId) addDemoOverlays(demoId)
         if (step.main === 'videos' && demoId) addDemoVideos(demoId)
+        // The Storyboard's "Video manual" without its folder and file dialogs.
+        if (step.main === 'flowExport' && demoId && step.exportTo) {
+          const kit = writeFlowKit(demoId, step.exportTo)
+          if (log) appendFileSync(log, `[harness] flow kit: ${kit.folder} · ${kit.count} gambar · ${kit.missing} dilewati\n`)
+        }
+        if (step.main === 'flowImport' && demoId && step.files) {
+          const files = rememberPicked(step.files)
+          const targets = flowTargets(getBundle(demoId).clips)
+          const keys = guessTargets(files, targets)
+          const items = files.flatMap((f, i) => {
+            const t = targets.find((x) => targetKey(x) === keys[i])
+            return t ? [{ path: f.path, clipId: t.clipId, shotId: t.shotId }] : []
+          })
+          const r = await importFlowVideos(demoId, items)
+          if (log) appendFileSync(log, `[harness] flow import: ${r.imported} terpasang · ${r.failed} gagal${r.error ? ` · ${r.error}` : ''}\n`)
+        }
         if (step.main === 'speech' && demoId) await addDemoSpeech(demoId)
         if (step.main === 'import' && demoId && step.file)
           await importClipMedia(getBundle(demoId).clips[step.clip ?? 0].id, step.kind ?? 'image', step.file, step.shotId)

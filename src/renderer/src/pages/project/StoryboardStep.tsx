@@ -32,7 +32,7 @@ import { textLabels, type VisualLayout } from '@shared/layouts'
 import { effectiveResolution, fitDuration, getImageModel, getVideoModel } from '@shared/higgsfield'
 import { CAMERA_PRESETS, MOTION_STRENGTHS, cropCss, isFocusPreset, shotCamera } from '@shared/motion'
 import { usesShots, type ShotSpan } from '@shared/timeline'
-import { needsVisual } from '@shared/script'
+import { needsVisual, pasteableVideoPrompt } from '@shared/script'
 import { geminiVoiceName, geminiVoiceTone } from '@shared/models'
 import type { Asset, Clip, ClipShot, MotionType, ShotEdit } from '@shared/types'
 import { AutoTextarea } from '../../components/AutoTextarea'
@@ -48,8 +48,9 @@ import { useVideoProvider } from '../../lib/useVideoProvider'
 import { useApp } from '../../store/app'
 import { isRunning, jobFor, useProject } from '../../store/project'
 import { CharacterModal } from './CharacterModal'
-import { ClipShots, CopyVideoPrompt, flushShots, pasteableVideoPrompt, pictureSpans, plannedSpans, saveShots } from './ClipShots'
+import { ClipShots, CopyVideoPrompt, flushShots, pictureSpans, plannedSpans, saveShots } from './ClipShots'
 import { DownloadMenu } from './DownloadMenu'
+import { FlowKitMenu } from './FlowKit'
 
 function slug(s: string): string {
   return (
@@ -970,6 +971,7 @@ export function StoryboardStep() {
             <span className="font-normal text-ink-2">≈ {Math.round(credits * stats.needImg * 10) / 10} kr</span>
           )}
         </Button>
+        <FlowKitMenu />
         {readyForVideo && (
           <Button
             variant="primary"

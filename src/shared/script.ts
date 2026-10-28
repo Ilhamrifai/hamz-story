@@ -1,3 +1,4 @@
+import { NO_MUSIC } from './higgsfield'
 import { spokenWords, tagPauseSec } from './speech'
 import type { Clip } from './types'
 
@@ -99,6 +100,14 @@ export function videoPromptFor(visualPrompt: string, videoPrompt: string): strin
     videoPrompt.trim() ||
     `${splitAvoid(visualPrompt).scene.replace(/\.$/, '')}. Subtle natural motion of the characters and environment, the camera slowly pushes in. Keep the art style of the first frame.`
   )
+}
+
+/**
+ * A picture's video prompt ready to paste into another video AI (Kling, Sora, Veo, …): the same motion text Bang Story
+ * sends to Higgsfield, plus the no-music line.
+ */
+export function pasteableVideoPrompt(visualPrompt: string, videoPrompt: string): string {
+  return `${videoPromptFor(visualPrompt, videoPrompt)} ${NO_MUSIC}`
 }
 
 /** A scene needs a (new) visual plan when it has none, or when its story changed after the plan was written. */

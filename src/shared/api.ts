@@ -1,3 +1,4 @@
+import type { FlowVideoFile } from './flowKit'
 import type { VisualLayout } from './layouts'
 import type {
   ApiProvider,
@@ -126,6 +127,18 @@ export interface StudioApi {
     setShots(clipId: string, shots: ShotEdit[]): Promise<ClipShot[]>
     /** Takes the imported video off one of the clip's further pictures, so its image shows again. */
     removeShotVideo(clipId: string, shotId: string): Promise<void>
+  }
+  /** Videos made outside the app (Google Flow in the browser): pictures and prompts out, finished videos back in. */
+  flowKit: {
+    /** Asks for a folder and writes every picture with its video prompt into a new folder there; null when canceled. */
+    exportKit(projectId: string): Promise<{ folder: string; count: number; missing: number } | null>
+    /** Lets the user pick any number of MP4 files; empty when canceled. */
+    pickVideos(): Promise<FlowVideoFile[]>
+    /** Attaches the picked videos to their pictures (`shotId` null: the clip's own picture). */
+    importVideos(
+      projectId: string,
+      items: { path: string; clipId: string; shotId: string | null }[]
+    ): Promise<{ bundle: ProjectBundle; imported: number; failed: number; error: string | null }>
   }
   assets: {
     setActive(clipId: string, assetId: string): Promise<void>

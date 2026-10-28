@@ -1,7 +1,6 @@
 import { useState, type KeyboardEvent } from 'react'
 import { Check, Clapperboard, Film, Image as ImageIcon, Pencil, RefreshCw, Sparkles, Trash2, Upload, X } from 'lucide-react'
-import { NO_MUSIC } from '@shared/higgsfield'
-import { videoPromptFor } from '@shared/script'
+import { pasteableVideoPrompt } from '@shared/script'
 import { MAX_SHOTS, MIN_SHOT_SEC, clipCaptionWords, clipShots, plannedShots, toClipShot, type ShotSpan } from '@shared/timeline'
 import type { Asset, Clip, ClipShot } from '@shared/types'
 import { AutoTextarea } from '../../components/AutoTextarea'
@@ -70,14 +69,6 @@ function resized(shots: ClipShot[], n: number): ClipShot[] {
  */
 export function plannedSpans(clip: Clip, assets: Record<string, Asset>): ShotSpan[] {
   return plannedShots(clip, clipWords(clip, assets))
-}
-
-/**
- * A picture's video prompt ready to paste into another video AI (Kling, Sora, Veo, …): the same motion text Bang Story
- * sends to Higgsfield, plus the no-music line.
- */
-export function pasteableVideoPrompt(visualPrompt: string, videoPrompt: string): string {
-  return `${videoPromptFor(visualPrompt, videoPrompt)} ${NO_MUSIC}`
 }
 
 /** Copies a picture's video prompt; the icon turns into a check for a moment. */

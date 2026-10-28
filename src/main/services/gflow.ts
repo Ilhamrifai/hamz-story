@@ -83,6 +83,13 @@ function failure(r: Run, json: Record<string, unknown> | null): Error {
   if (r.code === 3 || (error?.class && SIGNED_OUT_CLASSES.test(error.class)))
     return new Error('Login Google di gflow-cli belum ada atau sudah kedaluwarsa. Buka Pengaturan › Video AI › Google Flow, lalu klik Login Google.')
   if (r.code === 39) return new Error('Akun Google ini belum punya akses Google Flow. Pastikan langganan Google AI-nya aktif.')
+  // Exit 36: Google serves this account Flow's agent-only composer, where gflow drives only text-to-image and
+  // text-to-video (ffroliva/gflow-cli#799); animating a picture there is "not ported yet", with no date.
+  if (r.code === 36)
+    return new Error(
+      'Google Flow di akun ini sudah pindah ke tampilan baru, dan gflow-cli belum bisa membuat video dari gambar di sana (baru teks ke video). ' +
+        'Untuk sekarang: pilih Higgsfield di Pengaturan › Video AI, atau buat videonya manual di flow.google.com (pakai Salin prompt video) lalu klik Impor video di klip ini.'
+    )
   if (error) {
     const hint = error.remediation_hint ? ` ${error.remediation_hint}` : ''
     return new Error(`Google Flow gagal (kode ${error.exit_code ?? r.code}): ${error.detail ?? error.title ?? 'tanpa keterangan'}.${hint}`)

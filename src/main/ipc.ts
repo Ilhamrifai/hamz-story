@@ -19,6 +19,7 @@ import type {
   WordTiming
 } from '@shared/types'
 import { startExport } from './exporter'
+import { importFlowVideos, rememberPicked, writeFlowKit } from './flowKit'
 import { uploadKitPath } from './uploadKit'
 import { createFromPreset, listPresets, removePreset, savePreset } from './presets'
 import { createShorts, suggestShorts } from './shorts'
@@ -258,6 +259,30 @@ export function registerIpc(): void {
     if (res.canceled || !res.filePaths[0]) return null
     return importClipMedia(clipId, video ? 'video' : 'image', res.filePaths[0], typeof shotId === 'string' ? shotId : undefined)
   })
+
+  handle('flow:exportKit', async (projectId: string) => {
+    const win = BrowserWindow.getFocusedWindow()
+    const res = await dialog.showOpenDialog(win!, {
+      title: 'Pilih folder untuk gambar dan prompt video',
+      properties: ['openDirectory', 'createDirectory']
+    })
+    if (res.canceled || !res.filePaths[0]) return null
+    const kit = writeFlowKit(projectId, res.filePaths[0])
+    void shell.openPath(kit.folder)
+    return kit
+  })
+  handle('flow:pickVideos', async () => {
+    const win = BrowserWindow.getFocusedWindow()
+    const res = await dialog.showOpenDialog(win!, {
+      title: 'Pilih video hasil Flow (boleh banyak sekaligus)',
+      filters: [{ name: 'Video', extensions: [...IMPORT_EXTENSIONS.video] }],
+      properties: ['openFile', 'multiSelections']
+    })
+    return res.canceled ? [] : rememberPicked(res.filePaths)
+  })
+  handle('flow:importVideos', (projectId: string, items: { path: string; clipId: string; shotId: string | null }[]) =>
+    importFlowVideos(projectId, Array.isArray(items) ? items : [])
+  )
 
   handle('assets:pickImage', async (projectId: string) => {
     const win = BrowserWindow.getFocusedWindow()

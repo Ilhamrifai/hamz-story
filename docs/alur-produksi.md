@@ -124,6 +124,17 @@ seperlima bawah bingkai karena area itu dipakai caption. Label maksimal 3 buah, 
   File disalin ke `images/` atau `videos/` dengan `provider: 'local'` dan dipasang lewat `attachToClip` yang
   sama, jadi masuk riwayat versi dan diekspor seperti hasil generate. Format dibatasi ke yang bisa diputar
   pratinjau dan ekspor (`IMPORT_EXTENSIONS`: PNG/JPG/WebP, MP4); file yang tidak terbaca FFmpeg dihapus lagi.
+- **Video manual** (menu di toolbar Storyboard, `FlowKit.tsx`, `main/flowKit.ts`, aturan bersama di
+  `shared/flowKit.ts`): untuk video AI yang tidak bisa dijalankan aplikasi, misalnya Google Flow di akun yang belum
+  didukung gflow-cli (kode 36).
+  - *Siapkan untuk Flow* (IPC `flow:exportKit`): membuat folder `<judul> - Flow` berisi `klip-NN.png` (gambar 2/3:
+    `klip-NN-gambar-K`) dan `.txt` bernama sama berisi `pasteableVideoPrompt` (`shared/script.ts`, sama dengan
+    tombol *Salin prompt video*), ditambah `semua-prompt.txt` dan `CARA PAKAI.txt`. Gambar yang belum ada dilewati.
+  - *Impor video sekaligus* (IPC `flow:pickVideos` lalu `flow:importVideos`): `guessTargets` memasangkan nama yang
+    memuat `klip-NN` ke gambarnya. Video lain diurutkan dari waktu unduhan paling lama dan mengisi gambar yang
+    belum punya video, karena Flow memberi nama file sendiri. Dialog menampilkan tebakan itu dan bisa dikoreksi;
+    satu gambar hanya untuk satu video. Video dipasang lewat `importClipMedia`, dan proses utama hanya menerima
+    path yang benar-benar dipilih di dialognya.
 
 - **Beberapa gambar dalam satu klip** (`Clip.shots`, panel *Gambar dalam klip* di `ClipShots.tsx`): klip diam bisa
   menampilkan 2 atau 3 gambar bergantian. Gambar ke-2/ke-3 dibuat dengan `generateShotImage` (job `image` dengan
