@@ -129,8 +129,8 @@ export function registerIpc(): void {
   handle('story:thumbnailIdeas', (projectId: string) => generateThumbnailIdeas(projectId))
   handle('story:hooks', (projectId: string) => generateHooks(projectId))
   handle('story:factCheck', (projectId: string) => generateFactCheck(projectId))
-  handle('generate:thumbnail', (projectId: string, prompt: string, characterIds: string[]) =>
-    generateThumbnailImage(projectId, String(prompt ?? ''), Array.isArray(characterIds) ? characterIds.map(String) : [])
+  handle('generate:thumbnail', (projectId: string, prompt: string, characterIds: string[], aspect?: string) =>
+    generateThumbnailImage(projectId, String(prompt ?? ''), Array.isArray(characterIds) ? characterIds.map(String) : [], aspect === '9:16' ? '9:16' : '16:9')
   )
   handle('assets:dataUrl', (assetId: string) => assetDataUrl(String(assetId)))
   handle('assets:saveAs', async (assetId: string, fileName: string, scale?: number) => {
@@ -153,7 +153,9 @@ export function registerIpc(): void {
     copyFileSync(src, res.filePath)
     return res.filePath
   })
-  handle('assets:saveThumbnail', (projectId: string, dataUrl: string, design: ThumbnailDesign) => saveThumbnail(projectId, String(dataUrl), design))
+  handle('assets:saveThumbnail', (projectId: string, dataUrl: string, design: ThumbnailDesign, format?: string) =>
+    saveThumbnail(projectId, String(dataUrl), design, format === 'shorts' ? 'shorts' : 'video')
+  )
   handle('assets:importThumbnailBackground', async (projectId: string) => {
     const win = BrowserWindow.getFocusedWindow()
     const res = await dialog.showOpenDialog(win!, {

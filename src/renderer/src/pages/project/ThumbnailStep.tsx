@@ -1,16 +1,16 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { Check, ImagePlus, Lightbulb, Plus, Save, Sparkles, Trash2, Upload } from 'lucide-react'
+import { Check, Download, ImagePlus, Lightbulb, Plus, Save, Sparkles, Trash2, Upload } from 'lucide-react'
 import { CAPTION_FONTS, getCaptionFont } from '@shared/captions'
 import { TEXT_COLORS } from '@shared/overlays'
-import type { Asset, ThumbnailDesign, ThumbnailIdea, ThumbnailPhoto, ThumbnailText } from '@shared/types'
+import { thumbnailVersions } from '@shared/thumbnails'
+import type { Asset, ThumbnailDesign, ThumbnailFormat, ThumbnailIdea, ThumbnailPhoto, ThumbnailText } from '@shared/types'
 import { AutoTextarea } from '../../components/AutoTextarea'
 import { CharacterAvatar } from '../../components/CharacterAvatar'
 import { Select } from '../../components/Select'
 import { Button, Progress, Segmented, Switch, cx, inputCls } from '../../components/ui'
 import { errorText } from '../../lib/format'
 import {
-  THUMB_H,
-  THUMB_W,
+  THUMB_SIZES,
   defaultThumbnailDesign,
   drawThumbnail,
   loadThumbnailFonts,
@@ -142,7 +142,14 @@ function Swatch({ color, on, label, onClick }: { color: string | null; on: boole
   )
 }
 
-/** Step 5: a YouTube thumbnail from a clip picture or a new one, with big title text the user can drag. */
+type DesignKey = 'thumbnail' | 'shortsThumbnail'
+
+const portrait = (a: Asset): boolean => (a.height ?? 0) > (a.width ?? 0)
+
+/**
+ * Step 5: a YouTube thumbnail from a clip picture or a new one, with big title text the user can drag. A 16:9
+ * project also gets a 9:16 one for its Shorts cut (Shorts tab); a 9:16 project's only thumbnail is the Shorts one.
+ */
 export function ThumbnailStep() {
   const { project, clips, characters, assets, jobs, updateEditor, upsertJob, flush } = useProject()
   const { toast } = useApp()
@@ -153,16 +160,31 @@ export function ThumbnailStep() {
   const [charIds, setCharIds] = useState<string[]>([])
   const [ideas, setIdeas] = useState<ThumbnailIdea[] | null>(null)
   const [busy, setBusy] = useState<'ideas' | 'save' | null>(null)
-  const [jobId, setJobId] = useState<string | null>(null)
+  // A background job fills the design it was started from, even when the user switched tabs meanwhile.
+  const [jobTarget, setJobTarget] = useState<{ id: string; key: DesignKey } | null>(null)
   const [fontsLoaded, setFontsLoaded] = useState(0)
+  const [tab, setTab] = useState<ThumbnailFormat>('video')
+
+  const vertical = project?.aspectRatio === '9:16'
+  const formatOf = (k: DesignKey): ThumbnailFormat => (vertical || k === 'shortsThumbnail' ? 'shorts' : 'video')
+  const key: DesignKey = !vertical && tab === 'shorts' ? 'shortsThumbnail' : 'thumbnail'
+  const format = formatOf(key)
+  const { w: W, h: H } = THUMB_SIZES[format]
 
   const firstImage = clips.find((c) => c.imageAssetId)?.imageAssetId ?? null
+  // A Shorts thumbnail starts from a 9:16 picture when the project has one (a clip's 9:16 version).
+  const firstPortrait =
+    Object.values(assets).find((a) => a.kind === 'image' && a.projectId === project?.id && !a.characterId && portrait(a))?.id ?? null
+  const defaultFor = (k: DesignKey): ThumbnailDesign =>
+    defaultThumbnailDesign(project?.title ?? '', (formatOf(k) === 'shorts' ? firstPortrait : null) ?? project?.coverAssetId ?? firstImage, formatOf(k))
+  const stored = project?.editor[key]
   const design: ThumbnailDesign = useMemo(
-    () => project?.editor.thumbnail ?? defaultThumbnailDesign(project?.title ?? '', project?.coverAssetId ?? firstImage),
-    [project?.editor.thumbnail, project?.title, project?.coverAssetId, firstImage]
+    () => stored ?? defaultFor(key),
+    [stored, key, project?.title, project?.coverAssetId, firstImage, firstPortrait]
   )
   const bg = useAssetImage(design.bgAssetId)
-  const setDesign = (patch: Partial<ThumbnailDesign>): void => updateEditor({ thumbnail: { ...design, ...patch } })
+  const writeDesign = (k: DesignKey, next: ThumbnailDesign): void => updateEditor(k === 'thumbnail' ? { thumbnail: next } : { shortsThumbnail: next })
+  const setDesign = (patch: Partial<ThumbnailDesign>): void => writeDesign(key, { ...design, ...patch })
   const setText = (id: string, patch: Partial<ThumbnailText>): void => setDesign({ texts: design.texts.map((t) => (t.id === id ? { ...t, ...patch } : t)) })
   const photos = design.photos ?? []
   const pics = useAssetImages(photos.map((p) => p.assetId))
@@ -179,54 +201,57 @@ export function ThumbnailStep() {
 
   useEffect(() => {
     const ctx = canvas.current?.getContext('2d')
-    if (ctx) drawThumbnail(ctx, THUMB_W, THUMB_H, design, bg, pics, selectedPhoto?.id ?? selected?.id)
-  }, [design, bg, pics, selected?.id, selectedPhoto?.id, fontsLoaded])
+    if (ctx) drawThumbnail(ctx, W, H, design, bg, pics, selectedPhoto?.id ?? selected?.id)
+  }, [design, bg, pics, selected?.id, selectedPhoto?.id, fontsLoaded, W, H])
 
   // A finished background job becomes the picture right away.
-  const job = jobId ? (jobs[jobId] ?? null) : null
+  const job = jobTarget ? (jobs[jobTarget.id] ?? null) : null
   useEffect(() => {
+    if (!jobTarget) return
     if (job?.status === 'done') {
-      if (job.resultAssetId) setDesign({ bgAssetId: job.resultAssetId })
+      if (job.resultAssetId) writeDesign(jobTarget.key, { ...(project?.editor[jobTarget.key] ?? defaultFor(jobTarget.key)), bgAssetId: job.resultAssetId })
       toast('success', 'Gambar latar baru siap.')
-      setJobId(null)
+      setJobTarget(null)
     } else if (job?.status === 'failed' || job?.status === 'canceled') {
       if (job.status === 'failed') toast('error', job.error ?? 'Gagal membuat gambar latar')
-      setJobId(null)
+      setJobTarget(null)
     }
   }, [job?.status])
 
   if (!project) return null
 
-  const versions = Object.values(assets)
-    .filter((a) => a.kind === 'thumbnail' && a.projectId === project.id)
-    .sort((a, b) => b.createdAt - a.createdAt)
+  const versions = thumbnailVersions(project, Object.values(assets), format)
   const chosen = versions.find((v) => v.id === design.chosenAssetId) ?? versions[0] ?? null
-  // Pictures made for the thumbnail first (newest first), then every clip picture in story order.
+  // Pictures made for the thumbnail first (newest first), then every clip picture in story order; Shorts put 9:16 ones first.
   const backgrounds: Asset[] = [
     ...Object.values(assets)
       .filter((a) => a.kind === 'image' && a.projectId === project.id && !a.clipId && !a.characterId)
       .sort((a, b) => b.createdAt - a.createdAt),
-    ...clips.map((c) => (c.imageAssetId ? assets[c.imageAssetId] : undefined)).filter((a): a is Asset => !!a)
-  ].filter((a, i, all) => all.findIndex((x) => x.id === a.id) === i)
+    ...clips.map((c) => (c.imageAssetId ? assets[c.imageAssetId] : undefined)).filter((a): a is Asset => !!a),
+    ...(format === 'shorts'
+      ? Object.values(assets).filter((a) => a.kind === 'image' && a.projectId === project.id && !a.characterId && portrait(a))
+      : [])
+  ]
+    .filter((a, i, all) => all.findIndex((x) => x.id === a.id) === i)
+    .sort((a, b) => (format === 'shorts' ? Number(portrait(b)) - Number(portrait(a)) : 0))
 
   const point = (e: React.PointerEvent<HTMLCanvasElement>): { x: number; y: number } => {
     const r = e.currentTarget.getBoundingClientRect()
-    return { x: ((e.clientX - r.left) / r.width) * THUMB_W, y: ((e.clientY - r.top) / r.height) * THUMB_H }
+    return { x: ((e.clientX - r.left) / r.width) * W, y: ((e.clientY - r.top) / r.height) * H }
   }
   const onPointerDown = (e: React.PointerEvent<HTMLCanvasElement>): void => {
     const ctx = e.currentTarget.getContext('2d')
     if (!ctx) return
     const p = point(e)
-    const pad = THUMB_H * 0.02
+    const pad = Math.min(W, H) * 0.02
     // The topmost item under the pointer wins: texts are drawn over photos, and later ones over earlier ones.
     const inside = (b: { x0: number; y0: number; x1: number; y1: number }): boolean =>
       p.x >= b.x0 - pad && p.x <= b.x1 + pad && p.y >= b.y0 - pad && p.y <= b.y1 + pad
-    const hit =
-      textBoxes(ctx, THUMB_W, THUMB_H, design).reverse().find(inside) ?? photoBoxes(THUMB_W, THUMB_H, design, pics).reverse().find(inside)
+    const hit = textBoxes(ctx, W, H, design).reverse().find(inside) ?? photoBoxes(W, H, design, pics).reverse().find(inside)
     if (!hit) return
     const item = design.texts.find((x) => x.id === hit.id) ?? photos.find((x) => x.id === hit.id)!
     setSelectedId(hit.id)
-    drag.current = { id: hit.id, dx: p.x / THUMB_W - item.x, dy: p.y / THUMB_H - item.y }
+    drag.current = { id: hit.id, dx: p.x / W - item.x, dy: p.y / H - item.y }
     e.currentTarget.setPointerCapture(e.pointerId)
   }
   const onPointerMove = (e: React.PointerEvent<HTMLCanvasElement>): void => {
@@ -235,11 +260,11 @@ export function ThumbnailStep() {
     if (!d || !ctx) return
     const p = point(e)
     // Store the position the drawing will use (the block stays inside the frame), so dragging back has no dead zone.
-    const box = [...textBoxes(ctx, THUMB_W, THUMB_H, design), ...photoBoxes(THUMB_W, THUMB_H, design, pics)].find((b) => b.id === d.id)
-    const hw = box ? (box.x1 - box.x0) / 2 / THUMB_W + 0.01 : 0.02
-    const hh = box ? (box.y1 - box.y0) / 2 / THUMB_H + 0.01 : 0.02
+    const box = [...textBoxes(ctx, W, H, design), ...photoBoxes(W, H, design, pics)].find((b) => b.id === d.id)
+    const hw = box ? (box.x1 - box.x0) / 2 / W + 0.01 : 0.02
+    const hh = box ? (box.y1 - box.y0) / 2 / H + 0.01 : 0.02
     const keep = (v: number, half: number): number => (half >= 0.5 ? 0.5 : Math.min(1 - half, Math.max(half, v)))
-    const at = { x: keep(p.x / THUMB_W - d.dx, hw), y: keep(p.y / THUMB_H - d.dy, hh) }
+    const at = { x: keep(p.x / W - d.dx, hw), y: keep(p.y / H - d.dy, hh) }
     if (photos.some((x) => x.id === d.id)) setPhoto(d.id, at)
     else setText(d.id, at)
   }
@@ -257,7 +282,7 @@ export function ThumbnailStep() {
   }
 
   const applyIdea = (idea: ThumbnailIdea): void => {
-    const first = design.texts[0] ?? newThumbnailText('')
+    const first = design.texts[0] ?? newThumbnailText('', format === 'shorts' ? 0.2 : 0.3, format)
     setDesign({ texts: [{ ...first, text: twoLines(idea.text) }, ...design.texts.slice(1)] })
     setSelectedId(first.id)
     setPrompt(idea.prompt)
@@ -268,9 +293,9 @@ export function ThumbnailStep() {
   const generate = async (): Promise<void> => {
     try {
       await flush()
-      const j = await window.api.generate.thumbnail(project.id, prompt, charIds)
+      const j = await window.api.generate.thumbnail(project.id, prompt, charIds, format === 'shorts' ? '9:16' : '16:9')
       upsertJob(j)
-      setJobId(j.id)
+      setJobTarget({ id: j.id, key })
     } catch (e) {
       toast('error', errorText(e))
     }
@@ -292,9 +317,14 @@ export function ThumbnailStep() {
       // Every photo is drawn into the saved file, also one whose picture had not finished loading on screen.
       await Promise.all(photos.map((p) => loadAssetImage(p.assetId).catch(() => null)))
       const loaded: PhotoImages = Object.fromEntries(photos.map((p) => [p.assetId, images.get(p.assetId)]))
-      const a = await window.api.assets.saveThumbnail(project.id, renderThumbnail(design, bg, loaded), design)
+      const a = await window.api.assets.saveThumbnail(project.id, renderThumbnail(design, bg, loaded, format), design, format)
       setDesign({ chosenAssetId: a.id })
-      toast('success', 'Thumbnail tersimpan. Versi ini ikut disimpan di samping video saat ekspor.')
+      toast(
+        'success',
+        key === 'shortsThumbnail'
+          ? 'Thumbnail Shorts tersimpan. Klik Unduh untuk memakainya, atau ekspor dengan paket upload (ikut tersimpan sebagai -shorts-thumbnail).'
+          : 'Thumbnail tersimpan. Versi ini ikut disimpan di samping video saat ekspor.'
+      )
     } catch (e) {
       toast('error', errorText(e))
     } finally {
@@ -308,10 +338,20 @@ export function ThumbnailStep() {
     setSelectedId(null)
   }
 
+  const download = async (v: Asset): Promise<void> => {
+    try {
+      const name = project.title.replace(/[\\/:*?"<>|]+/g, '').trim() || 'thumbnail'
+      const saved = await window.api.assets.saveAs(v.id, `${name}-${format === 'shorts' ? 'shorts-' : ''}thumbnail.jpg`)
+      if (saved) toast('success', 'Thumbnail tersimpan di komputer.')
+    } catch (e) {
+      toast('error', errorText(e))
+    }
+  }
+
   const addPhoto = (assetId: string): void => {
-    const p = newThumbnailPhoto(assetId)
-    // A second photo goes to the other side, so it does not land on top of the first.
-    const placed = photos.length % 2 === 1 ? { ...p, x: 0.24 } : p
+    const p = newThumbnailPhoto(assetId, format)
+    // A second photo goes to the other side (below, in a Shorts frame), so it does not land on top of the first.
+    const placed = photos.length % 2 === 1 ? { ...p, ...(format === 'shorts' ? { y: 0.74 } : { x: 0.24 }) } : p
     setDesign({ photos: [...photos, placed] })
     setSelectedId(placed.id)
   }
@@ -326,8 +366,8 @@ export function ThumbnailStep() {
   }
 
   const addText = (): void => {
-    const t = newThumbnailText('Teks baru', 0.62)
-    setDesign({ texts: [...design.texts, { ...t, size: 0.1, font: selected?.font ?? t.font }] })
+    const t = newThumbnailText('Teks baru', format === 'shorts' ? 0.34 : 0.62, format)
+    setDesign({ texts: [...design.texts, { ...t, size: format === 'shorts' ? 0.045 : 0.1, font: selected?.font ?? t.font }] })
     setSelectedId(t.id)
   }
 
@@ -338,31 +378,59 @@ export function ThumbnailStep() {
           <div className="flex flex-col gap-1">
             <p className="text-[13px] font-semibold text-accent">Langkah 5 dari 5</p>
             <h1 className="font-display text-3xl font-bold">Thumbnail</h1>
-            <p className="text-sm text-ink-2">Geser teks dan foto langsung di gambar. Ukuran akhir 1280×720, di bawah batas 2 MB YouTube.</p>
+            <p className="text-sm text-ink-2">
+              Geser teks dan foto langsung di gambar. Ukuran akhir {W}×{H}, di bawah batas 2 MB YouTube.
+              {format === 'shorts' && ' Taruh judul di bagian atas: bagian bawah Shorts tertutup judul video dan tombol.'}
+            </p>
           </div>
           <Button variant="primary" size="lg" icon={<Save className="size-[18px]" />} loading={busy === 'save'} onClick={() => void save()}>
-            Simpan thumbnail
+            {key === 'shortsThumbnail' ? 'Simpan thumbnail Shorts' : 'Simpan thumbnail'}
           </Button>
         </div>
+        {!vertical && (
+          <Segmented
+            value={tab}
+            onChange={(v) => {
+              setTab(v)
+              setSelectedId(null)
+            }}
+            options={[
+              { id: 'video', label: 'Video 16:9' },
+              { id: 'shorts', label: 'Shorts 9:16' }
+            ]}
+            className="self-start"
+          />
+        )}
         <canvas
+          key={format}
           ref={canvas}
-          width={THUMB_W}
-          height={THUMB_H}
+          width={W}
+          height={H}
           onPointerDown={onPointerDown}
           onPointerMove={onPointerMove}
           onPointerUp={() => (drag.current = null)}
           onPointerCancel={() => (drag.current = null)}
           aria-label="Pratinjau thumbnail"
-          className="aspect-video w-full cursor-move rounded-xl border-[1.5px] border-ink bg-ink"
+          className={cx(
+            'cursor-move rounded-xl border-[1.5px] border-ink bg-ink',
+            format === 'shorts' ? 'aspect-[9/16] h-[min(72vh,760px)] w-auto shrink-0 self-center' : 'aspect-video w-full'
+          )}
         />
         {/* YouTube often shows thumbnails small; this checks the title still reads at that size. */}
         <div className="flex items-start gap-4">
           <div className="flex flex-col gap-1">
-            <span className="text-xs text-muted">Ukuran kecil (daftar rekomendasi)</span>
-            <MiniPreview design={design} bg={bg} pics={pics} fontsLoaded={fontsLoaded} />
+            <span className="text-xs text-muted">{format === 'shorts' ? 'Ukuran kecil (rak Shorts)' : 'Ukuran kecil (daftar rekomendasi)'}</span>
+            <MiniPreview design={design} bg={bg} pics={pics} fontsLoaded={fontsLoaded} format={format} />
           </div>
           <div className="flex min-w-0 flex-1 flex-col gap-1.5">
-            <span className="text-sm font-semibold">Versi tersimpan</span>
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-sm font-semibold">Versi tersimpan</span>
+              {chosen && (
+                <Button size="sm" icon={<Download className="size-4" />} onClick={() => void download(chosen)}>
+                  Unduh
+                </Button>
+              )}
+            </div>
             {versions.length === 0 ? (
               <p className="text-[13px] text-muted">Belum ada. Klik Simpan thumbnail; versi yang dipilih ikut tersimpan di samping video saat ekspor.</p>
             ) : (
@@ -373,9 +441,13 @@ export function ThumbnailStep() {
                     type="button"
                     onClick={() => openVersion(v)}
                     title={v.id === chosen?.id ? 'Dipakai saat ekspor' : 'Buka versi ini'}
-                    className={cx('relative w-[132px] overflow-hidden rounded-lg', v.id === chosen?.id ? 'border-2 border-accent' : 'border border-line-2 opacity-85 hover:opacity-100')}
+                    className={cx(
+                      'relative overflow-hidden rounded-lg',
+                      format === 'shorts' ? 'w-[72px]' : 'w-[132px]',
+                      v.id === chosen?.id ? 'border-2 border-accent' : 'border border-line-2 opacity-85 hover:opacity-100'
+                    )}
                   >
-                    <img src={v.url} alt="" className="aspect-video w-full object-cover" />
+                    <img src={v.url} alt="" className={cx('w-full object-cover', format === 'shorts' ? 'aspect-[9/16]' : 'aspect-video')} />
                     <span className="absolute left-1 top-1 rounded bg-ink/80 px-1.5 text-[11px] font-semibold text-paper">v{versions.length - i}</span>
                     {v.id === chosen?.id && <span className="absolute bottom-1 right-1 rounded bg-accent px-1.5 text-[11px] font-semibold text-paper">Dipakai</span>}
                   </button>
@@ -475,7 +547,7 @@ export function ThumbnailStep() {
           <Slider label="Perbesar" value={design.zoom} min={1} max={2.5} step={0.05} onChange={(v) => setDesign({ zoom: v })} format={(v) => `${v.toFixed(2)}×`} />
           <Slider label="Geser kiri–kanan" value={design.focusX} min={0} max={1} step={0.01} onChange={(v) => setDesign({ focusX: v })} format={(v) => `${Math.round(v * 100)}%`} />
           <Slider label="Geser atas–bawah" value={design.focusY} min={0} max={1} step={0.01} onChange={(v) => setDesign({ focusY: v })} format={(v) => `${Math.round(v * 100)}%`} />
-          <Slider label="Gelap sisi kiri" value={design.shade} min={0} max={1} step={0.05} onChange={(v) => setDesign({ shade: v })} format={(v) => `${Math.round(v * 100)}%`} />
+          <Slider label={format === 'shorts' ? 'Gelap sisi atas' : 'Gelap sisi kiri'} value={design.shade} min={0} max={1} step={0.05} onChange={(v) => setDesign({ shade: v })} format={(v) => `${Math.round(v * 100)}%`} />
         </Section>
 
         <Section
@@ -653,15 +725,39 @@ export function ThumbnailStep() {
   )
 }
 
-/** The same drawing at the size YouTube shows on its home page, to check the title still reads. */
-function MiniPreview({ design, bg, pics, fontsLoaded }: { design: ThumbnailDesign; bg: HTMLImageElement | null; pics: PhotoImages; fontsLoaded: number }) {
+/** The same drawing at the size YouTube shows on its home page (or its Shorts shelf), to check the title still reads. */
+function MiniPreview({
+  design,
+  bg,
+  pics,
+  fontsLoaded,
+  format
+}: {
+  design: ThumbnailDesign
+  bg: HTMLImageElement | null
+  pics: PhotoImages
+  fontsLoaded: number
+  format: ThumbnailFormat
+}) {
   const ref = useRef<HTMLCanvasElement>(null)
+  const { w, h } = THUMB_SIZES[format]
+  // Drawn at twice the shown size so it stays sharp on high-density screens.
+  const [cw, ch] = format === 'shorts' ? [162, 288] : [336, 189]
   useEffect(() => {
     const ctx = ref.current?.getContext('2d')
     if (!ctx) return
     ctx.setTransform(1, 0, 0, 1, 0, 0)
-    ctx.scale(336 / THUMB_W, 189 / THUMB_H)
-    drawThumbnail(ctx, THUMB_W, THUMB_H, design, bg, pics)
-  }, [design, bg, pics, fontsLoaded])
-  return <canvas ref={ref} width={336} height={189} className="h-[94px] w-[168px] rounded-md border border-line-2" aria-label="Pratinjau kecil" />
+    ctx.scale(cw / w, ch / h)
+    drawThumbnail(ctx, w, h, design, bg, pics)
+  }, [design, bg, pics, fontsLoaded, format])
+  return (
+    <canvas
+      key={format}
+      ref={ref}
+      width={cw}
+      height={ch}
+      className={cx('rounded-md border border-line-2', format === 'shorts' ? 'h-[144px] w-[81px]' : 'h-[94px] w-[168px]')}
+      aria-label="Pratinjau kecil"
+    />
+  )
 }

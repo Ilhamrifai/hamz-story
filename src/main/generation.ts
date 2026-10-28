@@ -567,10 +567,12 @@ function thumbnailPrompt(
   chars: Character[],
   refNames: string[],
   limit: number,
-  styleRefs = 0
+  styleRefs = 0,
+  aspect: AspectRatio = '16:9'
 ): string {
   const style = getStyle(project.styleId)
-  const parts = [`YouTube thumbnail picture, 16:9.\n${prompt.trim()}`]
+  const shorts = aspect === '9:16'
+  const parts = [`${shorts ? 'YouTube Shorts cover picture, vertical 9:16' : 'YouTube thumbnail picture, 16:9'}.\n${prompt.trim()}`]
   if (chars.length)
     parts.push(
       `Recurring characters. ${figureRule(style) ?? `Keep each one's body, face, hair and outfit exactly as described${refNames.length ? ' and as on their reference sheet' : ''}.`}\n${chars.map(characterLine).join('\n')}`
@@ -579,7 +581,10 @@ function thumbnailPrompt(
     parts.push(`Reference images are character sheets, in this order: ${refNames.join(', ')}. Do not copy the sheet layout, poses or plain background.`)
   if (styleRefs) parts.push(styleRefRule(styleRefs))
   parts.push(
-    'Composition: one clear focal subject with a strong, readable emotion, high contrast and saturated colors that still read at a small size. Keep the left third calmer, a big title is added there later.',
+    'Composition: one clear focal subject with a strong, readable emotion, high contrast and saturated colors that still read at a small size. ' +
+      (shorts
+        ? 'Keep the top quarter calmer, a big title is added there later, and keep the subject above the bottom fifth, which the Shorts player covers.'
+        : 'Keep the left third calmer, a big title is added there later.'),
     `Art style: ${style.prompt}`,
     'No text, no letters, no logos.'
   )
@@ -587,8 +592,8 @@ function thumbnailPrompt(
   return full.length <= limit ? full : [prompt.trim(), chars.map(characterLine).join('; '), style.prompt].filter(Boolean).join('\n\n')
 }
 
-/** A new thumbnail background (16:9) from a prompt; the job's result asset is the picture. */
-export function generateThumbnailImage(projectId: string, prompt: string, characterIds: string[]): Job {
+/** A new thumbnail background (16:9, or 9:16 for Shorts) from a prompt; the job's result asset is the picture. */
+export function generateThumbnailImage(projectId: string, prompt: string, characterIds: string[], aspect: AspectRatio = '16:9'): Job {
   if (!prompt.trim()) throw new Error('Tulis dulu prompt gambar thumbnail-nya.')
   const project = getProject(projectId)
   const pick = (): Character[] => charactersOf(projectId).filter((c) => characterIds.includes(c.id))
@@ -597,7 +602,7 @@ export function generateThumbnailImage(projectId: string, prompt: string, charac
     return startOpenAiImage(job, async (ctx) => {
       const chars = pick()
       const refs = await pictureRefs(await openaiImage.referenceLimit(), project, chars, ctx.signal, 'data')
-      return { prompt: thumbnailPrompt(project, prompt, chars, refs.names, OPENAI_PROMPT_LIMIT, refs.styleCount), aspect: '16:9', refs: refs.urls }
+      return { prompt: thumbnailPrompt(project, prompt, chars, refs.names, OPENAI_PROMPT_LIMIT, refs.styleCount, aspect), aspect, refs: refs.urls }
     })
   }
   const job = insertJob({ projectId, kind: 'image', provider: 'higgsfield' })
@@ -605,8 +610,8 @@ export function generateThumbnailImage(projectId: string, prompt: string, charac
     const model = getImageModel(project.imageModel)
     const chars = pick()
     const refs = await pictureRefs(maxRefs(model), project, chars, ctx.signal, 'higgsfield')
-    const full = thumbnailPrompt(project, prompt, chars, refs.names, promptLimit(model), refs.styleCount)
-    return { endpoint: model.id, body: imageBody(model, full, '16:9', refs.urls), payload: { target: 'thumbnail', model: model.id, prompt: full } }
+    const full = thumbnailPrompt(project, prompt, chars, refs.names, promptLimit(model), refs.styleCount, aspect)
+    return { endpoint: model.id, body: imageBody(model, full, aspect, refs.urls), payload: { target: 'thumbnail', model: model.id, prompt: full } }
   })
 }
 

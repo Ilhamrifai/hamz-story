@@ -128,7 +128,8 @@ Aturan edit (`renderer/src/pages/project/editor/Timeline.tsx`):
 ## Thumbnail (langkah 5, `ThumbnailStep.tsx`)
 
 - Digambar di renderer oleh **satu** fungsi canvas (`drawThumbnail` di `renderer/src/lib/thumbnail.ts`) untuk
-  pratinjau, pratinjau kecil, dan file akhir (`renderThumbnail`, 1280×720 JPEG di bawah 2 MB). Jadi tidak ada aturan
+  pratinjau, pratinjau kecil, dan file akhir (`renderThumbnail`, JPEG 1280×720 atau 1080×1920 untuk Shorts, di bawah
+  2 MB). Jadi tidak ada aturan
   gambar yang ditulis dua kali; main hanya menyimpan file (`saveThumbnail` di `main/thumbnail.ts`).
 - Gambar latar masuk ke canvas sebagai data URL (IPC `assets:dataUrl`), bukan `studio://`: gambar dari origin lain
   membuat canvas "tainted" sehingga tidak bisa disimpan, dan membuka protokol itu untuk semua origin berarti file
@@ -138,9 +139,19 @@ Aturan edit (`renderer/src/pages/project/editor/Timeline.tsx`):
 - Foto kecil (`ThumbnailDesign.photos`, `ThumbnailPhoto`): gambar proyek atau file impor, bulat (potongan persegi)
   atau kotak tumpul (rasio gambarnya), dengan bingkai berwarna dan bayangan. Digambar di bawah teks (`drawPhotos`), bisa
   digeser seperti teks (`photoBoxes`), dan ikut dipetakan ulang saat proyek diduplikat.
-- Latar baru dari prompt: `generateThumbnailImage` (16:9, lewat Higgsfield atau endpoint OpenAI, dengan lembar
-  karakter sebagai referensi bila modelnya mendukung). Ide teks + prompt: `generateThumbnailIdeas` (LLM, 3 ide).
-- Saat ekspor dengan paket upload, versi terpilih (atau yang terbaru) disalin ke `<nama>-thumbnail.jpg`.
+- Latar baru dari prompt: `generateThumbnailImage` (16:9, atau 9:16 untuk Shorts, lewat Higgsfield atau endpoint
+  OpenAI, dengan lembar karakter sebagai referensi bila modelnya mendukung). Ide teks + prompt:
+  `generateThumbnailIdeas` (LLM, 3 ide).
+- **Thumbnail Shorts**: proyek 16:9 punya tab *Video 16:9* dan *Shorts 9:16*. Desain Shorts disimpan terpisah di
+  `editor.shortsThumbnail` dan dirender 1080×1920 (`THUMB_SIZES`). Proyek 9:16 hanya punya satu thumbnail
+  (`editor.thumbnail`) dengan ukuran 1080×1920. Di frame tegak, ukuran teks bawaan lebih kecil (ukuran relatif tinggi
+  frame), judul di tengah atas, dan gradasi gelap mulai dari atas. Alasannya: bagian bawah Shorts tertutup judul dan
+  tombol pemutar.
+- Versi tersimpan dibedakan dari orientasi file (`thumbnailVersions` di `shared/thumbnails.ts`, dipakai langkah 5 dan
+  ekspor): di proyek 16:9, versi tegak milik Shorts.
+- Saat ekspor dengan paket upload, versi terpilih (atau yang terbaru) disalin ke `<nama>-thumbnail.jpg`, dan untuk
+  proyek 16:9 versi Shorts-nya ke `<nama>-shorts-thumbnail.jpg`. Tombol **Unduh** menyimpan versi terpilih di mana
+  saja.
 
 ## Menambah fitur di editor: daftar periksa
 

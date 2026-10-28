@@ -32,6 +32,7 @@ import type {
   ShotEdit,
   TaskProgress,
   ThumbnailDesign,
+  ThumbnailFormat,
   ThumbnailIdea,
   TtsProvider,
   UpscalerStatus,
@@ -98,8 +99,8 @@ export interface StudioApi {
     clipVideo(clipId: string): Promise<Job>
     clipTts(clipId: string): Promise<Job>
     characterSheet(characterId: string): Promise<Job>
-    /** A 16:9 thumbnail background from a prompt, with these characters' sheets as references; the job's result is the picture. */
-    thumbnail(projectId: string, prompt: string, characterIds: string[]): Promise<Job>
+    /** A thumbnail background (16:9, or 9:16 for Shorts) from a prompt, with these characters' sheets as references; the job's result is the picture. */
+    thumbnail(projectId: string, prompt: string, characterIds: string[], aspect?: AspectRatio): Promise<Job>
     missingImages(projectId: string): Promise<Job[]>
     /** An AI video for every clip that has an image but no video yet. */
     missingVideos(projectId: string): Promise<Job[]>
@@ -164,7 +165,7 @@ export interface StudioApi {
     /** A picture from disk as a thumbnail background; null when the dialog is canceled. */
     importThumbnailBackground(projectId: string): Promise<Asset | null>
     /** Stores a finished thumbnail (JPEG/PNG data URL) as a new version with its design. */
-    saveThumbnail(projectId: string, dataUrl: string, design: ThumbnailDesign): Promise<Asset>
+    saveThumbnail(projectId: string, dataUrl: string, design: ThumbnailDesign, format?: ThumbnailFormat): Promise<Asset>
   }
   settings: {
     get(): Promise<AppSettings>

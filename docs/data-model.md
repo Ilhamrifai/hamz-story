@@ -131,16 +131,17 @@ Narasi dianggap **basi** (perlu direkam ulang) kalau `asset.prompt` berbeda dari
 | `voiceFx` | efek suara narator: `natural` (bawaan), `jernih`, `podcast`, `dramatis` (lihat `shared/voiceFx.ts`) |
 | `overlays` | logo/gambar dan teks di atas video (`Overlay[]`) |
 | `musicPrompt` | prompt musik AI terakhir (untuk Suno dll.) |
-| `thumbnail` | desain thumbnail langkah 5 (`ThumbnailDesign`): latar (`bgAssetId`, `zoom`, `focusX/Y`, `shade`), teks (`ThumbnailText[]`), dan versi yang dipakai saat ekspor (`chosenAssetId`) |
+| `thumbnail` | desain thumbnail langkah 5 (`ThumbnailDesign`): latar (`bgAssetId`, `zoom`, `focusX/Y`, `shade`), teks (`ThumbnailText[]`), dan versi yang dipakai saat ekspor (`chosenAssetId`). Di proyek 9:16 ini thumbnail Shorts |
+| `shortsThumbnail` | desain kedua untuk proyek 16:9: thumbnail Shorts 9:16 (bentuknya sama dengan `thumbnail`) |
 | `creativeVisuals` | sakelar *Visual kreatif* langkah Naskah: rencana visual boleh membuat gambar perbandingan/peta/diagram berlabel (`shared/layouts.ts`); kosong = semua gambar tanpa teks |
 | `factCheck` | hasil cek fakta terakhir (`FactCheck`): klaim per adegan dengan `verdict`, `query`, dan `source`/`done` yang diisi pengguna. Sumber yang diisi masuk paket upload |
 
 Properti opsional baru di `EditorSettings` tidak butuh migrasi; berikan nilai bawaan saat dibaca (`?? 0`).
-`duplicateProject` memetakan ulang ID aset di dalam `EditorSettings` (`musicAssetId`, overlay gambar, `thumbnail`) ke
+`duplicateProject` memetakan ulang ID aset di dalam `EditorSettings` (`musicAssetId`, overlay gambar, `thumbnail`, `shortsThumbnail`) ke
 salinannya; ID aset baru di sini harus ikut dipetakan di sana.
 
-Aset `kind = 'thumbnail'` adalah versi thumbnail yang disimpan (JPG 1280×720 di `thumbnails/`), dengan desainnya di
-`meta.design`. Gambar latar yang dibuat atau diimpor untuk thumbnail adalah aset `image` tanpa `clipId`/`characterId`.
+Aset `kind = 'thumbnail'` adalah versi thumbnail yang disimpan (JPG 1280×720, atau 1080×1920 untuk Shorts, di
+`thumbnails/`), dengan desainnya di `meta.design`. Di proyek 16:9, versi tegak adalah milik Shorts (`thumbnailVersions`). Gambar latar yang dibuat atau diimpor untuk thumbnail adalah aset `image` tanpa `clipId`/`characterId`.
 
 ## Pengaturan aplikasi (`AppSettings`, tabel `settings`)
 

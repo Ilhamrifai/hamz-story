@@ -16,7 +16,8 @@ import type {
   Project,
   ProjectBundle,
   ProjectSnapshot,
-  ProjectSummary
+  ProjectSummary,
+  ThumbnailDesign
 } from '@shared/types'
 import { visualSourceOf } from '@shared/script'
 import { toCameraFocus } from '@shared/motion'
@@ -406,22 +407,21 @@ export function duplicateProject(id: string): ProjectSummary {
         focusJson(c.cropPos)
       )
     }
-    // Editor settings name assets too (music, logo overlays, thumbnail); point them at the copies.
+    // Editor settings name assets too (music, logo overlays, thumbnails); point them at the copies.
     const e = src.project.editor
+    const thumb = (t: ThumbnailDesign | undefined): ThumbnailDesign | undefined =>
+      t && {
+        ...t,
+        bgAssetId: mapId(t.bgAssetId),
+        chosenAssetId: mapId(t.chosenAssetId),
+        photos: t.photos?.map((p) => ({ ...p, assetId: mapId(p.assetId) ?? p.assetId }))
+      }
     const editor: EditorSettings = {
       ...e,
       musicAssetId: mapId(e.musicAssetId),
       overlays: e.overlays.map((o) => (o.kind === 'image' ? { ...o, assetId: mapId(o.assetId) ?? o.assetId } : o)),
-      ...(e.thumbnail
-        ? {
-            thumbnail: {
-              ...e.thumbnail,
-              bgAssetId: mapId(e.thumbnail.bgAssetId),
-              chosenAssetId: mapId(e.thumbnail.chosenAssetId),
-              photos: e.thumbnail.photos?.map((p) => ({ ...p, assetId: mapId(p.assetId) ?? p.assetId }))
-            }
-          }
-        : {})
+      ...(e.thumbnail ? { thumbnail: thumb(e.thumbnail) } : {}),
+      ...(e.shortsThumbnail ? { shortsThumbnail: thumb(e.shortsThumbnail) } : {})
     }
     db.prepare('UPDATE projects SET editor_json = ? WHERE id = ?').run(JSON.stringify(editor), newId)
   })()

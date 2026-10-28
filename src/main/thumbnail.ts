@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto'
 import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { basename, dirname, extname } from 'node:path'
-import type { Asset, ProjectBundle, ThumbnailDesign } from '@shared/types'
+import { thumbnailVersions } from '@shared/thumbnails'
+import type { Asset, ProjectBundle, ThumbnailDesign, ThumbnailFormat } from '@shared/types'
 import { emit } from './events'
 import { IMPORT_EXTENSIONS } from './generation'
 import { assetAbsPath } from './paths'
@@ -28,7 +29,7 @@ export function assetDataUrl(assetId: string): string {
 }
 
 /** A finished thumbnail from the canvas, kept as a version with the design it was made from. */
-export function saveThumbnail(projectId: string, dataUrl: string, design: ThumbnailDesign): Asset {
+export function saveThumbnail(projectId: string, dataUrl: string, design: ThumbnailDesign, format: ThumbnailFormat = 'video'): Asset {
   getProject(projectId)
   const m = /^data:image\/(jpeg|png);base64,([A-Za-z0-9+/=]+)$/.exec(dataUrl)
   if (!m) throw new Error('Thumbnail tidak valid')
@@ -42,8 +43,9 @@ export function saveThumbnail(projectId: string, dataUrl: string, design: Thumbn
     provider: 'local',
     prompt: design.texts.map((t) => t.text.trim()).filter(Boolean).join(' · ') || 'thumbnail',
     localPath: rel,
-    width: 1280,
-    height: 720,
+    // The orientation tells a 16:9 project's Shorts versions from its video ones (thumbnailVersions).
+    width: format === 'shorts' ? 1080 : 1280,
+    height: format === 'shorts' ? 1920 : 720,
     meta: { design }
   })
   emit.asset(asset)
@@ -67,19 +69,26 @@ export async function importThumbnailBackground(projectId: string, src: string):
   return asset
 }
 
-/** The version chosen in Step 5, or the newest one. */
-export function chosenThumbnail(bundle: ProjectBundle): Asset | null {
-  const versions = bundle.assets.filter((a) => a.kind === 'thumbnail').sort((a, b) => b.createdAt - a.createdAt)
-  return versions.find((a) => a.id === bundle.project.editor.thumbnail?.chosenAssetId) ?? versions[0] ?? null
+/** The version chosen in Step 5 for this format, or the newest one. */
+export function chosenThumbnail(bundle: ProjectBundle, format: ThumbnailFormat = 'video'): Asset | null {
+  const versions = thumbnailVersions(bundle.project, bundle.assets, format)
+  const design = format === 'shorts' && bundle.project.aspectRatio === '16:9' ? bundle.project.editor.shortsThumbnail : bundle.project.editor.thumbnail
+  return versions.find((a) => a.id === design?.chosenAssetId) ?? versions[0] ?? null
 }
 
-/** Copies the chosen thumbnail next to an exported video; returns its file name, or null when there is none. */
+/**
+ * Copies the chosen thumbnail next to an exported video (and a 16:9 project's Shorts one as -shorts-thumbnail);
+ * returns the video thumbnail's file name, or null when there is none.
+ */
 export function copyThumbnailNextTo(bundle: ProjectBundle, videoPath: string): string | null {
-  const t = chosenThumbnail(bundle)
-  if (!t) return null
-  const src = assetAbsPath(t.projectId, t.localPath)
-  if (!existsSync(src)) return null
-  const out = videoPath.replace(/\.mp4$/i, '') + `-thumbnail${extname(t.localPath).toLowerCase()}`
-  copyFileSync(src, out)
-  return basename(out)
+  const copy = (t: Asset | null, suffix: string): string | null => {
+    if (!t) return null
+    const src = assetAbsPath(t.projectId, t.localPath)
+    if (!existsSync(src)) return null
+    const out = videoPath.replace(/\.mp4$/i, '') + `-${suffix}${extname(t.localPath).toLowerCase()}`
+    copyFileSync(src, out)
+    return basename(out)
+  }
+  if (bundle.project.aspectRatio === '16:9') copy(chosenThumbnail(bundle, 'shorts'), 'shorts-thumbnail')
+  return copy(chosenThumbnail(bundle), 'thumbnail')
 }

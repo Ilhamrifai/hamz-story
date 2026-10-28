@@ -1,18 +1,22 @@
 import { getCaptionFont } from '@shared/captions'
-import type { ThumbnailDesign, ThumbnailPhoto, ThumbnailText } from '@shared/types'
+import type { ThumbnailDesign, ThumbnailFormat, ThumbnailPhoto, ThumbnailText } from '@shared/types'
 
 /**
  * Thumbnail drawing. The preview canvas and the saved file both go through drawThumbnail, so what the user sees
  * is exactly what YouTube gets.
  */
 
-// YouTube's recommended thumbnail size; files must stay under 2 MB.
-export const THUMB_W = 1280
-export const THUMB_H = 720
+// YouTube's recommended sizes (a video, and a Short's full-screen frame); files must stay under 2 MB.
+export const THUMB_SIZES: Record<ThumbnailFormat, { w: number; h: number }> = { video: { w: 1280, h: 720 }, shorts: { w: 1080, h: 1920 } }
 export const THUMB_MAX_BYTES = 2 * 1024 * 1024
 
-export function newThumbnailText(text: string, y = 0.3): ThumbnailText {
-  return { id: crypto.randomUUID(), text, font: 'anton', size: 0.17, color: '#FFFFFF', outline: '#1F1D1A', x: 0.3, y, uppercase: true }
+/**
+ * A new text block. Text size is a fraction of the frame height, so a tall Shorts frame needs a much smaller one;
+ * its title sits centered in the top part, as the Shorts player covers the bottom with the title and buttons.
+ */
+export function newThumbnailText(text: string, y = 0.3, format: ThumbnailFormat = 'video'): ThumbnailText {
+  const t: ThumbnailText = { id: crypto.randomUUID(), text, font: 'anton', size: 0.17, color: '#FFFFFF', outline: '#1F1D1A', x: 0.3, y, uppercase: true }
+  return format === 'shorts' ? { ...t, size: 0.075, x: 0.5 } : t
 }
 
 /** More than two words go on two short lines, so the title can stay big. Text that already has line breaks is kept. */
@@ -24,10 +28,11 @@ export function twoLines(text: string): string {
   return `${words.slice(0, half).join(' ')}\n${words.slice(half).join(' ')}`
 }
 
-export function defaultThumbnailDesign(title: string, bgAssetId: string | null): ThumbnailDesign {
+export function defaultThumbnailDesign(title: string, bgAssetId: string | null, format: ThumbnailFormat = 'video'): ThumbnailDesign {
   // A thumbnail title works best as a few big words, not the whole video title.
   const text = twoLines(title.trim().split(/\s+/).slice(0, 4).join(' '))
-  return { bgAssetId, zoom: 1, focusX: 0.5, focusY: 0.5, shade: 0.5, texts: [newThumbnailText(text || 'Judul')], chosenAssetId: null }
+  const first = newThumbnailText(text || 'Judul', format === 'shorts' ? 0.2 : 0.3, format)
+  return { bgAssetId, zoom: 1, focusX: 0.5, focusY: 0.5, shade: 0.5, texts: [first], chosenAssetId: null }
 }
 
 function fontOf(t: ThumbnailText, px: number): string {
@@ -76,8 +81,9 @@ export function textBoxes(ctx: CanvasRenderingContext2D, w: number, h: number, d
 /** Loaded pictures of the thumbnail's photos, by asset id. */
 export type PhotoImages = Record<string, HTMLImageElement | undefined>
 
-export function newThumbnailPhoto(assetId: string): ThumbnailPhoto {
-  return { id: crypto.randomUUID(), assetId, x: 0.76, y: 0.58, size: 0.28, shape: 'circle', border: '#FFFFFF' }
+export function newThumbnailPhoto(assetId: string, format: ThumbnailFormat = 'video'): ThumbnailPhoto {
+  const p: ThumbnailPhoto = { id: crypto.randomUUID(), assetId, x: 0.76, y: 0.58, size: 0.28, shape: 'circle', border: '#FFFFFF' }
+  return format === 'shorts' ? { ...p, x: 0.5, y: 0.52, size: 0.5 } : p
 }
 
 /** A photo's box on a w×h canvas, kept inside the frame like the texts; shared by drawing and by dragging. */
@@ -165,7 +171,8 @@ export function drawThumbnail(
     ctx.drawImage(bg, (w - dw) * design.focusX, (h - dh) * design.focusY, dw, dh)
   }
   if (design.shade > 0) {
-    const g = ctx.createLinearGradient(0, 0, w * 0.7, 0)
+    // The title sits on the left of a video thumbnail and at the top of a Shorts one, so the shade starts there.
+    const g = h > w ? ctx.createLinearGradient(0, 0, 0, h * 0.55) : ctx.createLinearGradient(0, 0, w * 0.7, 0)
     g.addColorStop(0, `rgba(0,0,0,${0.78 * design.shade})`)
     g.addColorStop(1, 'rgba(0,0,0,0)')
     ctx.fillStyle = g
@@ -208,12 +215,13 @@ export function drawThumbnail(
   ctx.restore()
 }
 
-/** The finished 1280×720 file as a JPEG data URL under YouTube's 2 MB limit (no selection frame). */
-export function renderThumbnail(design: ThumbnailDesign, bg: HTMLImageElement | null, pics: PhotoImages = {}): string {
+/** The finished file (1280×720, or 1080×1920 for Shorts) as a JPEG data URL under YouTube's 2 MB limit (no selection frame). */
+export function renderThumbnail(design: ThumbnailDesign, bg: HTMLImageElement | null, pics: PhotoImages = {}, format: ThumbnailFormat = 'video'): string {
+  const { w, h } = THUMB_SIZES[format]
   const canvas = document.createElement('canvas')
-  canvas.width = THUMB_W
-  canvas.height = THUMB_H
-  drawThumbnail(canvas.getContext('2d')!, THUMB_W, THUMB_H, design, bg, pics)
+  canvas.width = w
+  canvas.height = h
+  drawThumbnail(canvas.getContext('2d')!, w, h, design, bg, pics)
   for (const q of [0.92, 0.85, 0.75, 0.6]) {
     const url = canvas.toDataURL('image/jpeg', q)
     if (url.length * 0.75 < THUMB_MAX_BYTES) return url

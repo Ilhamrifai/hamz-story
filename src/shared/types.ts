@@ -30,7 +30,10 @@ export type CaptionSize = 'kecil' | 'sedang' | 'besar'
 /** 1 idea, 2 script, 3 storyboard, 4 editor, 5 thumbnail */
 export type Step = 1 | 2 | 3 | 4 | 5
 
-/** One line of title text on the thumbnail. Positions and sizes are fractions of the 16:9 frame. */
+/** A YouTube thumbnail frame: 1280×720 for a video, 1080×1920 for a Short. */
+export type ThumbnailFormat = 'video' | 'shorts'
+
+/** One line of title text on the thumbnail. Positions and sizes are fractions of the frame (16:9, or 9:16 for Shorts). */
 export interface ThumbnailText {
   id: string
   text: string
@@ -64,7 +67,7 @@ export interface ThumbnailDesign {
   chosenAssetId: string | null
 }
 
-/** A small photo on the thumbnail. Position and size are fractions of the 16:9 frame. */
+/** A small photo on the thumbnail. Position and size are fractions of the frame. */
 export interface ThumbnailPhoto {
   id: string
   assetId: string
@@ -104,7 +107,10 @@ export interface EditorSettings {
   musicInMs?: number
   /** Last prompt written for making background music in an outside AI (Suno, Udio, …). */
   musicPrompt?: MusicPrompt | null
+  /** The video thumbnail; in a 9:16 project it is the Shorts one (1080×1920). */
   thumbnail?: ThumbnailDesign
+  /** A 16:9 project's second thumbnail, 9:16 for its Shorts cut (Thumbnail step, Shorts tab). */
+  shortsThumbnail?: ThumbnailDesign
   /** Narrator voice effect (shared/voiceFx.ts); unset is natural. */
   voiceFx?: VoiceFxId
   /** The last fact check of the script (Naskah step), with the sources the user confirmed. */
