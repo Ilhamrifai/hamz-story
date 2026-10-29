@@ -85,8 +85,14 @@ Aturan edit (`renderer/src/pages/project/editor/Timeline.tsx`):
      `xfade` yang sama. Pratinjau memutarnya hanya saat gambar itu tampil (`ShotVideo` + `useVideoSync`);
    - video: `-ss mediaIn`, `fps`, `tpad` (frame terakhir ditahan kalau video lebih pendek), gerak kamera opsional
      dengan cara yang sama.
-3. **Satu pass FFmpeg** untuk semuanya:
-   - rantai `xfade` antar segmen (offset = awal segmen berikutnya, durasi = overlap);
+3. **Penggabungan bertahap** supaya proyek dengan ratusan klip tidak kehabisan memori:
+   - maksimal 8 segmen video dibuka sekaligus; kelompok digabung berulang sampai tersisa maksimal 8 input untuk
+     pass terakhir. File perantara H.264 lossless 4:4:4 mempertahankan hasil transisi tanpa kompresi tambahan;
+     offset `xfade` dihitung relatif ke awal kelompok, dengan overlap dan frame cadangan dari rencana yang sama;
+   - narasi dicampur per 8 klip ke WAV float 48 kHz, lalu disambung. Suara yang melintasi batas kelompok ikut di
+     kedua sisi pada posisi sampel yang sama. Buffer `adelay` hanya sepanjang kelompok, bukan seluruh proyek;
+   - decoder dibatasi 1 thread per input, encoder dan filter 2 thread agar jumlah thread tidak membengkak;
+   - pass terakhir menyelesaikan rantai `xfade` antar kelompok, lalu menerapkan:
    - overlay gambar (`overlay` dengan `enable=between(t,...)`);
    - caption + teks overlay lewat filter `ass` (libass) dengan `fontsdir` berisi font bawaan;
    - audio: setiap suara `atrim` (potongan) → fade pendek kalau terpotong akhir klip → `volume` → `adelay`

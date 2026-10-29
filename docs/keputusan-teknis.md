@@ -132,3 +132,11 @@ pernah melihat skemanya, jadi menebak nama dan bentuk field sendiri. Untuk naska
 tebakannya kebetulan cocok, tapi permintaan satu adegan (*Visual kreatif*) dijawab sebagai satu objek adegan tanpa
 `scenes`, lalu dianggap kosong ("Model tidak menghasilkan visual"). `chatJson` sekarang selalu menulis skema di
 system prompt, juga di mode `json_schema`, dan `sceneAnswers` menerima satu adegan atau `scenes` berbentuk objek.
+
+### Ekspor panjang digabung dalam kelompok kecil
+Proyek 218 klip sepanjang 14 menit pernah gagal di progres 64%: semua segmen H.264 dibuka sekaligus, masing-masing
+dengan thread decoder otomatis, lalu FFmpeg gagal mengalokasikan memori. `adelay` setiap suara terhadap awal video
+juga menumpuk buffer sepanjang proyek. Video kini digabung maksimal 8 input per proses, berulang bila perlu,
+memakai perantara lossless 4:4:4. Narasi dicampur per kelompok lalu disambung sebagai WAV float; potongan dan fade
+tetap dari `voiceSpan`, termasuk suara yang melintasi batas kelompok. Jadwal frame, transisi, caption, musik dan
+overlay tetap sama. File perantara membutuhkan ruang sementara lebih besar dan dibuang setelah selesai dipakai.

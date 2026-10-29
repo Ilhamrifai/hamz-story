@@ -46,10 +46,15 @@ function outputSize(aspect: '16:9' | '9:16', res: ExportOptions['resolution']): 
   return aspect === '16:9' ? { w: long, h: short } : { w: short, h: long }
 }
 
+const EXPORT_BATCH_SIZE = 8
+
 /** Runs ffmpeg in `cwd`, reporting progress from its `time=` output against `totalSec`. */
 function runFfmpeg(args: string[], cwd: string, signal: AbortSignal, totalSec?: number, onProgress?: (f: number) => void): Promise<void> {
   return new Promise((resolve, reject) => {
-    const p = spawn(ffmpegPath(), ['-hide_banner', '-y', ...args], { cwd, windowsHide: true })
+    if (signal.aborted) return reject(new Error('Dibatalkan'))
+    // Decoder threads multiply per input, otherwise a large project starts hundreds of H.264 workers.
+    const bounded = args.flatMap((arg) => arg === '-i' ? ['-threads', '1', arg] : [arg])
+    const p = spawn(ffmpegPath(), ['-hide_banner', '-y', '-filter_threads', '2', '-filter_complex_threads', '2', ...bounded], { cwd, windowsHide: true })
     let tail = ''
     const onAbort = (): void => {
       p.kill('SIGKILL')
@@ -68,7 +73,9 @@ function runFfmpeg(args: string[], cwd: string, signal: AbortSignal, totalSec?: 
       signal.removeEventListener('abort', onAbort)
       if (signal.aborted) return reject(new Error('Dibatalkan'))
       if (code === 0) resolve()
-      else reject(new Error(`FFmpeg gagal (kode ${code}): ${tail.split('\n').slice(-6).join(' ').trim()}`))
+      else if (/cannot allocate memory|could not allocate memory|out of memory/i.test(tail)) {
+        reject(new Error('Memori tidak cukup saat merender video. Tutup aplikasi lain yang berat atau coba ekspor dengan resolusi lebih rendah.'))
+      } else reject(new Error(`FFmpeg gagal (kode ${code}): ${tail.split('\n').slice(-6).join(' ').trim()}`))
     })
   })
 }
@@ -358,7 +365,7 @@ async function renderSegment(
   const frames = Math.max(1, Math.round(len * opts.fps))
   // A clip with further pictures plays them in turn below, its own video being picture 1.
   const video = clip.motionType === 'video' && !usesShots(clip) ? assetOf(bundle, clip.videoAssetId) : undefined
-  const enc = ['-an', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '17', '-pix_fmt', 'yuv420p', '-r', String(opts.fps)]
+  const enc = ['-an', '-c:v', 'libx264', '-threads', '2', '-preset', 'veryfast', '-crf', '17', '-pix_fmt', 'yuv420p', '-r', String(opts.fps)]
   if (video) {
     const cam = cameraPerspective(clip.videoCamera, clip.videoStrength, Math.max(2, Math.round(seg.own * opts.fps)), opts.fps)
     const work = cam ? workSize(video.width, video.height, size) : size
@@ -423,6 +430,102 @@ async function renderSegment(
 /** A Real-ESRGAN copy of a clip picture and its size. */
 type Sharpened = { path: string; w: number; h: number }
 
+type VideoPart = Pick<Segment, 'start' | 'own' | 'overlap' | 'pad' | 'transition'> & { file: string }
+
+/** Rebase transition offsets for a batch without changing the frame plan or its trailing transition footage. */
+function transitionGraph(parts: VideoPart[]): { graph: string[]; output: string } {
+  const graph: string[] = []
+  let output = '[0:v]'
+  parts.slice(0, -1).forEach((part, i) => {
+    const label = `[x${i}]`
+    graph.push(`${output}[${i + 1}:v]xfade=transition=${part.transition}:duration=${part.overlap.toFixed(6)}:offset=${(parts[i + 1].start - parts[0].start).toFixed(6)}${label}`)
+    output = label
+  })
+  return { graph, output }
+}
+
+/** Keep at most eight video decoders open, even for projects with hundreds of clips. */
+async function groupVideoParts(parts: VideoPart[], opts: ExportOptions, tmp: string, ctx: TaskCtx): Promise<VideoPart[]> {
+  let level = 0
+  while (parts.length > EXPORT_BATCH_SIZE) {
+    const grouped: VideoPart[] = []
+    for (let i = 0; i < parts.length; i += EXPORT_BATCH_SIZE) {
+      const batch = parts.slice(i, i + EXPORT_BATCH_SIZE)
+      if (batch.length === 1) {
+        grouped.push(batch[0])
+        continue
+      }
+      const last = batch[batch.length - 1]
+      const own = last.start + last.own - batch[0].start
+      const len = own + last.overlap + last.pad
+      const file = `joined_${level}_${i}.mp4`
+      const { graph, output } = transitionGraph(batch)
+      // xfade works in 4:4:4. Lossless intermediate files preserve those pixels through further batches.
+      graph.push(`${output}format=yuv444p[vout]`)
+      ctx.progress(0.54, `Menggabungkan kelompok klip ${Math.floor(i / EXPORT_BATCH_SIZE) + 1} dari ${Math.ceil(parts.length / EXPORT_BATCH_SIZE)} (tahap ${level + 1})`)
+      await runFfmpeg([
+        ...batch.flatMap((part) => ['-i', part.file]), '-filter_complex', graph.join(';'), '-map', '[vout]',
+        '-an', '-c:v', 'libx264', '-threads', '2', '-preset', 'veryfast', '-crf', '0', '-pix_fmt', 'yuv444p',
+        '-r', String(opts.fps), '-t', len.toFixed(6), file
+      ], tmp, ctx.signal)
+      grouped.push({ file, start: batch[0].start, own, overlap: last.overlap, pad: last.pad, transition: last.transition })
+      for (const part of batch) rmSync(join(tmp, part.file), { force: true })
+    }
+    parts = grouped
+    level++
+  }
+  return parts
+}
+
+/** Mix short stretches of narration, so each adelay buffers only its batch rather than the entire movie. */
+async function renderNarration(bundle: ProjectBundle, segs: Segment[], withFx: Map<string, string>, tmp: string, ctx: TaskCtx): Promise<string | null> {
+  const voices = segs.flatMap((s) => {
+    const audio = assetOf(bundle, s.clip.audioAssetId)
+    if (!audio) return []
+    const span = voiceSpan(s.clip, audio.durationMs ?? UNKNOWN_AUDIO_MS)
+    if (span.playMs <= 0) return []
+    return [{ s, audio, span, start: Math.round(s.start * 1000 + span.startMs) * 48 }]
+  })
+  if (!voices.length) return null
+  const files: string[] = []
+  for (let i = 0; i < segs.length; i += EXPORT_BATCH_SIZE) {
+    const batch = segs.slice(i, i + EXPORT_BATCH_SIZE)
+    const first = Math.round(batch[0].start * 48000)
+    const last = batch[batch.length - 1]
+    const end = Math.round((last.start + last.own) * 48000)
+    const args: string[] = []
+    const graph: string[] = []
+    const labels: string[] = []
+    for (const { s, audio, span, start } of voices) {
+      const voiceEnd = start + Math.round(span.playMs * 48)
+      if (voiceEnd <= first || start >= end) continue
+      const index = labels.length
+      args.push('-i', withFx.get(audio.id) ?? assetAbsPath(bundle.project.id, audio.localPath))
+      const cut = span.playMs < span.lengthMs ? `,afade=t=out:st=${Math.max(0, span.playMs / 1000 - 0.06).toFixed(3)}:d=0.06` : ''
+      const db = (bundle.project.editor.voiceVolumeDb ?? 0) + (s.clip.voiceGainDb ?? 0)
+      const gain = Math.abs(db) > 0.01 ? `,volume=${db.toFixed(2)}dB` : ''
+      // Include a voice crossing a batch edge on both sides, at the same sample position and fade phase.
+      const skip = Math.max(0, first - start)
+      const delay = Math.max(0, start - first)
+      graph.push(`[${index}:a]atrim=start=${(span.inMs / 1000).toFixed(3)}:end=${((span.inMs + span.playMs) / 1000).toFixed(3)},asetpts=PTS-STARTPTS${cut},aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo${gain},atrim=start_sample=${skip},asetpts=PTS-STARTPTS,adelay=${delay}S|${delay}S[a${index}]`)
+      labels.push(`[a${index}]`)
+    }
+    const samples = end - first
+    graph.push(labels.length
+      ? `${labels.join('')}amix=inputs=${labels.length}:normalize=0:dropout_transition=0,apad,atrim=end_sample=${samples}[out]`
+      : `anullsrc=r=48000:cl=stereo,atrim=end_sample=${samples}[out]`)
+    const file = `voice_${i}.wav`
+    ctx.progress(0.60 + 0.035 * (i / segs.length), `Menyiapkan narasi ${Math.min(i + EXPORT_BATCH_SIZE, segs.length)} dari ${segs.length} klip`)
+    await runFfmpeg([...args, '-filter_complex', graph.join(';'), '-map', '[out]', '-c:a', 'pcm_f32le', '-ar', '48000', file], tmp, ctx.signal)
+    files.push(file)
+  }
+  writeFileSync(join(tmp, 'voices.txt'), files.map((file) => `file '${file}'`).join('\n'), 'utf8')
+  const out = 'narration.wav'
+  await runFfmpeg(['-f', 'concat', '-safe', '0', '-i', 'voices.txt', '-c:a', 'copy', out], tmp, ctx.signal)
+  for (const file of files) rmSync(join(tmp, file), { force: true })
+  return out
+}
+
 /** The exported file, plus where each clip starts in it (for chapters) and its length. */
 interface Rendered {
   outPath: string
@@ -472,7 +575,7 @@ async function renderProject(ctx: TaskCtx, projectId: string, opts: ExportOption
         const i = next++
         files[i] = await renderSegment(bundle, segs[i], i, opts, size, tmp, ctx.signal, sharp)
         done++
-        ctx.progress(from + (0.63 - from) * (done / segs.length), `Merender klip ${done} dari ${segs.length}`)
+        ctx.progress(from + (0.53 - from) * (done / segs.length), `Merender klip ${done} dari ${segs.length}`)
       }
     }
     await Promise.all([worker(), worker()])
@@ -518,16 +621,13 @@ async function renderProject(ctx: TaskCtx, projectId: string, opts: ExportOption
       for (const f of readdirSync(fontsDir()).filter((x) => x.endsWith('.ttf'))) copyFileSync(join(fontsDir(), f), join(tmp, 'fonts', f))
     }
 
-    // 3. one ffmpeg pass: transitions + captions + audio mix
+    // 3. Bound the transition graph before adding captions, overlays and the final audio mix.
+    const videoParts = await groupVideoParts(segs.map((s, i) => ({ ...s, file: files[i] })), opts, tmp, ctx)
     const args: string[] = []
-    files.forEach((f) => args.push('-i', f))
-    const graph: string[] = []
-    let v = '[0:v]'
-    segs.slice(0, -1).forEach((s, i) => {
-      const label = `[x${i}]`
-      graph.push(`${v}[${i + 1}:v]xfade=transition=${s.transition}:duration=${s.overlap.toFixed(6)}:offset=${segs[i + 1].start.toFixed(6)}${label}`)
-      v = label
-    })
+    videoParts.forEach((part) => args.push('-i', part.file))
+    const transitions = transitionGraph(videoParts)
+    const graph = transitions.graph
+    let v = transitions.output
     // Logos and watermarks sit on the picture, under captions and overlay text.
     images.forEach(({ o, asset }, k) => {
       args.push('-i', assetAbsPath(projectId, asset.localPath))
@@ -537,7 +637,7 @@ async function renderProject(ctx: TaskCtx, projectId: string, opts: ExportOption
       const x = Math.round(o.x * size.w - ax * iw)
       const y = Math.round(o.y * size.h - ay * ih)
       const end = overlayEnd(o, total)
-      graph.push(`[${files.length + k}:v]format=rgba,scale=${iw}:${ih},colorchannelmixer=aa=${o.opacity.toFixed(2)}[ov${k}]`)
+      graph.push(`[${videoParts.length + k}:v]format=rgba,scale=${iw}:${ih},colorchannelmixer=aa=${o.opacity.toFixed(2)}[ov${k}]`)
       graph.push(`${v}[ov${k}]overlay=x=${x}:y=${y}:enable='between(t,${o.start.toFixed(3)},${end.toFixed(3)})'[vo${k}]`)
       v = `[vo${k}]`
     })
@@ -546,7 +646,7 @@ async function renderProject(ctx: TaskCtx, projectId: string, opts: ExportOption
     // The narrator effect is a rendered file per voice (cached), the same one the preview plays.
     const withFx = new Map<string, string>()
     if (getVoiceFx(bundle.project.editor.voiceFx).filter) {
-      ctx.progress(0.635, 'Menerapkan efek suara narator')
+      ctx.progress(0.60, 'Menerapkan efek suara narator')
       for (const s of segs) {
         const voice = assetOf(bundle, s.clip.audioAssetId)
         if (!voice || withFx.has(voice.id)) continue
@@ -555,31 +655,15 @@ async function renderProject(ctx: TaskCtx, projectId: string, opts: ExportOption
       }
     }
 
-    let inputIndex = files.length + images.length
-    const voices: string[] = []
-    segs.forEach((s, i) => {
-      const audio = assetOf(bundle, s.clip.audioAssetId)
-      if (!audio) return
-      // The voice as trimmed on the timeline, placed in its clip, and cut (with a short fade) at the clip's end.
-      const span = voiceSpan(s.clip, audio.durationMs ?? UNKNOWN_AUDIO_MS)
-      if (span.playMs <= 0) return
-      args.push('-i', withFx.get(audio.id) ?? assetAbsPath(projectId, audio.localPath))
-      const ms = Math.round(s.start * 1000 + span.startMs)
-      const cut = span.playMs < span.lengthMs ? `,afade=t=out:st=${Math.max(0, span.playMs / 1000 - 0.06).toFixed(3)}:d=0.06` : ''
-      // Narration volume: for all clips plus this clip's own adjustment.
-      const db = (bundle.project.editor.voiceVolumeDb ?? 0) + (s.clip.voiceGainDb ?? 0)
-      const gain = Math.abs(db) > 0.01 ? `volume=${db.toFixed(2)}dB,` : ''
-      graph.push(
-        `[${inputIndex}:a]atrim=start=${(span.inMs / 1000).toFixed(3)}:end=${((span.inMs + span.playMs) / 1000).toFixed(3)},asetpts=PTS-STARTPTS${cut},aresample=48000,aformat=channel_layouts=stereo,${gain}adelay=${ms}|${ms}[a${i}]`
-      )
-      voices.push(`[a${i}]`)
-      inputIndex++
-    })
+    let inputIndex = videoParts.length + images.length
+    const narration = await renderNarration(bundle, segs, withFx, tmp, ctx)
     const music = assetOf(bundle, bundle.project.editor.musicAssetId)
     let aout: string | null = null
-    if (voices.length) {
-      graph.push(`${voices.join('')}amix=inputs=${voices.length}:normalize=0:dropout_transition=0[voice]`)
+    if (narration) {
+      args.push('-i', narration)
+      graph.push(`[${inputIndex}:a]anull[voice]`)
       aout = '[voice]'
+      inputIndex++
     }
     if (music) {
       // The music's stretch of the timeline: it starts `inSec` into the song, loops if needed and fades out.
@@ -628,6 +712,8 @@ async function renderProject(ctx: TaskCtx, projectId: string, opts: ExportOption
         '[aout]',
         '-c:v',
         'libx264',
+        '-threads',
+        '2',
         '-preset',
         'medium',
         '-crf',
