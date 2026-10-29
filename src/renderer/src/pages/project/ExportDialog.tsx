@@ -5,6 +5,7 @@ import { Button, Modal, Progress, Switch, cx, inputCls } from '../../components/
 import { clipNumber, errorText, mmss } from '../../lib/format'
 import { useApp } from '../../store/app'
 import { isRunning, useProject } from '../../store/project'
+import { useElapsed } from '../../lib/progress'
 
 const RESOLUTIONS: { id: ExportOptions['resolution']; label: string; sub: string; mb: number }[] = [
   { id: 720, label: '720p', sub: 'Lebih kecil', mb: 0.4 },
@@ -30,6 +31,9 @@ export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => 
   const [opts, setOpts] = useState<ExportOptions | null>(null)
   const [jobId, setJobId] = useState<string | null>(null)
   const [upscalerReady, setUpscalerReady] = useState(false)
+  const job: Job | null = jobId ? (jobs[jobId] ?? null) : null
+  const running = isRunning(job)
+  const elapsed = useElapsed(running, job?.createdAt)
 
   useEffect(() => {
     if (!open || !project) return
@@ -41,6 +45,7 @@ export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => 
         fileName: slug(project.title),
         resolution: 1080,
         fps: 30,
+        hardwareEncoding: true,
         burnCaptions: project.editor.captionStyle !== 'none',
         writeSrt: false,
         normalizeAudio: true,
@@ -53,8 +58,6 @@ export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => 
   }, [open])
 
   if (!project || !opts) return null
-  const job: Job | null = jobId ? (jobs[jobId] ?? null) : null
-  const running = isRunning(job)
   const totalMs = clips.reduce((n, c) => n + c.durationMs, 0)
   const missing = clips
     .map((c, i) => ({ c, i }))
@@ -76,6 +79,11 @@ export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => 
   }
 
   const toggles: { key: keyof ExportOptions; title: string; desc: string; disabled?: boolean }[] = [
+    {
+      key: 'hardwareEncoding',
+      title: 'Percepat ekspor otomatis',
+      desc: 'Coba GPU AMD, Intel Quick Sync, atau NVIDIA. Pakai CPU kalau lebih cepat atau GPU tidak didukung.'
+    },
     {
       key: 'burnCaptions',
       title: 'Tempel caption ke video',
@@ -261,11 +269,11 @@ export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => 
           </div>
           {job && (running || job.status === 'failed') && (
             <div className="flex flex-col gap-1.5">
-              <div className="flex justify-between text-[13px]">
-                <span className={job.status === 'failed' ? 'text-bad-ink' : 'text-ink-2'}>
+              <div className="flex items-start justify-between gap-3 text-[13px]">
+                <span className={cx('min-w-0', job.status === 'failed' ? 'text-bad-ink' : 'text-ink-2')}>
                   {job.status === 'failed' ? job.error : (job.message ?? 'Menyiapkan…')}
                 </span>
-                {running && <span className="font-mono">{Math.round(job.progress * 100)}%</span>}
+                {running && <span className="shrink-0 font-mono">{Math.round(job.progress * 100)}%{elapsed && ` · ${elapsed}`}</span>}
               </div>
               {running && <Progress value={job.progress} />}
             </div>

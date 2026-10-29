@@ -623,6 +623,8 @@ export interface ExportOptions {
   fileName: string
   resolution: 720 | 1080 | 1440 | 2160
   fps: 30 | 60
+  /** Probe GPU encoding for the final MP4; older callers default to automatic detection. */
+  hardwareEncoding?: boolean
   burnCaptions: boolean
   writeSrt: boolean
   normalizeAudio: boolean

@@ -140,3 +140,13 @@ juga menumpuk buffer sepanjang proyek. Video kini digabung maksimal 8 input per 
 memakai perantara lossless 4:4:4. Narasi dicampur per kelompok lalu disambung sebagai WAV float; potongan dan fade
 tetap dari `voiceSpan`, termasuk suara yang melintasi batas kelompok. Jadwal frame, transisi, caption, musik dan
 overlay tetap sama. File perantara membutuhkan ruang sementara lebih besar dan dibuang setelah selesai dipakai.
+
+### Encoder GPU diuji sebelum dipakai, hanya untuk MP4 akhir
+Daftar encoder FFmpeg tetap memuat NVENC/QSV/AMF walaupun GPU atau drivernya tidak tersedia. Ekspor sekarang
+menguji 12 frame pada resolusi/fps output dengan pengaturan encoder yang sama. Lalu bandingkan 2 detik graph akhir
+ke output null dengan CPU; pilih CPU jika minimal 10% lebih cepat. Driver GPU yang berhasil encode belum tentu
+lebih cepat saat menerima frame dari filter CPU. Opsi akselerasi aktif secara bawaan
+dan bisa dimatikan. Jika sesi GPU gagal saat render, hanya pass terakhir diulang dengan libx264; pembatalan dan
+error input/memori tidak memicu pengulangan. Filter, waktu frame, dan perantara lossless 4:4:4 tetap sama supaya
+percepatan tidak menghilangkan transisi atau mengubah sinkron suara. Kualitas kompresi GPU tidak identik dengan CRF
+CPU. Decoder tetap 1 thread per input; encoder segmen dibatasi 4 dan CPU akhir 8 sesuai jumlah prosesor logis.

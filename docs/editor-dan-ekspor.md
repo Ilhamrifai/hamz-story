@@ -91,7 +91,8 @@ Aturan edit (`renderer/src/pages/project/editor/Timeline.tsx`):
      offset `xfade` dihitung relatif ke awal kelompok, dengan overlap dan frame cadangan dari rencana yang sama;
    - narasi dicampur per 8 klip ke WAV float 48 kHz, lalu disambung. Suara yang melintasi batas kelompok ikut di
      kedua sisi pada posisi sampel yang sama. Buffer `adelay` hanya sepanjang kelompok, bukan seluruh proyek;
-   - decoder dibatasi 1 thread per input, encoder dan filter 2 thread agar jumlah thread tidak membengkak;
+   - decoder dibatasi 1 thread per input dan filter 2 thread; encoder segmen memakai maksimal 4 thread,
+     encoder CPU akhir maksimal 8 (disesuaikan CPU) agar jumlah thread tidak membengkak;
    - pass terakhir menyelesaikan rantai `xfade` antar kelompok, lalu menerapkan:
    - overlay gambar (`overlay` dengan `enable=between(t,...)`);
    - caption + teks overlay lewat filter `ass` (libass) dengan `fontsdir` berisi font bawaan;
@@ -105,6 +106,13 @@ Aturan edit (`renderer/src/pages/project/editor/Timeline.tsx`):
      dengan hasil. Naikkan `VOICE_FX_VERSION` kalau filter diubah agar file lama dibuat ulang.
 4. Hasil: MP4 (H.264 + AAC, `+faststart`), dan `.srt` opsional. Nama file yang sudah ada diberi akhiran `-2`, `-3`.
    Resolusi: 720p, 1080p, 2K (1440p, 2560×1440), 4K (2160p) lewat `outputSize`.
+   **Percepat ekspor otomatis** aktif secara bawaan: pass MP4 terakhir mencoba NVIDIA NVENC, Intel Quick Sync
+   (termasuk Iris), lalu AMD AMF. `videoEncoder.ts` menguji sesi encoding sungguhan pada ukuran output, bukan hanya
+   keberadaan codec. GPU dan CPU juga dibandingkan dengan 2 detik graph akhir ke output null; CPU dipilih jika
+   minimal 10% lebih cepat pada cuplikan itu. Kalau tidak tersedia, gunakan libx264 preset fast; kegagalan sesi GPU
+   saat render mengulang hanya pass terakhir dengan CPU. Gerak, transisi, caption, audio, dan perantara lossless tetap memakai jalur yang
+   sama. Kualitas/ukuran kompresi bisa berbeda antar encoder. Matikan opsi ini untuk memakai CPU langsung.
+   Progres penggabungan mengikuti waktu FFmpeg tiap kelompok dan durasi tiap tahap, disertai jam berjalan di dialog.
 6. Pertajam gambar opsional (`ExportOptions.upscale`, `src/main/upscaler.ts`): sebelum segmen dirender, gambar klip
    yang lebih kecil dari ukuran output digambar ulang oleh Real-ESRGAN (realesrgan-ncnn-vulkan, GPU lewat Vulkan),
    satu per satu. Gaya 2D/3D memakai `realesr-animevideov3` dengan skala terkecil yang cukup (x2/x3/x4), gaya

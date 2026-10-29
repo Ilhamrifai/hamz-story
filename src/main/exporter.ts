@@ -34,6 +34,7 @@ import { upscaleImage, upscalerReady } from './upscaler'
 import { voiceWithFx } from './voiceFx'
 import { writeSourceNotes } from './research'
 import { writeUploadKit } from './uploadKit'
+import { chooseVideoEncoder, cpuVideoEncoder, SEGMENT_THREADS, type VideoEncoder } from './videoEncoder'
 
 function ffmpegPath(): string {
   if (!ffmpegStatic) throw new Error('FFmpeg tidak ditemukan di aplikasi')
@@ -47,6 +48,18 @@ function outputSize(aspect: '16:9' | '9:16', res: ExportOptions['resolution']): 
 }
 
 const EXPORT_BATCH_SIZE = 8
+
+class FfmpegError extends Error {
+  constructor(message: string, readonly details: string) {
+    super(message)
+  }
+}
+
+function hardwareEncoderFailed(error: unknown): boolean {
+  return error instanceof FfmpegError
+    && !/no space left|permission denied|error opening input|no such file or directory/i.test(error.details)
+    && /h264_(amf|qsv|nvenc)|\bAMF\b|\bMFX\b|\bNVENC\b|device.*(lost|failed)|no capable devices/i.test(error.details)
+}
 
 /** Runs ffmpeg in `cwd`, reporting progress from its `time=` output against `totalSec`. */
 function runFfmpeg(args: string[], cwd: string, signal: AbortSignal, totalSec?: number, onProgress?: (f: number) => void): Promise<void> {
@@ -62,9 +75,9 @@ function runFfmpeg(args: string[], cwd: string, signal: AbortSignal, totalSec?: 
     signal.addEventListener('abort', onAbort)
     p.stderr.on('data', (d: Buffer) => {
       const s = d.toString()
-      tail = (tail + s).slice(-4000)
+      tail = (tail + s).slice(-16000)
       if (totalSec && onProgress) {
-        const m = /time=(\d+):(\d+):(\d+(?:\.\d+)?)/.exec(s)
+        const m = [...tail.matchAll(/time=(\d+):(\d+):(\d+(?:\.\d+)?)/g)].at(-1)
         if (m) onProgress(Math.min(1, (+m[1] * 3600 + +m[2] * 60 + +m[3]) / totalSec))
       }
     })
@@ -75,7 +88,7 @@ function runFfmpeg(args: string[], cwd: string, signal: AbortSignal, totalSec?: 
       if (code === 0) resolve()
       else if (/cannot allocate memory|could not allocate memory|out of memory/i.test(tail)) {
         reject(new Error('Memori tidak cukup saat merender video. Tutup aplikasi lain yang berat atau coba ekspor dengan resolusi lebih rendah.'))
-      } else reject(new Error(`FFmpeg gagal (kode ${code}): ${tail.split('\n').slice(-6).join(' ').trim()}`))
+      } else reject(new FfmpegError(`FFmpeg gagal (kode ${code}): ${tail.split('\n').slice(-6).join(' ').trim()}`, tail))
     })
   })
 }
@@ -365,7 +378,7 @@ async function renderSegment(
   const frames = Math.max(1, Math.round(len * opts.fps))
   // A clip with further pictures plays them in turn below, its own video being picture 1.
   const video = clip.motionType === 'video' && !usesShots(clip) ? assetOf(bundle, clip.videoAssetId) : undefined
-  const enc = ['-an', '-c:v', 'libx264', '-threads', '2', '-preset', 'veryfast', '-crf', '17', '-pix_fmt', 'yuv420p', '-r', String(opts.fps)]
+  const enc = ['-an', '-c:v', 'libx264', '-threads', String(SEGMENT_THREADS), '-preset', 'veryfast', '-crf', '17', '-pix_fmt', 'yuv420p', '-r', String(opts.fps)]
   if (video) {
     const cam = cameraPerspective(clip.videoCamera, clip.videoStrength, Math.max(2, Math.round(seg.own * opts.fps)), opts.fps)
     const work = cam ? workSize(video.width, video.height, size) : size
@@ -447,12 +460,17 @@ function transitionGraph(parts: VideoPart[]): { graph: string[]; output: string 
 /** Keep at most eight video decoders open, even for projects with hundreds of clips. */
 async function groupVideoParts(parts: VideoPart[], opts: ExportOptions, tmp: string, ctx: TaskCtx): Promise<VideoPart[]> {
   let level = 0
+  let levels = 0
+  for (let count = parts.length; count > EXPORT_BATCH_SIZE; count = Math.ceil(count / EXPORT_BATCH_SIZE)) levels++
+  const totalWork = parts.reduce((sum, part) => sum + part.own, 0) * levels
+  let completedWork = 0
   while (parts.length > EXPORT_BATCH_SIZE) {
     const grouped: VideoPart[] = []
     for (let i = 0; i < parts.length; i += EXPORT_BATCH_SIZE) {
       const batch = parts.slice(i, i + EXPORT_BATCH_SIZE)
       if (batch.length === 1) {
         grouped.push(batch[0])
+        completedWork += batch[0].own
         continue
       }
       const last = batch[batch.length - 1]
@@ -462,18 +480,23 @@ async function groupVideoParts(parts: VideoPart[], opts: ExportOptions, tmp: str
       const { graph, output } = transitionGraph(batch)
       // xfade works in 4:4:4. Lossless intermediate files preserve those pixels through further batches.
       graph.push(`${output}format=yuv444p[vout]`)
-      ctx.progress(0.54, `Menggabungkan kelompok klip ${Math.floor(i / EXPORT_BATCH_SIZE) + 1} dari ${Math.ceil(parts.length / EXPORT_BATCH_SIZE)} (tahap ${level + 1})`)
+      const message = `Menggabungkan kelompok klip ${Math.floor(i / EXPORT_BATCH_SIZE) + 1} dari ${Math.ceil(parts.length / EXPORT_BATCH_SIZE)} (tahap ${level + 1})`
+      const progress = (f: number): void => ctx.progress(0.53 + 0.07 * Math.min(1, (completedWork + own * f) / totalWork), message)
+      progress(0)
       await runFfmpeg([
         ...batch.flatMap((part) => ['-i', part.file]), '-filter_complex', graph.join(';'), '-map', '[vout]',
-        '-an', '-c:v', 'libx264', '-threads', '2', '-preset', 'veryfast', '-crf', '0', '-pix_fmt', 'yuv444p',
+        '-an', '-c:v', 'libx264', '-threads', String(SEGMENT_THREADS), '-preset', 'veryfast', '-crf', '0', '-pix_fmt', 'yuv444p',
         '-r', String(opts.fps), '-t', len.toFixed(6), file
-      ], tmp, ctx.signal)
+      ], tmp, ctx.signal, len, progress)
+      progress(1)
+      completedWork += own
       grouped.push({ file, start: batch[0].start, own, overlap: last.overlap, pad: last.pad, transition: last.transition })
       for (const part of batch) rmSync(join(tmp, part.file), { force: true })
     }
     parts = grouped
     level++
   }
+  ctx.progress(0.60, 'Menyiapkan suara dan caption')
   return parts
 }
 
@@ -700,43 +723,69 @@ async function renderProject(ctx: TaskCtx, projectId: string, opts: ExportOption
     let outPath = join(folder, `${base}.mp4`)
     for (let n = 2; existsSync(outPath); n++) outPath = join(folder, `${base}-${n}.mp4`)
 
-    ctx.progress(0.64, 'Menggabungkan klip, suara, dan caption')
-    await runFfmpeg(
-      [
-        ...args,
-        '-filter_complex_script',
-        'graph.txt',
-        '-map',
-        '[vout]',
-        '-map',
-        '[aout]',
-        '-c:v',
-        'libx264',
-        '-threads',
-        '2',
-        '-preset',
-        'medium',
-        '-crf',
-        opts.resolution === 2160 ? '20' : '19',
-        '-r',
-        String(opts.fps),
-        '-c:a',
-        'aac',
-        '-b:a',
-        '192k',
-        '-ar',
-        '48000',
-        '-movflags',
-        '+faststart',
-        '-t',
-        total.toFixed(3),
-        outPath
-      ],
+    ctx.progress(0.64, 'Memeriksa akselerasi ekspor')
+    let encoder = await chooseVideoEncoder(ffmpegPath(), tmp, ctx.signal, size, opts.fps, opts.hardwareEncoding !== false)
+    let finalProgress = 0
+    const finalArgs = (selected: VideoEncoder, benchmark = false): string[] => [
+      ...args,
+      '-filter_complex_script',
+      'graph.txt',
+      '-map',
+      '[vout]',
+      '-map',
+      '[aout]',
+      ...selected.args,
+      '-r',
+      String(opts.fps),
+      '-c:a',
+      'aac',
+      '-b:a',
+      '192k',
+      '-ar',
+      '48000',
+      ...(benchmark
+        ? ['-t', Math.min(2, total).toFixed(3), '-f', 'null', '-']
+        : ['-movflags', '+faststart', '-t', total.toFixed(3), outPath])
+    ]
+    if (encoder.codec !== 'libx264') {
+      const cpu = cpuVideoEncoder(opts.resolution)
+      const benchmark = async (selected: VideoEncoder): Promise<number> => {
+        ctx.progress(0.64, `Menguji kecepatan ekspor (${selected.label})`)
+        const start = performance.now()
+        await runFfmpeg(finalArgs(selected, true), tmp, ctx.signal)
+        return performance.now() - start
+      }
+      try {
+        // Some drivers copy software-filtered frames slowly. Compare the real graph before a long render.
+        const gpuMs = await benchmark(encoder)
+        const cpuMs = await benchmark(cpu)
+        console.info(`[export] Uji encoder ${encoder.label}: ${Math.round(gpuMs)} ms; CPU: ${Math.round(cpuMs)} ms.`)
+        if (cpuMs < gpuMs * 0.9) encoder = cpu
+      } catch (error) {
+        if (ctx.signal.aborted || !hardwareEncoderFailed(error)) throw error
+        encoder = cpu
+      }
+    }
+    const renderFinal = (): Promise<void> => runFfmpeg(
+      finalArgs(encoder),
       tmp,
       ctx.signal,
       total,
-      (f) => ctx.progress(0.64 + 0.34 * f, 'Menggabungkan klip, suara, dan caption')
+      (f) => {
+        finalProgress = Math.max(finalProgress, f)
+        ctx.progress(0.64 + 0.34 * finalProgress, `Menggabungkan klip, suara, dan caption (${encoder.label})`)
+      }
     )
+    try {
+      await renderFinal()
+    } catch (error) {
+      // Keep the rendered segments: a lost GPU session only needs the last pass repeated on the CPU.
+      if (ctx.signal.aborted || encoder.codec === 'libx264' || !hardwareEncoderFailed(error)) throw error
+      console.warn(`[export] Encoder ${encoder.label} gagal; mengulang tahap akhir dengan CPU.`)
+      encoder = cpuVideoEncoder(opts.resolution)
+      ctx.progress(0.64 + 0.34 * finalProgress, 'Akselerasi GPU gagal; mengulang tahap akhir dengan CPU')
+      await renderFinal()
+    }
     if (opts.writeSrt && srtChunks.length) writeFileSync(outPath.replace(/\.mp4$/i, '.srt'), buildSrt(srtChunks), 'utf8')
     return { outPath, bundle, starts: segs.map((s) => s.start), total }
   } finally {

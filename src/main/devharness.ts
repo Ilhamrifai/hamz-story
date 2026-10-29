@@ -210,6 +210,7 @@ export function attachDevHarness(win: BrowserWindow): void {
     exportTo?: string
     /** For main "export": the output resolution (default 1080). */
     resolution?: ExportOptions['resolution']
+    hardwareEncoding?: boolean
     /** For main "export": sharpen pictures with Real-ESRGAN (when installed). */
     upscale?: boolean
     /** For main "import": a file the user would pick in the import dialog, for clip `clip` (0-based) of the demo. */
@@ -291,6 +292,7 @@ export function attachDevHarness(win: BrowserWindow): void {
             fileName: 'demo-export',
             resolution: step.resolution ?? 1080,
             fps: 30,
+            hardwareEncoding: step.hardwareEncoding,
             burnCaptions: true,
             writeSrt: true,
             uploadKit: true,
