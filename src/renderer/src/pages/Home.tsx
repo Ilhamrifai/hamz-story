@@ -126,7 +126,7 @@ export function Home() {
     const issues: { what: string; blocks: string }[] = []
     if (appSettings.imageProvider === 'openai') {
       if (!ok('openai-image') || !appSettings.imageApiModel) issues.push({ what: 'endpoint gambar ChatGPT / OpenAI', blocks: 'gambar' })
-    } else if (!ok('higgsfield')) issues.push({ what: 'kunci Higgsfield', blocks: 'gambar' })
+    } else if (appSettings.imageProvider === 'higgsfield' && !ok('higgsfield')) issues.push({ what: 'kunci Higgsfield', blocks: 'gambar' })
     const llm = appSettings.llmProvider
     if (!ok(llmKeyOf(llm))) issues.push({ what: `kunci ${llmName(llm)}`, blocks: 'cerita' })
     else if (!appSettings.llmModels[llm]) issues.push({ what: `model ${llmName(llm)}`, blocks: 'cerita' })

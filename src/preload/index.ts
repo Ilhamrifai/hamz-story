@@ -41,6 +41,7 @@ const api: StudioApi = {
     pictures: call('story:pictures'),
     allPictures: call('story:allPictures'),
     creativeVisual: call('story:creativeVisual'),
+    creativeVideo: call('story:creativeVideo'),
     musicPrompt: call('story:musicPrompt'),
     thumbnailIdeas: call('story:thumbnailIdeas'),
     hooks: call('story:hooks'),
@@ -89,6 +90,7 @@ const api: StudioApi = {
     dataUrl: call('assets:dataUrl'),
     saveAs: call('assets:saveAs'),
     importThumbnailBackground: call('assets:importThumbnailBackground'),
+    removeBackground: call('assets:removeBackground'),
     saveThumbnail: call('assets:saveThumbnail')
   },
   settings: {
@@ -119,6 +121,7 @@ const api: StudioApi = {
     version: call('app:version')
   },
   gflow: {
+    install: call('gflow:install'),
     status: call('gflow:status'),
     login: call('gflow:login'),
     openFlow: call('gflow:openFlow')

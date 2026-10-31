@@ -50,7 +50,9 @@ import { getStyle } from '@shared/styles'
 import { assetAbsPath } from './paths'
 import { copyVisual, detachVoice, removeShotVideo, setShots, splitClip } from './editing'
 import { creativePicture, planAllPictures, planPictures } from './pictures'
+import { writeCreativeVideo } from './videoCreative'
 import { gflowStatus, openGflowFlow, openGflowLogin } from './services/gflow'
+import { installSkill } from './services/flowSkill'
 import { emit } from './events'
 import {
   createProject,
@@ -75,6 +77,7 @@ import * as llm from './services/llm'
 import * as openaiImage from './services/openaiImage'
 import { generateFactCheck, generateHooks, generateScript, generateVisuals, generateMusicPrompt, generateThumbnailIdeas } from './story'
 import { assetDataUrl, importThumbnailBackground, saveThumbnail } from './thumbnail'
+import { removeThumbnailBackground } from './thumbnailCutout'
 
 
 type Handler = (...args: any[]) => unknown
@@ -168,12 +171,15 @@ export function registerIpc(): void {
     if (res.canceled || !res.filePaths[0]) return null
     return importThumbnailBackground(projectId, res.filePaths[0])
   })
+  handle('assets:removeBackground', (assetId: string) => removeThumbnailBackground(String(assetId)))
   handle('story:visuals', (projectId: string, mode: 'missing' | 'all') => generateVisuals(projectId, mode === 'all' ? 'all' : 'missing'))
   handle('story:pictures', (clipId: string, keepFirst: boolean) => planPictures(clipId, keepFirst === true))
   handle('story:allPictures', (projectId: string, keepFirst: boolean) => planAllPictures(projectId, keepFirst === true))
   handle('story:creativeVisual', (clipId: string, layout: VisualLayout | 'auto') =>
     creativePicture(clipId, layout === 'auto' || VISUAL_LAYOUTS.some((l) => l.id === layout) ? layout : 'auto')
   )
+
+  handle('story:creativeVideo', writeCreativeVideo)
 
   handle('generate:clipImage', (clipId: string, aspect?: AspectRatio) =>
     generateClipImage(clipId, aspect === '16:9' || aspect === '9:16' ? aspect : undefined)
@@ -413,6 +419,7 @@ export function registerIpc(): void {
 
   handle('app:version', () => app.getVersion())
   handle('gflow:status', () => gflowStatus())
+  handle('gflow:install', () => installSkill())
   handle('gflow:login', () => openGflowLogin())
   handle('gflow:openFlow', () => openGflowFlow())
   handle('app:copyText', (text: string) => clipboard.writeText(String(text)))

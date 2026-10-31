@@ -39,6 +39,7 @@ import * as gemini from './services/gemini'
 import * as hf from './services/higgsfield'
 import * as gflow from './services/gflow'
 import * as openaiImage from './services/openaiImage'
+import { skillGenerateImage } from './services/flowSkill'
 import { downloadTo, sleep } from './services/http'
 import { writeShotPrompts } from './story'
 import { styleRefDataUrl, styleRefPaths, styleRefPublicUrl } from './styleRefs'
@@ -200,9 +201,13 @@ async function collectSheets(
   limit: number,
   chars: Character[],
   signal: AbortSignal,
-  toRef: (sheet: Asset) => Promise<string>
+  toRef: (sheet: Asset) => Promise<string>,
+  serialQueue = false
 ): Promise<{ urls: string[]; names: string[] }> {
   if (limit === 0) return { urls: [], names: [] }
+  // A Flow job holds the only queue slot; a dependency queued behind it cannot progress.
+  if (serialQueue && chars.some((c) => activeJobFor({ characterId: c.id }, 'sheet')?.status === 'queued'))
+    throw new Error('Lembar karakter masih mengantre. Selesaikan lembar karakter dulu, lalu buat gambar ini lagi.')
   await waitForSheets(
     chars.map((c) => c.id),
     signal
@@ -236,15 +241,15 @@ async function pictureRefs(
   project: Project,
   chars: Character[],
   signal: AbortSignal,
-  via: 'data' | 'higgsfield',
+  via: 'data' | 'higgsfield' | 'local',
   first: Asset | null = null
 ): Promise<PictureRefs> {
-  const toRef = (a: Asset): Promise<string> => (via === 'data' ? sheetDataUrl(a) : publicUrlFor(a, signal))
+  const toRef = (a: Asset): Promise<string> => (via === 'local' ? Promise.resolve(assetAbsPath(a.projectId, a.localPath)) : via === 'data' ? sheetDataUrl(a) : publicUrlFor(a, signal))
   const examples = limit > 0 ? styleRefPaths(project.styleId) : []
   const room = Math.max(0, limit - (first ? 1 : 0))
-  const sheets = await collectSheets(Math.max(0, room - Math.min(1, examples.length)), chars, signal, toRef)
+  const sheets = await collectSheets(Math.max(0, room - Math.min(1, examples.length)), chars, signal, toRef, via === 'local')
   const style = await Promise.all(
-    examples.slice(0, room - sheets.urls.length).map((p) => (via === 'data' ? styleRefDataUrl(p) : styleRefPublicUrl(p, signal)))
+    examples.slice(0, room - sheets.urls.length).map((p) => (via === 'local' ? p : via === 'data' ? styleRefDataUrl(p) : styleRefPublicUrl(p, signal)))
   )
   const head = first ? [await toRef(first)] : []
   return { urls: [...head, ...sheets.urls, ...style], names: sheets.names, styleCount: style.length }
@@ -340,15 +345,21 @@ function attachResult(job: Job, asset: Asset): void {
 // GPT Image reads long prompts; 4000 also fits DALL·E 3, the shortest common limit on these endpoints.
 const OPENAI_PROMPT_LIMIT = 4000
 
-/** Clip images and character sheets from the OpenAI-compatible endpoint (e.g. ChatGPT through 9router). */
-function startOpenAiImage(job: Job, build: (ctx: TaskCtx) => Promise<{ prompt: string; aspect: AspectRatio; refs?: string[] }>): Job {
+/** Share prompts and result attachment across providers that return a local image. */
+function startLocalImage(job: Job, build: (ctx: TaskCtx) => Promise<{ prompt: string; aspect: AspectRatio; refs?: string[] }>): Job {
   emit.job(job)
-  return runJob(job, 'image', async (ctx) => {
+  return runJob(job, job.provider === 'gflow' ? 'gflow' : 'image', async (ctx) => {
     ctx.progress(0.05, 'Menyiapkan prompt')
     const { prompt, aspect, refs } = await build(ctx)
     // One request with no progress reports; GPT Image usually takes 30–90 seconds.
     ctx.progress(0.15, 'Membuat gambar')
-    const { bytes, contentType, model } = await openaiImage.generate(prompt, aspect, ctx.signal, refs)
+    const generate = async () => {
+      if (job.provider !== 'gflow') return openaiImage.generate(prompt, aspect, ctx.signal, refs)
+      const out = assetAbsPath(job.projectId, `images/.flow-${randomUUID()}.png`)
+      try { return await skillGenerateImage({ prompt, aspect, refs: refs ?? [], out, signal: ctx.signal }) }
+      finally { rmSync(out, { force: true }) }
+    }
+    const { bytes, contentType, model } = await generate()
     ctx.progress(0.93, 'Menyimpan hasil')
     const rel = saveFile(job.projectId, 'images', extFromType(contentType, '', '.png'), bytes)
     const size = await probeSize(assetAbsPath(job.projectId, rel))
@@ -358,7 +369,7 @@ function startOpenAiImage(job: Job, build: (ctx: TaskCtx) => Promise<{ prompt: s
       clipId: job.clipId,
       characterId: job.characterId,
       kind: 'image',
-      provider: 'openai',
+      provider: job.provider,
       model,
       prompt,
       localPath: rel,
@@ -372,7 +383,9 @@ function startOpenAiImage(job: Job, build: (ctx: TaskCtx) => Promise<{ prompt: s
   })
 }
 
-const usesOpenAiImages = (): boolean => getSettings().imageProvider === 'openai'
+const usesLocalImages = (): boolean => getSettings().imageProvider !== 'higgsfield'
+const localReferenceLimit = (provider: string): Promise<number> => provider === 'gflow' ? Promise.resolve(3) : openaiImage.referenceLimit()
+const localReferenceKind = (provider: string): 'local' | 'data' => provider === 'gflow' ? 'local' : 'data'
 
 /** Makes a new image or video the clip's visual; shared by Higgsfield results and imported files. */
 export function attachToClip(projectId: string, clipId: string, asset: Asset): void {
@@ -468,13 +481,13 @@ export function generateClipImage(clipId: string, aspect?: AspectRatio): Job {
   const existing = activeJobFor({ clipId }, 'image')
   if (existing) return existing
   const clip = getClip(clipId)
-  if (usesOpenAiImages()) {
-    const job = insertJob({ projectId: clip.projectId, clipId, kind: 'image', provider: 'openai' })
-    return startOpenAiImage(job, async (ctx) => {
+  if (usesLocalImages()) {
+    const job = insertJob({ projectId: clip.projectId, clipId, kind: 'image', provider: getSettings().imageProvider })
+    return startLocalImage(job, async (ctx) => {
       const fresh = getClip(clipId)
       const project = getProject(fresh.projectId)
       const chars = charactersOf(project.id).filter((c) => fresh.characterIds.includes(c.id))
-      const refs = await pictureRefs(await openaiImage.referenceLimit(), project, chars, ctx.signal, 'data')
+      const refs = await pictureRefs(await localReferenceLimit(job.provider), project, chars, ctx.signal, localReferenceKind(job.provider))
       const frame = aspect ?? project.aspectRatio
       return { prompt: clipPrompt(project, fresh, chars, refs.names, OPENAI_PROMPT_LIMIT, frame, false, refs.styleCount), aspect: frame, refs: refs.urls }
     })
@@ -507,6 +520,8 @@ export function generateClipImage(clipId: string, aspect?: AspectRatio): Job {
 async function sceneReference(clipId: string, ctx: TaskCtx): Promise<Asset | null> {
   const started = Date.now()
   while (activeJobFor({ clipId }, 'image') && Date.now() - started < 15 * 60 * 1000) {
+    if (getJob(ctx.jobId)?.provider === 'gflow' && activeJobFor({ clipId }, 'image')?.status === 'queued')
+      throw new Error('Gambar 1 masih mengantre. Selesaikan gambar 1 dulu, lalu buat gambar lanjutan ini lagi.')
     ctx.progress(0.08, 'Menunggu gambar 1 selesai')
     await sleep(2000, ctx.signal)
   }
@@ -527,13 +542,13 @@ export function generateShotImage(clipId: string, shotId: string): Job {
     const chars = charactersOf(project.id).filter((c) => fresh.characterIds.includes(c.id))
     return { clip: { ...fresh, visualPrompt: shot.prompt }, project, chars }
   }
-  if (usesOpenAiImages()) {
-    const job = insertJob({ projectId: clip.projectId, clipId, shotId, kind: 'image', provider: 'openai' })
-    return startOpenAiImage(job, async (ctx) => {
+  if (usesLocalImages()) {
+    const job = insertJob({ projectId: clip.projectId, clipId, shotId, kind: 'image', provider: getSettings().imageProvider })
+    return startLocalImage(job, async (ctx) => {
       const { clip: c, project, chars } = await scene()
-      const limit = await openaiImage.referenceLimit()
+      const limit = await localReferenceLimit(job.provider)
       const first = limit > 0 ? await sceneReference(clipId, ctx) : null
-      const refs = await pictureRefs(limit, project, chars, ctx.signal, 'data', first)
+      const refs = await pictureRefs(limit, project, chars, ctx.signal, localReferenceKind(job.provider), first)
       return {
         prompt: clipPrompt(project, c, chars, refs.names, OPENAI_PROMPT_LIMIT, project.aspectRatio, !!first, refs.styleCount),
         aspect: project.aspectRatio,
@@ -597,11 +612,11 @@ export function generateThumbnailImage(projectId: string, prompt: string, charac
   if (!prompt.trim()) throw new Error('Tulis dulu prompt gambar thumbnail-nya.')
   const project = getProject(projectId)
   const pick = (): Character[] => charactersOf(projectId).filter((c) => characterIds.includes(c.id))
-  if (usesOpenAiImages()) {
-    const job = insertJob({ projectId, kind: 'image', provider: 'openai' })
-    return startOpenAiImage(job, async (ctx) => {
+  if (usesLocalImages()) {
+    const job = insertJob({ projectId, kind: 'image', provider: getSettings().imageProvider })
+    return startLocalImage(job, async (ctx) => {
       const chars = pick()
-      const refs = await pictureRefs(await openaiImage.referenceLimit(), project, chars, ctx.signal, 'data')
+      const refs = await pictureRefs(await localReferenceLimit(job.provider), project, chars, ctx.signal, localReferenceKind(job.provider))
       return { prompt: thumbnailPrompt(project, prompt, chars, refs.names, OPENAI_PROMPT_LIMIT, refs.styleCount, aspect), aspect, refs: refs.urls }
     })
   }
@@ -619,11 +634,11 @@ export function generateCharacterSheet(characterId: string): Job {
   const existing = activeJobFor({ characterId }, 'sheet')
   if (existing) return existing
   const c = getCharacter(characterId)
-  if (usesOpenAiImages()) {
-    const job = insertJob({ projectId: c.projectId, characterId, kind: 'sheet', provider: 'openai' })
-    return startOpenAiImage(job, async (ctx) => {
+  if (usesLocalImages()) {
+    const job = insertJob({ projectId: c.projectId, characterId, kind: 'sheet', provider: getSettings().imageProvider })
+    return startLocalImage(job, async (ctx) => {
       const project = getProject(c.projectId)
-      const refs = await pictureRefs(await openaiImage.referenceLimit(), project, [], ctx.signal, 'data')
+      const refs = await pictureRefs(await localReferenceLimit(job.provider), project, [], ctx.signal, localReferenceKind(job.provider))
       return { prompt: sheetPrompt(project, getCharacter(characterId), refs.styleCount), aspect: '16:9', refs: refs.urls }
     })
   }
@@ -651,7 +666,7 @@ function videoSeconds(clip: Clip): number {
 }
 
 /**
- * The clip's AI video from Google Flow through gflow-cli: its picture is the first frame, its motion direction the
+ * The clip's AI video from the selected Google Flow backend: its picture is the first frame, its motion direction the
  * prompt. gflow reports no progress while Flow renders (one to three minutes), so the bar creeps on its own.
  */
 function startGflowVideo(clip: Clip): Job {
@@ -785,7 +800,7 @@ export async function generateMissingImages(projectId: string): Promise<Job[]> {
   const jobs: Job[] = []
   const project = getProject(projectId)
   // Sheets come first, but only when the image model takes them as references; clip jobs then wait for them.
-  const refs = usesOpenAiImages() ? await openaiImage.referenceLimit().catch(() => 0) : maxRefs(getImageModel(project.imageModel))
+  const refs = usesLocalImages() ? await localReferenceLimit(getSettings().imageProvider).catch(() => 0) : maxRefs(getImageModel(project.imageModel))
   if (refs > 0) {
     const needed = new Set(clipsOf(projectId).flatMap((c) => c.characterIds))
     for (const c of charactersOf(projectId)) {

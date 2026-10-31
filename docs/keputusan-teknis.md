@@ -150,3 +150,30 @@ dan bisa dimatikan. Jika sesi GPU gagal saat render, hanya pass terakhir diulang
 error input/memori tidak memicu pengulangan. Filter, waktu frame, dan perantara lossless 4:4:4 tetap sama supaya
 percepatan tidak menghilangkan transisi atau mengubah sinkron suara. Kualitas kompresi GPU tidak identik dengan CRF
 CPU. Decoder tetap 1 thread per input; encoder segmen dibatasi 4 dan CPU akhir 8 sesuai jumlah prosesor logis.
+
+### Google Flow Skill dibundel sebagai sumber yang diaudit
+
+Penghubung gflow-cli lama belum mendukung gambar ke video pada sebagian composer Flow baru. Pilihan bawaan
+Google Flow sekarang memakai sumber Google Flow Skill yang dipatok ke satu commit, dengan bridge JSON sempit.
+Installer upstream dan auto-update tidak dijalankan. Cookie API hanya di memori; unduhan media tidak membawa
+cookie Google dan menolak redirect. Chrome tetap memakai sandbox/Safe Browsing, profil terpisah, tanpa rekaman.
+Hash sumber diverifikasi sebelum Python dijalankan dan dependensi dipasang di venv memakai hash wheel tetap.
+Harga harus terbaca dan tidak melewati batas pengguna; submit/generasi tidak diulang otomatis karena hasil
+timeout mungkin sudah memakai kredit. Audit statis tidak menjamin bebas malware atau kompatibilitas semua UI
+akun. Rincian dan per-file hash upstream ada di `docs/audits/google-flow-skill.md`.
+
+### Editor thumbnail memakai satu canvas, layer kompatibel dan penghapus latar lokal
+
+Kontrol baru tetap memakai renderer canvas yang sama untuk pratinjau besar/kecil dan JPEG akhir. `layerOrder`
+opsional mempertahankan susunan foto-di-bawah-teks pada desain lama. Field gradasi opsional mempertahankan efek
+lama; hanya desain baru memulai efek mati. Riwayat per format mengelompokkan satu drag menjadi satu undo; semua
+salinan riwayat menyimpan nilai desain, bukan DOM atau bitmap. Pegangan dan garis bantu hanya dirender saat edit.
+
+Penghapus latar memakai ONNX Runtime (MIT) dan U²-NetP (Apache-2.0), tanpa dependensi Python atau layanan berbayar.
+Model kecil diunduh saat pertama dipakai, SHA-256 `309c8469258dda742793dce0ebea8e6dd393174f89934733ecc8b14c76f4ddd8`.
+Normalisasi input/output mengikuti [sesi U²-NetP rembg](https://github.com/danielgatis/rembg/blob/main/rembg/sessions/u2netp.py).
+Output menjadi PNG baru, tidak menimpa sumber. Alpha dan warna bitmap premultiplied dikalikan bersama agar tepi
+tidak hitam. Runtime native dan DLL-nya di-unpack dari asar; biner Linux/macOS/Windows ARM64 tidak dibundel pada
+installer Windows x64. Sesi DirectML dijalankan bergiliran, dengan fallback CPU jika perangkat tidak tersedia.
+Lisensi model: [U-2-Net](https://github.com/xuebinqin/U-2-Net/blob/master/LICENSE); runtime:
+[ONNX Runtime](https://onnxruntime.ai/docs/get-started/with-javascript/node.html).

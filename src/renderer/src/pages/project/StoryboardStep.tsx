@@ -50,6 +50,7 @@ import { isRunning, jobFor, useProject } from '../../store/project'
 import { CharacterModal } from './CharacterModal'
 import { ClipShots, CopyVideoPrompt, flushShots, pictureSpans, plannedSpans, saveShots } from './ClipShots'
 import { DownloadMenu } from './DownloadMenu'
+import { CreativeVideoMenu } from './CreativeVideoMenu'
 import { FlowKitMenu } from './FlowKit'
 
 function slug(s: string): string {
@@ -297,6 +298,7 @@ function ShotMotion({ clip, shot, n, span }: { clip: Clip; shot: ClipShot; n: nu
               Gambar {n} tampil {secLabel(showMs)}, jadi buat video minimal {Math.ceil(showMs / 1000)} detik.
             </div>
           )}
+          <CreativeVideoMenu key={shot.id} clipId={clip.id} shotId={shot.id} />
           <AutoTextarea
             minRows={2}
             value={shot.videoPrompt}
@@ -720,7 +722,7 @@ function ClipPanel({ clip, index, total }: { clip: Clip; index: number; total: n
                   <Film className="size-3.5 shrink-0" />
                   {videoMaker.provider === 'gflow' ? (
                     <span className="truncate">
-                      Google Flow · {gflowModel(videoMaker.gflowModel).label} · video {gflowDuration(ownMs / 1000)} detik
+                      Google Flow · {gflowModel(videoMaker.gflowModel).label} · video {gflowDuration(ownMs / 1000, videoMaker.gflowModel, videoMaker.gflowBackend)} detik
                     </span>
                   ) : (
                     <span className="truncate">
@@ -739,6 +741,7 @@ function ClipPanel({ clip, index, total }: { clip: Clip; index: number; total: n
                   </button>
                 </div>
               )}
+              <CreativeVideoMenu key={clip.id} clipId={clip.id} disabled={isRunning(videoJob)} />
               <AutoTextarea
                 minRows={2}
                 value={clip.videoPrompt}
@@ -802,9 +805,9 @@ export function StoryboardStep() {
 
   useEffect(() => {
     if (!project) return
-    // Images made through ChatGPT / OpenAI cost no Higgsfield credits, so no estimate is shown.
+    // Other image providers do not spend Higgsfield credits.
     void window.api.settings.get().then(async (s) => {
-      if (s.imageProvider === 'openai') return setCredits(null)
+      if (s.imageProvider !== 'higgsfield') return setCredits(null)
       const e = await window.api.generate.estimate('image', getImageModel(project.imageModel).id, project.aspectRatio)
       setCredits(e?.credits ?? null)
     })

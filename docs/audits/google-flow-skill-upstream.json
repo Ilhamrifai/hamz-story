@@ -1,0 +1,257 @@
+[
+    {
+        "path":  ".claude-plugin/marketplace.json",
+        "bytes":  366,
+        "sha256":  "0e65700ea27e9fe360058b1ff0519ea9ad44f6715792718bfc95695f408721a4"
+    },
+    {
+        "path":  ".claude-plugin/plugin.json",
+        "bytes":  536,
+        "sha256":  "0c215e6f5c868c23507f8ebab1fd1eb003bc11f636329c5ae30638278af9adec"
+    },
+    {
+        "path":  ".github/workflows/publish-pypi.yml",
+        "bytes":  1515,
+        "sha256":  "921ae5e84d4b5201fd3c6868598b9eb51d88a4af59ad4a281a9bb2c0be5b180e"
+    },
+    {
+        "path":  ".github/workflows/release.yml",
+        "bytes":  1617,
+        "sha256":  "622b7f2728e08a457df7b420f3b1d9814db32220754d4f079c3b03ba495232a5"
+    },
+    {
+        "path":  ".github/workflows/tests.yml",
+        "bytes":  2119,
+        "sha256":  "b70aa6f243afc56f722bf0e352b8d156f8d57bc105958fc2e4cd6da52c7b531c"
+    },
+    {
+        "path":  ".gitignore",
+        "bytes":  934,
+        "sha256":  "47d4eb7c73c186ad9a37fd0f15e956424f9eeb944e17109f9966bfec242b62a6"
+    },
+    {
+        "path":  "CHANGELOG.md",
+        "bytes":  9624,
+        "sha256":  "23bb5331018fd740e018386587aa38f03d142a8d8ec4ccf83e8e6809080c8fbd"
+    },
+    {
+        "path":  "GEMINI.md",
+        "bytes":  2378,
+        "sha256":  "7af21eacba6d346b71501011c8b03f1d5c29012a556dda5d9d71475acaeac886"
+    },
+    {
+        "path":  "LICENSE",
+        "bytes":  1159,
+        "sha256":  "200a42e61e2ba00ed6bbc71617a84943b287212327f2b8d46016aae9daac0a31"
+    },
+    {
+        "path":  "README.md",
+        "bytes":  11706,
+        "sha256":  "de6c63a1de2165f75dc2b53d1580b268c74fb9c79d5a5ee9255ab06ff0f8cb96"
+    },
+    {
+        "path":  "assets/english-demo-preview.jpg",
+        "bytes":  37478,
+        "sha256":  "89667b97c3e6fbd92b67259561b34813b0f5b66e7f9aa55654dd166b64e8f03b"
+    },
+    {
+        "path":  "assets/google-flow-promo.png",
+        "bytes":  1737104,
+        "sha256":  "a4bc0218247b2179b384730a7e528918932f1aef6e0bb6039c752501f5256fce"
+    },
+    {
+        "path":  "assets/linkedin-demo-preview.jpg",
+        "bytes":  39096,
+        "sha256":  "f6357c3ca8d4747db04e6e8eaa9c1f5d7e3364369ceebc1fcd82c5df90f17429"
+    },
+    {
+        "path":  "docs/NPM-RELEASING.md",
+        "bytes":  1496,
+        "sha256":  "50d9792ad203b7fc0fe56d8a53382a7e17088b7bd564e7343c383a87a614f8f1"
+    },
+    {
+        "path":  "docs/RELEASING.md",
+        "bytes":  2267,
+        "sha256":  "72984601c8022a533563be32a533018e6880460fc82ab27849b2b6d8ec617870"
+    },
+    {
+        "path":  "docs/SKILL-ENTRY.md",
+        "bytes":  811,
+        "sha256":  "5bec3ba20c21921e1dab80b0dfd538eab957f57c69556de2c1290e56acf863b6"
+    },
+    {
+        "path":  "docs/releases/v2.3.0.md",
+        "bytes":  2353,
+        "sha256":  "5719e4d7684a4b578c9c8eb1f0a9eedd0f7ae14f0c683cb12430a39b0bac1527"
+    },
+    {
+        "path":  "examples/character_refs_script.json",
+        "bytes":  1218,
+        "sha256":  "b3ea30e82357ea56e27bd13658122958f46e3b50f3df98cd4931986b3a3e3039"
+    },
+    {
+        "path":  "examples/example_script.json",
+        "bytes":  740,
+        "sha256":  "75cf7f9fed701ffdf783aeca1d582b1b84c1b7357739d1986f193b67229fca0b"
+    },
+    {
+        "path":  "examples/prompt_fruit_soap_opera.txt",
+        "bytes":  2345,
+        "sha256":  "67da8d87024e8b6e09a1e274d0c75e135fdaae8c6c12903cb47f57697a143f07"
+    },
+    {
+        "path":  "flow.py",
+        "bytes":  33238,
+        "sha256":  "92b3c01eb139421fad713d7a7dfe9b5d6b82e974ef315435807b8191d9567325"
+    },
+    {
+        "path":  "flow_provider/__init__.py",
+        "bytes":  2416,
+        "sha256":  "30d93087e8ab213c4f7fdb0c23152cf21c8ace9f3aeb0e8b40f41d2de2a5b432"
+    },
+    {
+        "path":  "flow_provider/api.py",
+        "bytes":  11862,
+        "sha256":  "862b408cf46a45e8aaca65d137fbd3e90b56786f03a3ebee79254a254a8748c7"
+    },
+    {
+        "path":  "flow_provider/browser.py",
+        "bytes":  9190,
+        "sha256":  "e0c63f45e6027e77db89bfdfae30d69fd8d94db2681af906dcbded6be8b4a093"
+    },
+    {
+        "path":  "flow_provider/canvas.py",
+        "bytes":  7203,
+        "sha256":  "1d7b09bb26f131153718013ba3ae162abe7fbb26ac8e3ffb86a5e00f4a2eb53e"
+    },
+    {
+        "path":  "flow_provider/configure.py",
+        "bytes":  9095,
+        "sha256":  "e31125055e803ad4584075f59ac1a62ab6428b467f6face8bce019a2ae89d080"
+    },
+    {
+        "path":  "flow_provider/credits.py",
+        "bytes":  3109,
+        "sha256":  "e9baeffed3b40758250d20d68f32508b4b6d365faa8f7528756f18e25b7e4b56"
+    },
+    {
+        "path":  "flow_provider/download.py",
+        "bytes":  6078,
+        "sha256":  "5ca3d499727ffa3678ee032638bfae7b8e9debfdbc8fd257a1037c73a07b835f"
+    },
+    {
+        "path":  "flow_provider/project.py",
+        "bytes":  3167,
+        "sha256":  "33abe445214e661eafb8d13ba404e51dd7a55729accbcb04b324564862e4344a"
+    },
+    {
+        "path":  "flow_provider/prompt.py",
+        "bytes":  1737,
+        "sha256":  "1b68822b0048587f1c15555e9cf23163e80d3bc0f98708464ea8d7098ad66ff4"
+    },
+    {
+        "path":  "flow_provider/registry.py",
+        "bytes":  1029,
+        "sha256":  "65bb3d95e0e4aa031f3d938146fa83951a8db26eaa1d584435543d6888ccf81f"
+    },
+    {
+        "path":  "flow_provider/settings.py",
+        "bytes":  1708,
+        "sha256":  "63b25f427af43fcb58bbf38fd55c65ca793b8e71ff4e5f9df256375a27f849ad"
+    },
+    {
+        "path":  "flow_provider/wait.py",
+        "bytes":  6652,
+        "sha256":  "a0e498a56aa3e96f172987f4fd04061558e0ef0df9695bbeda42d405204f110c"
+    },
+    {
+        "path":  "google_flow_skill/__init__.py",
+        "bytes":  104,
+        "sha256":  "3d5d88f9a948239f7d8fc532c8e470b425a1bbeb6229491802bf097c4a75203d"
+    },
+    {
+        "path":  "google_flow_skill/__main__.py",
+        "bytes":  154,
+        "sha256":  "249f635c1289ae8f42cfd9e8bbc70533d994391f481ed977e5e969f9bbb04b4d"
+    },
+    {
+        "path":  "install.py",
+        "bytes":  560,
+        "sha256":  "123eaa02e4b3848aac88e9474b046dc0a834503be7e7a4cb210fb8dddce75148"
+    },
+    {
+        "path":  "npm/cli.cjs",
+        "bytes":  7466,
+        "sha256":  "310665c37a85143343820a29e7e306b73d1272a23077bd6871b9454b9c2752d3"
+    },
+    {
+        "path":  "outputs/README.txt",
+        "bytes":  65,
+        "sha256":  "42a9c64c7c8540434c7598372a51366d14843e685aff429179b433edbddaf661"
+    },
+    {
+        "path":  "package.json",
+        "bytes":  818,
+        "sha256":  "ff838c22b6c45b5d7f5bf56da86681eaeaca0055111cfc2ca650b3900a6468b1"
+    },
+    {
+        "path":  "pyproject.toml",
+        "bytes":  2075,
+        "sha256":  "32646d61c5e99b5b162d7ce63f2b436314631751b9906cff32393b23a64fed89"
+    },
+    {
+        "path":  "requirements.txt",
+        "bytes":  35,
+        "sha256":  "b3daffef3d27f42cce7e84bf85f44285e3e6110564193e3392833f892b45aa36"
+    },
+    {
+        "path":  "scripts/check_artifacts.py",
+        "bytes":  1724,
+        "sha256":  "ef94925697f0e9d9383e749cdf85d3474586a7eb82c9b26f3595103128dce836"
+    },
+    {
+        "path":  "scripts/check_npm_pack.cjs",
+        "bytes":  1170,
+        "sha256":  "30df5345a9659e8f0e381e5f7b95ebb8b3983a406b3a4442522d2a5d5530fce6"
+    },
+    {
+        "path":  "scripts/render_demo.py",
+        "bytes":  5932,
+        "sha256":  "8779976124da20bfb4b924142a8a16de957e51cc0c08e854260ded14cab7c54a"
+    },
+    {
+        "path":  "scripts/smoke_installed.py",
+        "bytes":  2851,
+        "sha256":  "cf497ec1706935f43c6acbb64baf19dd342c34b727de6e35fffbd7c663d2c89e"
+    },
+    {
+        "path":  "scripts/smoke_npm.cjs",
+        "bytes":  2106,
+        "sha256":  "6c25c8f3eefc5bcc95d0b46c293bb3bda0e7d2c9b987d0828a17ed3731659924"
+    },
+    {
+        "path":  "session/README.txt",
+        "bytes":  129,
+        "sha256":  "944d692253892361a7ef7e29cc0850caaf14cefbe3c6d0dfc0ed056c4338ca3a"
+    },
+    {
+        "path":  "setup.py",
+        "bytes":  185,
+        "sha256":  "b7aed5d6ed110ad8e7bccbba679305f1fef94f44b4e5a37bdd9a6201ab9c15a6"
+    },
+    {
+        "path":  "skills/google-flow/SKILL.md",
+        "bytes":  7058,
+        "sha256":  "f03bb61a1ac91e926ea35634c4319b4d0b6ca7daa367d9fbfcbbed91db39c266"
+    },
+    {
+        "path":  "tests/test_api_urls.py",
+        "bytes":  1794,
+        "sha256":  "4a3390dd1cc39685e46fb61e9b02b40cb91f897254a0cc2a83d12a262269db47"
+    },
+    {
+        "path":  "tests/test_batch_wiring.py",
+        "bytes":  13301,
+        "sha256":  "421042864e989699b81592f91a29b9be32de9849075c338aafed5b380473b4fc"
+    }
+]

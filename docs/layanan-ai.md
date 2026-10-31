@@ -126,7 +126,36 @@ ChatGPT/Codex) maupun API resmi OpenAI (`https://api.openai.com/v1`).
 - Aturan kunci sama dengan endpoint custom: hanya dikirim lewat `https://` atau ke `localhost` (`sendsKeySafely`
   di `services/http.ts`).
 
-## Video lewat Google Flow (`services/gflow.ts`, `shared/gflow.ts`)
+## Gambar dan video lewat Google Flow (`services/gflow.ts`, `shared/gflow.ts`)
+
+Penghubung bawaan sekarang **Google Flow Skill** dari DiegoLopez0208, commit
+`9fc3ccdba58326845ceb608c030e8df93d67e1dc`. Salinan runtime Python sudah diaudit dan diperketat di
+`resources/flow-skill/`; lihat [laporan audit](audits/google-flow-skill.md) untuk seluruh temuan dan batasnya.
+`services/flowSkill.ts` memverifikasi hash runtime sebelum memanggil bridge JSON tanpa shell. Pemasangan
+lewat **Siapkan runtime** membuat venv privat dan memakai wheel PyPI dengan versi/hash tetap; membutuhkan
+Python 3.10–3.14 x64 dan Chrome. Tidak memakai installer atau paket npm upstream.
+
+Pengaturan `gflowBackend` memilih `flow-skill` atau `gflow-cli` lama. `gflowProfile` adalah nama profil lokal
+terpisah (contoh `utama`, `akun-2`), `gflowResolution` memilih 360p/720p, `gflowMaxCredits` membatasi harga
+yang boleh dikirim per generasi, dan `gflowPython` opsional memilih executable Python tepercaya. Harga yang tak
+terbaca atau melampaui batas menghentikan generasi. Pada backend browser, seluruh Veo memakai 8 detik; Omni dan backend CLI lama memakai durasi dari
+`shared/gflow.ts`. Hasil MP4 divalidasi lewat FFmpeg sebelum dimasukkan ke aset. Tidak ada generasi ulang
+otomatis; ketika timeout, periksa hasil di Flow sebelum mencoba lagi. Login dan generasi memakai profil Chrome
+khusus, tanpa cookie JSON tambahan atau rekaman browser. IPC tambahan `gflow:install` memasang dependensi.
+
+Gambar (`imageProvider = 'gflow'`) selalu memakai Flow Skill: Nano Banana 2.1/Pro/2 Lite dipilih lewat
+`gflowImageModel`. Prompt klip, gambar lanjutan, thumbnail dan lembar karakter memakai alur yang sama dengan
+OpenAI, dengan maksimal tiga referensi lokal yang diunggah langsung ke Google. Tidak memakai API key
+Higgsfield/OpenAI. Gambar dan video berbagi antrean `gflow` satu job; jenis file dan ukurannya divalidasi
+sebelum menjadi aset. Batas kredit dan larangan submit ulang juga berlaku untuk gambar.
+
+Jika akun membuka panel agen, bridge menutup panel dan mematikan tombol **Agente** sebelum mengatur generasi
+langsung. Composer agen yang masih aktif ditolak sebelum unggahan atau pengetikan prompt. Model harus cocok
+persis dengan pilihan; model yang hilang tidak diganti otomatis. Durasi/resolusi tetap diperiksa dari ringkasan
+composer bila radionya tidak tersedia (misalnya Veo Lite 8 detik). Pemeriksaan harga membuka kembali popover
+pengaturan bila perlu, membaca satu harga yang terlihat, lalu menutupnya tanpa mengirim generasi.
+
+Bagian di bawah menjelaskan penghubung **gflow-cli lama**, yang tetap tersedia sebagai pilihan kompatibilitas:
 
 Pilihan kedua untuk video AI (Pengaturan › Gambar dan video › Video AI, `settings.videoProvider = 'gflow'`).
 Bang Story menjalankan [gflow-cli](https://github.com/ffroliva/gflow-cli) (MIT, dipasang pengguna lewat

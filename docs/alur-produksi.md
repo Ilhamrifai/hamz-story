@@ -125,6 +125,16 @@ seperlima bawah bingkai karena area itu dipakai caption. Label maksimal 3 buah, 
   referensi gambar klip, gambar lanjutan, lembar karakter, dan thumbnail (`pictureRefs`), disertai `styleRefRule`
   ("tiru cara menggambarnya, jangan isinya"). Kalau gaya punya contoh, satu slot referensi disisakan untuknya; sisanya
   dipakai lembar karakter dulu. Hanya berlaku untuk model gambar yang menerima referensi.
+- **Video kreatif** (menu di Gerak > Video, `CreativeVideoMenu.tsx`, IPC `story:creativeVideo`):
+  pilihan Biar AI pilih, Gerak kamera, Aksi karakter, Gerak halus, Perbandingan, Peta, dan Diagram menyusun
+  prompt gerak berbahasa Inggris melalui AI penyusun cerita yang aktif. `main/videoCreative.ts` memakai
+  deskripsi gambar terpilih, narasi, gaya, dan label sumber. Menu hanya mengubah `videoPrompt` gambar itu;
+  pembuatan video tetap lewat tombol Buat video AI (gambar 1), atau alur salin prompt dan impor video (gambar 2/3).
+  Peta/diagram/perbandingan mempertahankan isi dan label gambar sumber; menu tidak menggambar ulang layout.
+  Ini memakai kuota/model penyusun cerita, tanpa memulai generasi atau memakai kredit video Flow/Higgsfield.
+  Simpan yang tertunda dikirim dulu; hasil AI dibuang jika target, prompt, deskripsi, narasi, atau format sudah
+  berubah saat menunggu. Kegagalan simpan tidak dilaporkan sebagai sukses.
+
 - **Video AI** (`generateClipVideo`): gambar klip + `videoPrompt` (atau prompt cadangan). Setiap prompt video
   diakhiri `NO_MUSIC` ("Silent clip: no background music...") dan audio dimatikan lewat parameter kalau
   modelnya punya (`sound: off`, `generate_audio: false`). Durasi video = durasi terpendek model yang menutup

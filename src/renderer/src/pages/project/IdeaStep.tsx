@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Bot, Play, Sparkles, Square } from 'lucide-react'
 import { getImageModel } from '@shared/higgsfield'
+import { FLOW_SKILL_IMAGE_MODELS } from '@shared/gflow'
 import { CLIP_PACES, DURATIONS, LANGUAGES, clipEstimateFor, llmName } from '@shared/models'
 import { getStyle } from '@shared/styles'
 import type { KeyStatus, LlmProvider, TtsProvider, VoiceOption } from '@shared/types'
@@ -114,13 +115,12 @@ export function IdeaStep() {
   const scriptProgress = useVisualsProgress(project?.id, busy, 'script')
   const [writer, setWriter] = useState<{ provider: LlmProvider; model: string } | null>(null)
   const [keys, setKeys] = useState<KeyStatus[]>([])
-  /** The ChatGPT / OpenAI image model when Settings sends clip images there instead of Higgsfield. */
-  const [openaiImage, setOpenaiImage] = useState<string | null>(null)
+  const [externalImage, setExternalImage] = useState<string | null>(null)
 
   useEffect(() => {
     void window.api.settings.get().then((s) => {
       setWriter({ provider: s.llmProvider, model: s.llmModels[s.llmProvider] })
-      setOpenaiImage(s.imageProvider === 'openai' ? s.imageApiModel || 'ChatGPT' : null)
+      setExternalImage(s.imageProvider === 'gflow' ? `Google Flow · ${FLOW_SKILL_IMAGE_MODELS[s.gflowImageModel]}` : s.imageProvider === 'openai' ? s.imageApiModel || 'ChatGPT' : null)
     })
     void window.api.settings.keys().then(setKeys)
   }, [])
@@ -329,7 +329,7 @@ export function IdeaStep() {
       <footer className="absolute inset-x-0 bottom-0 flex h-[84px] items-center gap-4 border-t border-line bg-surface px-14">
         <div className="flex flex-col gap-0.5">
           <span className="text-[15px] font-semibold">
-            ± {clipCount} adegan · gambar {openaiImage ?? model.name}
+            ± {clipCount} adegan · gambar {externalImage ?? model.name}
           </span>
           <span className="flex items-center gap-1.5 text-[13px] text-muted">
             <Bot className="size-3.5" />

@@ -229,7 +229,7 @@ export function attachDevHarness(win: BrowserWindow): void {
     ok?: boolean
     js?: string
     /** Real mouse input: press on the element (or its edge handle), move by dx pixels, release. */
-    drag?: { selector: string; at?: 'left' | 'right' | 'center'; dx: number; dy?: number; fy?: number }
+    drag?: { selector: string; at?: 'left' | 'right' | 'center'; dx: number; dy?: number; fy?: number; pointJs?: string }
     /** Real mouse click on an element, or at a point inside it (fraction of its width). */
     click?: { selector: string; fx?: number; pointJs?: string }
     /** A real key press, e.g. "s" or "Delete". */
@@ -314,13 +314,19 @@ export function attachDevHarness(win: BrowserWindow): void {
           const fx = step.click?.fx ?? (at === 'left' ? 0 : at === 'right' ? 1 : 0.5)
           let x0 = Math.round(rect.x + Math.min(rect.w - 2, Math.max(2, rect.w * fx + (at === 'left' ? 3 : at === 'right' ? -3 : 0))))
           let y0 = Math.round(rect.y + rect.h * (step.drag?.fy ?? 0.5))
-          if (step.click?.pointJs) {
-            const pt = (await win.webContents.executeJavaScript(step.click.pointJs, true)) as { x: number; y: number }
+          const pointJs = step.click?.pointJs ?? step.drag?.pointJs
+          if (pointJs) {
+            const pt = (await win.webContents.executeJavaScript(pointJs, true)) as { x: number; y: number }
             x0 = Math.round(pt.x)
             y0 = Math.round(pt.y)
           }
-          const send = (type: 'mouseDown' | 'mouseUp' | 'mouseMove', x: number, y: number): void =>
-            win.webContents.sendInputEvent({ type, x, y, button: 'left', clickCount: 1 })
+          let pressed = false
+          const send = (type: 'mouseDown' | 'mouseUp' | 'mouseMove', x: number, y: number): void => {
+            win.webContents.sendInputEvent({ type, x, y, button: 'left', clickCount: 1,
+              modifiers: type === 'mouseDown' || (type === 'mouseMove' && pressed) ? ['leftbuttondown'] : [] })
+            if (type === 'mouseDown') pressed = true
+            if (type === 'mouseUp') pressed = false
+          }
           send('mouseMove', x0, y0)
           send('mouseDown', x0, y0)
           if (step.drag) {

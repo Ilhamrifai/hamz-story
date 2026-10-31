@@ -8,7 +8,13 @@ files:
   - package.json
   - '!**/*.map'
   - '!node_modules/ffmpeg-static/{README.md,example.js,install.js,ffmpeg.exe.README}'
+  - '!node_modules/onnxruntime-node/bin/napi-v6/darwin/**'
+  - '!node_modules/onnxruntime-node/bin/napi-v6/linux/**'
+  - '!node_modules/onnxruntime-node/bin/napi-v6/win32/arm64/**'
 extraResources:
+  - from: resources/flow-skill
+    to: flow-skill
+    filter: ['**/*', '!**/__pycache__/**', '!**/*.pyc']
   - from: resources/fonts
     to: fonts
   - from: node_modules/ffmpeg-static/ffmpeg.exe.LICENSE
@@ -19,6 +25,7 @@ extraResources:
     to: whisper
 asarUnpack:
   - node_modules/ffmpeg-static/**
+  - node_modules/onnxruntime-node/**
   - '**/*.node'
 win:
   target:

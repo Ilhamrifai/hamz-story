@@ -4,9 +4,9 @@ export type ProjectStatus = 'draft' | 'script' | 'storyboard' | 'editing' | 'exp
 export type AspectRatio = '16:9' | '9:16'
 export type TtsProvider = 'gemini' | 'elevenlabs'
 export type LlmProvider = 'gemini' | 'openrouter' | 'groq' | 'custom' | 'router'
-/** Who draws clip images and character sheets. AI video always comes from Higgsfield. */
-export type ImageProvider = 'higgsfield' | 'openai'
-/** Who makes AI videos from clip pictures: Higgsfield, or Google Flow through gflow-cli on this computer. */
+/** Who draws clip images, character sheets and thumbnail backgrounds. */
+export type ImageProvider = 'higgsfield' | 'openai' | 'gflow'
+/** Who makes AI videos from clip pictures: Higgsfield, or Google Flow through a local browser backend. */
 export type VideoProvider = 'higgsfield' | 'gflow'
 /**
  * 'gemini-tts' is an optional second Gemini key for narration only; without it narration uses 'gemini'.
@@ -54,6 +54,10 @@ export interface ThumbnailText {
   slant?: boolean
   /** A hard drop shadow down and to the right, so the title looks raised off the picture. */
   shadow?: boolean
+  /** Overrides by whitespace-delimited word index, shared by preview and saved image. */
+  wordColors?: Record<number, string>
+  hidden?: boolean
+  locked?: boolean
 }
 
 /** The thumbnail being edited (Step 5). Saved versions are assets of kind "thumbnail" holding a copy in meta.design. */
@@ -66,9 +70,14 @@ export interface ThumbnailDesign {
   focusY: number
   /** Dark gradient from the left edge so text stays readable (0 = none, 1 = strong). */
   shade: number
+  /** Missing fields retain the gradient of older designs. */
+  shadeEnabled?: boolean
+  shadeDirection?: 'left' | 'right' | 'top' | 'bottom'
   texts: ThumbnailText[]
   /** Small photos over the picture (a face, an object); drawn under the texts. Missing in older designs. */
   photos?: ThumbnailPhoto[]
+  /** Bottom to top, across both photos and texts. Missing ids are appended. */
+  layerOrder?: string[]
   /** The version that goes next to the exported video; null uses the newest one. */
   chosenAssetId: string | null
 }
@@ -83,9 +92,11 @@ export interface ThumbnailPhoto {
   /** Width as a fraction of the frame width. */
   size: number
   /** circle: a square crop in a round frame; rounded: the whole picture with soft corners. */
-  shape: 'circle' | 'rounded'
+  shape: 'circle' | 'rounded' | 'cutout'
   /** Frame colour around the photo; null draws none. */
   border: string | null
+  hidden?: boolean
+  locked?: boolean
 }
 
 export interface EditorSettings {
@@ -534,21 +545,31 @@ export interface AppSettings {
   imageBaseUrl: string
   /** Model id on that endpoint, e.g. cx/gpt-image-2. */
   imageApiModel: string
-  /** Who animates clip pictures: Higgsfield (API key) or Google Flow through the user's gflow-cli. */
+  /** Who animates clip pictures: Higgsfield (API key) or Google Flow through a local browser backend. */
   videoProvider: VideoProvider
   /** gflow-cli video model: veo-fast, veo-lite, veo-quality or omni-flash. */
   gflowModel: string
+  gflowImageModel: string
   /** gflow.exe when it is not found by itself; empty finds it. */
   gflowPath: string
+  /** Audited bundled runtime, or the separately installed legacy CLI. */
+  gflowBackend: 'flow-skill' | 'gflow-cli'
+  /** Optional Python executable with the pinned Playwright dependencies. */
+  gflowPython: string
+  /** A named, dedicated Chrome profile; never a path to a personal browser profile. */
+  gflowProfile: string
+  gflowResolution: '360p' | '720p'
+  /** Refuse a generation when Flow's visible quote exceeds this amount or cannot be read. */
+  gflowMaxCredits: number
   /** Time captions against the real voice with Whisper after narration is made (when the model is present). */
   whisperAuto: boolean
   /** Channel presets (Home › new project). */
   channelPresets: ChannelPreset[]
 }
 
-/** gflow-cli on this computer: missing, installed but not signed in to Google, or ready with the account's Flow credits. */
+/** Local Google Flow backend, including an exclusive browser operation already in progress. */
 export interface GflowStatus {
-  state: 'missing' | 'signedOut' | 'ready'
+  state: 'missing' | 'signedOut' | 'ready' | 'busy'
   message: string
   path?: string
   credits?: number
@@ -572,8 +593,8 @@ export interface WhisperStatus {
 /** Progress of a long request that is not a job (writing visuals in batches), so the button can show "20/55". */
 export interface TaskProgress {
   projectId: string
-  /** script: a long script written in batches; visuals: the visual plan; pictures: several pictures in each clip. */
-  task: 'script' | 'visuals' | 'pictures'
+  /** Batched script/visual plans and local thumbnail cutout progress. */
+  task: 'script' | 'visuals' | 'pictures' | 'thumbnailCutout'
   done: number
   total: number
 }

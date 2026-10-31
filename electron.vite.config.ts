@@ -7,7 +7,8 @@ const shared = { '@shared': resolve('src/shared') }
 
 export default defineConfig({
   main: {
-    resolve: { alias: shared }
+    resolve: { alias: shared },
+    build: { rollupOptions: { external: ['ffmpeg-static', 'onnxruntime-node'] } }
   },
   preload: {
     resolve: { alias: shared }

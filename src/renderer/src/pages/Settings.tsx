@@ -16,7 +16,7 @@ import {
   SlidersHorizontal,
   Trash2
 } from 'lucide-react'
-import { GFLOW_MODELS, gflowModel } from '@shared/gflow'
+import { FLOW_SKILL_IMAGE_MODELS, GFLOW_MODELS, gflowModel } from '@shared/gflow'
 import { HF_IMAGE_MODELS, HF_VIDEO_MODELS } from '@shared/higgsfield'
 import { LANGUAGES, LLM_PROVIDERS, llmKeyOf } from '@shared/models'
 import type { ApiProvider, AppSettings, GflowStatus, ImageProvider, KeyStatus, KeyTestResult, LlmProvider, TtsProvider, VideoProvider } from '@shared/types'
@@ -30,6 +30,7 @@ import { WhisperSection } from './WhisperSection'
 import { Badge, Button, Field, IconButton, Segmented, confirmDialog, cx, inputCls } from '../components/ui'
 import { errorText, relativeTime } from '../lib/format'
 import { geminiTtsKey } from '../lib/keys'
+import { useElapsed } from '../lib/progress'
 import { useModels } from '../lib/useModels'
 import { useApp } from '../store/app'
 
@@ -584,11 +585,12 @@ function OpenAiImageCard({ settings, status, onChanged, onSettings }: { settings
 function ImageSection({ settings, statusOf, onChanged, onSettings }: { settings: AppSettings; statusOf: (p: ApiProvider) => KeyStatus | undefined; onChanged: () => void; onSettings: (s: AppSettings) => void }) {
   const options: ProviderOption<ImageProvider>[] = [
     { id: 'higgsfield', name: 'Higgsfield', note: 'GPT Image 2.5, Soul, Recraft, dan model lain. Bisa pakai lembar karakter.', logo: 'higgsfield', status: statusOf('higgsfield') },
-    { id: 'openai', name: 'ChatGPT / OpenAI', note: 'Lewat 9router (akun ChatGPT) atau API resmi OpenAI.', logo: 'openai', status: statusOf('openai-image') }
+    { id: 'openai', name: 'ChatGPT / OpenAI', note: 'Lewat 9router (akun ChatGPT) atau API resmi OpenAI.', logo: 'openai', status: statusOf('openai-image') },
+    { id: 'gflow', name: 'Google Flow', note: 'Nano Banana lewat akun Google kamu, tanpa API key gambar.', logo: 'gemini' }
   ]
   const videoOptions: ProviderOption<VideoProvider>[] = [
     { id: 'higgsfield', name: 'Higgsfield', note: 'Kling, Seedance, Veo, dan lainnya lewat API key Higgsfield.', logo: 'higgsfield', status: statusOf('higgsfield') },
-    { id: 'gflow', name: 'Google Flow (gflow-cli)', note: 'Veo 3.1 dari akun Google AI kamu sendiri, lewat gflow-cli di komputer ini.', logo: 'gemini' }
+    { id: 'gflow', name: 'Google Flow', note: 'Video dari akun Google AI Pro kamu, memakai kredit Flow tanpa API key video.', logo: 'gemini' }
   ]
   return (
     <>
@@ -597,7 +599,7 @@ function ImageSection({ settings, statusOf, onChanged, onSettings }: { settings:
         title="Gambar dan video"
         sub="Pilih siapa yang membuat gambar klip dan lembar karakter, dan siapa yang menjadikannya video AI. Video juga bisa diimpor sendiri di Storyboard."
       />
-      <ProviderSelect value={settings.imageProvider} options={options} onChange={async (id) => onSettings(await window.api.settings.set({ imageProvider: id }))} />
+      <ProviderSelect value={settings.imageProvider} options={options} onChange={async (id) => onSettings(await window.api.settings.set({ imageProvider: id, ...(id === 'gflow' ? { gflowBackend: 'flow-skill' as const } : {}) }))} />
       {settings.imageProvider === 'openai' && <OpenAiImageCard settings={settings} status={statusOf('openai-image')} onChanged={onChanged} onSettings={onSettings} />}
       <span className="text-sm font-semibold">Video AI</span>
       <ProviderSelect
@@ -605,109 +607,107 @@ function ImageSection({ settings, statusOf, onChanged, onSettings }: { settings:
         options={videoOptions}
         onChange={async (id) => onSettings(await window.api.settings.set({ videoProvider: id }))}
       />
-      {settings.videoProvider === 'gflow' && <GflowCard settings={settings} onSettings={onSettings} />}
+      {(settings.videoProvider === 'gflow' || settings.imageProvider === 'gflow') && <GflowCard settings={settings} onSettings={onSettings} />}
       <HiggsfieldCard status={statusOf('higgsfield')} onChanged={onChanged} imagesElsewhere={settings.imageProvider !== 'higgsfield'} />
     </>
   )
 }
 
-/**
- * Google Flow videos through gflow-cli on this computer. Signing in happens in gflow's own Chrome window, so Bang Story
- * never holds the Google password or cookies; it only checks the session and reads the Flow credits.
- */
+/** Google login stays in a dedicated Chrome profile owned by the selected local backend. */
 function GflowCard({ settings, onSettings }: { settings: AppSettings; onSettings: (s: AppSettings) => void }) {
   const { toast } = useApp()
   const [status, setStatus] = useState<GflowStatus | null>(null)
-  const [checking, setChecking] = useState(false)
-  const check = async (): Promise<void> => {
-    setChecking(true)
-    try {
-      setStatus(await window.api.gflow.status())
-    } catch (e) {
-      toast('error', errorText(e))
-    } finally {
-      setChecking(false)
-    }
-  }
-  const login = async (): Promise<void> => {
-    try {
-      await window.api.gflow.login()
-      toast('info', 'Jendela login terbuka. Login dengan akun Google di Chrome, lalu klik Cek koneksi & kredit.')
-    } catch (e) {
-      toast('error', errorText(e))
-    }
-  }
-  const openFlow = async (): Promise<void> => {
-    try {
-      await window.api.gflow.openFlow()
-    } catch (e) {
-      toast('error', errorText(e))
-    }
-  }
+  const [working, setWorking] = useState<string | null>(null)
+  const elapsed = useElapsed(working != null)
+  const skill = settings.gflowBackend === 'flow-skill'
   const model = gflowModel(settings.gflowModel)
+  const patch = async (value: Partial<AppSettings>): Promise<void> => {
+    try {
+      onSettings(await window.api.settings.set(value))
+      setStatus(null)
+    } catch (e) { toast('error', errorText(e)) }
+  }
+  const act = async (label: string, task: () => Promise<void>): Promise<void> => {
+    setWorking(label)
+    try { await task() } catch (e) { toast('error', errorText(e)) } finally { setWorking(null) }
+  }
   return (
     <Card>
       <div className="flex items-center gap-3">
         <ProviderLogo id="gemini" />
-        <div className="flex flex-1 flex-col">
-          <span className="text-base font-bold">Google Flow (gflow-cli)</span>
-          <span className="text-[13px] text-ink-2">Video Veo 3.1 dari akun Google AI kamu sendiri, memakai kredit Flow-nya.</span>
+        <div className="flex min-w-0 flex-1 flex-col">
+          <span className="text-base font-bold">Google Flow</span>
+          <span className="text-[13px] text-ink-2">Pakai langganan Google AI kamu. Kredit Flow tetap terpakai.</span>
         </div>
-        {status && (
-          <Badge tone={status.state === 'ready' ? 'ok' : 'warn'}>
-            {status.state === 'ready' ? 'Terhubung' : status.state === 'missing' ? 'Belum terpasang' : 'Belum login'}
-          </Badge>
-        )}
+        {status && <Badge tone={status.state === 'ready' ? 'ok' : 'warn'}>{status.state === 'ready' ? 'Terhubung' : status.state === 'busy' ? 'Sedang dipakai' : status.state === 'missing' ? 'Belum siap' : 'Perlu dicek'}</Badge>}
       </div>
-      {status && (
-        <p className={cx('text-[13px] leading-relaxed', status.state === 'ready' ? 'text-ok-ink' : 'text-sun-ink')}>
-          {status.state === 'ready'
-            ? `Terhubung · ${status.credits ?? 0} kredit Flow${status.plan ? ` · ${status.plan}` : ''}`
-            : status.message}
-        </p>
+      <Select
+        label="Penghubung Google Flow"
+        value={settings.gflowBackend}
+        disabled={working != null || settings.imageProvider === 'gflow'}
+        options={[
+          { value: 'flow-skill', label: 'Google Flow Skill', note: 'Runtime bawaan yang sudah diaudit; mendukung gambar dan gambar ke video.' },
+          { value: 'gflow-cli', label: 'gflow-cli (lama)', note: 'Untuk instalasi lama. Gambar ke video belum tersedia di sebagian tampilan Flow baru.' }
+        ]}
+        onChange={(value) => void patch({ gflowBackend: value })}
+      />
+      {skill && (
+        <>
+          <Field label="Profil akun Google" hint="Contoh: utama, akun-2, akun-3. Setiap nama punya login Chrome terpisah. Huruf, angka, minus, atau garis bawah.">
+            <input key={settings.gflowProfile} aria-label="Profil akun Google" className={cx(inputCls, 'h-11')} defaultValue={settings.gflowProfile} disabled={working != null}
+              onBlur={(e) => {
+                const value = e.target.value.trim()
+                if (!/^[a-zA-Z0-9_-]{1,40}$/.test(value)) { e.target.value = settings.gflowProfile; toast('error', 'Nama profil tidak valid. Gunakan 1–40 huruf, angka, minus, atau garis bawah.'); return }
+                if (value !== settings.gflowProfile) void patch({ gflowProfile: value })
+              }} />
+          </Field>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <Field label="Resolusi generasi">
+              <Select label="Resolusi generasi Flow" value={settings.gflowResolution} disabled={working != null}
+                options={[{ value: '360p', label: '360p · draf hemat', note: 'Tergantung dukungan model.' }, { value: '720p', label: '720p' }]}
+                onChange={(value) => void patch({ gflowResolution: value })} />
+            </Field>
+            <Field label="Maksimal kredit per generasi" hint="Generasi berhenti jika harga tidak terbaca atau melebihi batas ini.">
+              <input key={settings.gflowMaxCredits} aria-label="Maksimal kredit per generasi" type="number" min={1} max={1000} className={cx(inputCls, 'h-11')} defaultValue={settings.gflowMaxCredits} disabled={working != null}
+                onBlur={(e) => { const value = Number(e.target.value); if (Number.isInteger(value) && value >= 1 && value <= 1000) void patch({ gflowMaxCredits: value }); else e.target.value = String(settings.gflowMaxCredits) }} />
+            </Field>
+          </div>
+          <p className="text-[13px] leading-relaxed text-ink-2">Runtime bawaan dikunci ke kode yang diaudit. Sesi disimpan di profil Chrome khusus; tidak ada salinan cookie JSON atau rekaman browser. Gunakan profil ini hanya untuk Flow.</p>
+        </>
       )}
-      {status?.state === 'missing' && (
-        <div className="flex flex-col gap-1.5 text-[13px] text-ink-2">
-          <span>Pasang sekali lewat Command Prompt atau PowerShell:</span>
-          <code className="rounded-lg bg-sand px-2.5 py-1.5 font-mono text-xs text-ink">py -m pip install gflow-cli</code>
-          <code className="rounded-lg bg-sand px-2.5 py-1.5 font-mono text-xs text-ink">py -m playwright install chromium</code>
-        </div>
-      )}
+      {status && <p className={cx('text-[13px] leading-relaxed', status.state === 'ready' ? 'text-ok-ink' : 'text-sun-ink')}>
+        {status.state === 'ready' ? `Terhubung · ${status.credits ?? 0} kredit Flow${status.plan ? ` · ${status.plan}` : ''}` : status.message}
+      </p>}
       <div className="flex flex-wrap gap-2">
-        <Button size="sm" loading={checking} onClick={() => void check()}>
-          Cek koneksi & kredit
-        </Button>
-        {status?.state !== 'missing' && (
-          <Button size="sm" variant={status?.state === 'signedOut' ? 'accent' : 'secondary'} onClick={() => void login()}>
-            Login Google
-          </Button>
-        )}
-        {status?.state === 'ready' && (
-          <Button size="sm" variant="secondary" onClick={() => void openFlow()}>
-            Buka Flow
-          </Button>
-        )}
+        {skill && <Button size="sm" disabled={working != null} onClick={() => void act('Menyiapkan runtime', async () => {
+          await window.api.gflow.install()
+          await patch({ gflowPython: '' })
+          toast('info', 'Runtime siap. Klik Login Google untuk profil ini.')
+        })}>Siapkan runtime</Button>}
+        <Button size="sm" disabled={working != null} onClick={() => void act('Mengecek koneksi dan kredit', async () => setStatus(await window.api.gflow.status()))}>Cek koneksi & kredit</Button>
+        <Button size="sm" variant="secondary" disabled={working != null} onClick={() => void act('Membuka login', async () => {
+          await window.api.gflow.login()
+          toast('info', 'Login lewat jendela Chrome. Setelah selesai, klik Cek koneksi & kredit.')
+        })}>Login Google</Button>
+        <Button size="sm" variant="secondary" disabled={working != null} onClick={() => void act('Membuka Flow', () => window.api.gflow.openFlow())}>Buka Flow</Button>
       </div>
-      {status?.state === 'ready' && (
-        <p className="text-[13px] leading-relaxed text-ink-2">
-          Akun baru: klik Buka Flow sekali, tutup popup sambutan, buat satu project, lalu unggah satu gambar dan setujui
-          &quot;Rights to use this image&quot;. Setelah itu video bisa dibuat otomatis. Tutup jendela Flow itu sebelum membuat video.
-        </p>
-      )}
+      {working && <p role="status" className="text-sm text-ink-2">{working} · {elapsed ?? '0:00'}</p>}
+      {!skill && status?.state === 'missing' && <code className="rounded-lg bg-sand px-2.5 py-1.5 font-mono text-xs text-ink">py -m pip install gflow-cli</code>}
+      <p className="text-[13px] leading-relaxed text-muted">Login dilakukan sendiri di Chrome. Tutup jendela Buka Flow sebelum membuat gambar atau video. Popup sambutan dan persetujuan unggah gambar perlu kamu selesaikan di sana.</p>
+      {settings.imageProvider === 'gflow' && <Field label="Model gambar"><Select label="Model gambar Flow" value={settings.gflowImageModel} disabled={working != null}
+        options={Object.entries(FLOW_SKILL_IMAGE_MODELS).map(([value, label]) => ({ value, label }))}
+        onChange={(value) => void patch({ gflowImageModel: value })} /></Field>}
       <div className="flex flex-col gap-1.5 border-t border-dashed border-line pt-4">
         <span className="text-sm font-semibold">Model video</span>
-        <Segmented
-          size="sm"
-          value={model.id}
-          onChange={async (id) => onSettings(await window.api.settings.set({ gflowModel: id }))}
-          options={GFLOW_MODELS.map((m) => ({ id: m.id, label: m.label }))}
-        />
-        <p className="text-[13px] text-muted">{model.note} Durasi 4, 6, atau 8 detik, dipilih sesuai panjang klip.</p>
+        <Segmented size="sm" value={model.id} onChange={(id) => void patch({ gflowModel: id })} options={GFLOW_MODELS.map((m) => ({ id: m.id, label: m.label }))} />
+        <p className="text-[13px] text-muted">{model.note} {settings.gflowBackend === 'flow-skill' ? 'Veo memakai 8 detik di Flow; hasilnya dipotong mengikuti panjang klip. Durasi Omni mengikuti pilihan yang tersedia.' : 'Veo Lite memakai 8 detik; model lain mengikuti panjang klip dan pilihan yang tersedia di Flow.'}</p>
       </div>
-      <p className="border-t border-dashed border-line pt-4 text-[13px] leading-relaxed text-ink-2">
-        gflow-cli tidak resmi dari Google: ia membuka Chrome yang login ke akunmu lalu memakai website Flow. Google bisa menandai akun yang
-        diotomasi, jadi sebaiknya pakai akun Google terpisah yang punya langganan Google AI. Video dibuat satu per satu.
-      </p>
+      {skill && <details className="text-[13px] text-muted">
+        <summary className="cursor-pointer">Python khusus (opsional)</summary>
+        <input key={settings.gflowPython} aria-label="Python khusus Flow" className={cx(inputCls, 'mt-2 h-11')} defaultValue={settings.gflowPython} placeholder="Kosongkan untuk runtime bawaan" onBlur={(e) => void patch({ gflowPython: e.target.value.trim() })} />
+        <p className="mt-1">Hanya untuk lingkungan Python tepercaya dengan versi dependensi yang sesuai.</p>
+      </details>}
+      <p className="border-t border-dashed border-line pt-4 text-[13px] leading-relaxed text-ink-2">Integrasi ini tidak resmi dan dapat berhenti saat tampilan Flow berubah. Gambar dan video dibuat satu per satu tanpa mencoba ulang generasi otomatis. Prompt dan gambar referensi dikirim ke Google. Harga yang terbaca adalah pemeriksaan sebelum kirim; pemakaian akhir tetap ditentukan Google.</p>
     </Card>
   )
 }

@@ -1,0 +1,2 @@
+# Preserve the exact reviewed bytes checked by the Flow runtime manifest.
+/resources/flow-skill/** -text whitespace=cr-at-eol

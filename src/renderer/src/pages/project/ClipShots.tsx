@@ -11,36 +11,38 @@ import { useElapsed, useVisualsProgress } from '../../lib/progress'
 import { useApp } from '../../store/app'
 import { isRunning, jobFor, useProject } from '../../store/project'
 
-const pending = new Map<string, { timer: ReturnType<typeof setTimeout>; send: () => Promise<void> }>()
+const pending = new Map<string, { timer: ReturnType<typeof setTimeout>; send: () => Promise<boolean> }>()
 
 /**
  * Shows a change to a clip's further pictures at once and saves it through the main process, which owns them.
  * Typing a description waits a moment, so it is not one save per key.
  */
-export function saveShots(clipId: string, shots: ClipShot[], delay = 0): Promise<void> {
+export function saveShots(clipId: string, shots: ClipShot[], delay = 0): Promise<boolean> {
   useProject.getState().applyClip(clipId, { shots })
   const old = pending.get(clipId)
   if (old) clearTimeout(old.timer)
-  const send = async (): Promise<void> => {
+  const send = async (): Promise<boolean> => {
     pending.delete(clipId)
     try {
       await window.api.clips.setShots(
         clipId,
         shots.map(({ imageAssetId: _i, videoAssetId: _v, ...edit }) => edit)
       )
+      return true
     } catch (e) {
       useApp.getState().toast('error', errorText(e))
+      return false
     }
   }
   if (!delay) return send()
   pending.set(clipId, { timer: setTimeout(() => void send(), delay), send })
-  return Promise.resolve()
+  return Promise.resolve(true)
 }
 
 /** Sends a description still waiting to be saved, so a picture is never drawn from an older one. */
-export function flushShots(clipId: string): Promise<void> {
+export function flushShots(clipId: string): Promise<boolean> {
   const p = pending.get(clipId)
-  if (!p) return Promise.resolve()
+  if (!p) return Promise.resolve(true)
   clearTimeout(p.timer)
   return p.send()
 }

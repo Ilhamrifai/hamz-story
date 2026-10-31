@@ -1,6 +1,7 @@
 import { DEFAULT_IMAGE_MODEL, DEFAULT_VIDEO_MODEL, getImageModel, getVideoModel } from '@shared/higgsfield'
 import type { AppSettings } from '@shared/types'
 import { getDb } from './db'
+import { FLOW_SKILL_IMAGE_MODELS } from '@shared/gflow'
 
 export const DEFAULT_SETTINGS: AppSettings = {
   defaultTtsProvider: 'gemini',
@@ -18,7 +19,13 @@ export const DEFAULT_SETTINGS: AppSettings = {
   imageApiModel: '',
   videoProvider: 'higgsfield',
   gflowModel: 'veo-fast',
+  gflowImageModel: 'nano-banana-2',
   gflowPath: '',
+  gflowBackend: 'flow-skill',
+  gflowPython: '',
+  gflowProfile: 'utama',
+  gflowResolution: '720p',
+  gflowMaxCredits: 20,
   whisperAuto: true,
   channelPresets: []
 }
@@ -41,7 +48,16 @@ export function getSettings(): AppSettings {
 }
 
 export function setSettings(patch: Partial<AppSettings>): AppSettings {
+  if (patch.gflowProfile !== undefined && !/^[a-zA-Z0-9_-]{1,40}$/.test(patch.gflowProfile))
+    throw new Error('Nama profil Flow tidak valid.')
+  if (patch.gflowMaxCredits !== undefined && (!Number.isInteger(patch.gflowMaxCredits) || patch.gflowMaxCredits < 1 || patch.gflowMaxCredits > 1000))
+    throw new Error('Batas kredit Flow harus bilangan bulat dari 1 sampai 1000.')
+  if (patch.gflowBackend !== undefined && !['flow-skill', 'gflow-cli'].includes(patch.gflowBackend)) throw new Error('Penghubung Flow tidak dikenal.')
+  if (patch.gflowResolution !== undefined && !['360p', '720p'].includes(patch.gflowResolution)) throw new Error('Resolusi Flow tidak dikenal.')
   const current = getSettings()
+  if (patch.gflowImageModel !== undefined && !Object.hasOwn(FLOW_SKILL_IMAGE_MODELS, patch.gflowImageModel)) throw new Error('Model gambar Flow tidak dikenal.')
+  if ((patch.imageProvider ?? current.imageProvider) === 'gflow' && (patch.gflowBackend ?? current.gflowBackend) !== 'flow-skill')
+    throw new Error('Gambar Google Flow memerlukan penghubung Google Flow Skill.')
   const stmt = getDb().prepare(
     'INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value'
   )

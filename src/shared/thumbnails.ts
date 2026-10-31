@@ -1,4 +1,21 @@
-import type { Asset, Project, ThumbnailFormat } from './types'
+import type { Asset, Project, ThumbnailDesign, ThumbnailFormat, ThumbnailPhoto, ThumbnailText } from './types'
+
+export type ThumbnailLayer = { kind: 'text'; item: ThumbnailText } | { kind: 'photo'; item: ThumbnailPhoto }
+
+/** Old designs put photos below text; explicit order enables freely moving either kind of layer. */
+export function thumbnailLayers(design: ThumbnailDesign): ThumbnailLayer[] {
+  const all: ThumbnailLayer[] = [
+    ...(design.photos ?? []).map((item): ThumbnailLayer => ({ kind: 'photo', item })),
+    ...design.texts.map((item): ThumbnailLayer => ({ kind: 'text', item }))
+  ]
+  const byId = new Map(all.map((layer) => [layer.item.id, layer]))
+  const ordered: ThumbnailLayer[] = []
+  for (const id of design.layerOrder ?? []) {
+    const layer = byId.get(id)
+    if (layer) { ordered.push(layer); byId.delete(id) }
+  }
+  return [...ordered, ...byId.values()]
+}
 
 /**
  * Saved thumbnail versions of one format, newest first. Used by the Thumbnail step and by export, so both pick the

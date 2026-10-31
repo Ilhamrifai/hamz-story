@@ -157,6 +157,26 @@ Aturan edit (`renderer/src/pages/project/editor/Timeline.tsx`):
 
 ## Thumbnail (langkah 5, `ThumbnailStep.tsx`)
 
+- Toolbar: **Urungkan/Ulangi** (`Ctrl+Z`, `Ctrl+Shift+Z`/`Ctrl+Y`), **Duplikat** (`Ctrl+D`), dan **Hapus**
+  (`Delete`). Riwayat lokal maksimal 80 perubahan per format; satu gerakan mouse menjadi satu langkah undo.
+  Shortcut editor tidak mengambil alih undo saat kursor ada di kolom teks. Riwayat tidak disimpan lintas restart.
+- **Gradasi gelap** punya saklar, empat arah, dan intensitas. Desain baru memulai gradasi dalam keadaan mati;
+  desain lama tanpa field tambahan mempertahankan gradasi kiri (video) atau atas (Shorts) dan intensitasnya.
+- **Warna per kata** menyimpan override menurut indeks kata. Mengubah isi teks menghapus override agar warna tidak
+  pindah ke kata yang salah. Warna utama tetap berlaku untuk kata lain.
+- **Layer** menggabungkan foto dan teks dalam urutan bawah-ke-atas (`layerOrder`), dilengkapi tampil/sembunyi,
+  kunci, maju/mundur. Desain lama tetap menaruh foto di bawah teks. Layer tersembunyi tidak dirender atau dipilih
+  lewat canvas; layer terkunci tidak dapat digeser, diubah ukurannya, atau dihapus lewat shortcut.
+- Empat pegangan sudut mengubah ukuran secara proporsional. Saat menggeser, tepi/tengah objek dapat menempel pada
+  garis tengah, margin 5%, dan objek lain; tahan **Alt** untuk mematikan penempelan. Garis bantu dan pegangan tidak
+  ikut masuk ke file akhir.
+- **Ambil objek tanpa latar/Hapus latar foto** menjalankan U²-NetP lokal lewat ONNX Runtime. Penggunaan pertama
+  mengunduh model 4.574.861 byte dari rilis rembg ke `models/u2netp.onnx`; SHA-256 diverifikasi sebelum dimuat.
+  DirectML dicoba pada Windows, dengan fallback CPU. Progres dan jam berjalan ditampilkan; gambar tidak diunggah.
+  Hasil disimpan sebagai aset PNG baru dengan alpha asli dipertahankan. Bentuk **Transparan** menggambar siluet
+  tanpa bingkai kotak. Model ringan ini mendeteksi objek menonjol; gambar ramai atau detail tipis bisa memerlukan
+  penyuntingan tambahan. Tidak ada editor mask manual pada tahap ini.
+
 - Digambar di renderer oleh **satu** fungsi canvas (`drawThumbnail` di `renderer/src/lib/thumbnail.ts`) untuk
   pratinjau, pratinjau kecil, dan file akhir (`renderThumbnail`, JPEG 1280×720 atau 1080×1920 untuk Shorts, di bawah
   2 MB). Jadi tidak ada aturan
@@ -172,7 +192,7 @@ Aturan edit (`renderer/src/pages/project/editor/Timeline.tsx`):
   mengganti teks dengan tiga blok miring: kata pembuka putih besar, sisa judul kuning, dan baris emoji tanpa garis tepi.
   Emoji digambar dengan font emoji sistem lewat fallback canvas.
 - Foto kecil (`ThumbnailDesign.photos`, `ThumbnailPhoto`): gambar proyek atau file impor, bulat (potongan persegi)
-  atau kotak tumpul (rasio gambarnya), dengan bingkai berwarna dan bayangan. Digambar di bawah teks (`drawPhotos`), bisa
+  atau kotak tumpul (rasio gambarnya), dengan bingkai berwarna dan bayangan. Urutannya mengikuti panel Layer, bisa
   digeser seperti teks (`photoBoxes`), dan ikut dipetakan ulang saat proyek diduplikat.
 - Latar baru dari prompt: `generateThumbnailImage` (16:9, atau 9:16 untuk Shorts, lewat Higgsfield atau endpoint
   OpenAI, dengan lembar karakter sebagai referensi bila modelnya mendukung). Ide teks + prompt:
@@ -180,7 +200,7 @@ Aturan edit (`renderer/src/pages/project/editor/Timeline.tsx`):
 - **Thumbnail Shorts**: proyek 16:9 punya tab *Video 16:9* dan *Shorts 9:16*. Desain Shorts disimpan terpisah di
   `editor.shortsThumbnail` dan dirender 1080×1920 (`THUMB_SIZES`). Proyek 9:16 hanya punya satu thumbnail
   (`editor.thumbnail`) dengan ukuran 1080×1920. Di frame tegak, ukuran teks bawaan lebih kecil (ukuran relatif tinggi
-  frame), judul di tengah atas, dan gradasi gelap mulai dari atas. Alasannya: bagian bawah Shorts tertutup judul dan
+  frame), judul di tengah atas, dan arah gradasi bawaan dari atas jika efek diaktifkan. Bagian bawah Shorts tertutup judul dan
   tombol pemutar.
 - Versi tersimpan dibedakan dari orientasi file (`thumbnailVersions` di `shared/thumbnails.ts`, dipakai langkah 5 dan
   ekspor): di proyek 16:9, versi tegak milik Shorts.

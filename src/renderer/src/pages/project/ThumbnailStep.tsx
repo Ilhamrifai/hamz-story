@@ -1,27 +1,31 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { Check, Download, ImagePlus, Lightbulb, Plus, Save, Sparkles, Trash2, Upload, Zap } from 'lucide-react'
+import { ArrowDown, ArrowUp, Check, Copy, Download, Eye, EyeOff, ImagePlus, Lightbulb, Lock, Plus, Redo2, Save, Scissors, Sparkles, Trash2, Undo2, Unlock, Upload, Zap } from 'lucide-react'
 import { CAPTION_FONTS, getCaptionFont } from '@shared/captions'
 import { TEXT_COLORS } from '@shared/overlays'
-import { thumbnailVersions } from '@shared/thumbnails'
+import { thumbnailLayers, thumbnailVersions } from '@shared/thumbnails'
 import type { Asset, ThumbnailDesign, ThumbnailFormat, ThumbnailIdea, ThumbnailPhoto, ThumbnailText } from '@shared/types'
 import { AutoTextarea } from '../../components/AutoTextarea'
 import { CharacterAvatar } from '../../components/CharacterAvatar'
 import { Select } from '../../components/Select'
-import { Button, Progress, Segmented, Switch, cx, inputCls } from '../../components/ui'
+import { Button, IconButton, Progress, Segmented, Switch, cx, inputCls } from '../../components/ui'
 import { errorText } from '../../lib/format'
+import { useElapsed, useVisualsProgress } from '../../lib/progress'
+import { useThumbnailHistory } from '../../lib/useThumbnailHistory'
 import {
   THUMB_SIZES,
   defaultThumbnailDesign,
   drawThumbnail,
+  drawThumbnailGuides,
   loadThumbnailFonts,
   newThumbnailPhoto,
   newThumbnailText,
-  photoBoxes,
+  resizeHandles,
   renderThumbnail,
-  textBoxes,
+  thumbnailBoxes,
   twoLines,
   viralThumbnailTexts,
-  type PhotoImages
+  type PhotoImages,
+  type TextBox
 } from '../../lib/thumbnail'
 import { useApp } from '../../store/app'
 import { isRunning, useProject } from '../../store/project'
@@ -152,10 +156,10 @@ const portrait = (a: Asset): boolean => (a.height ?? 0) > (a.width ?? 0)
  * project also gets a 9:16 one for its Shorts cut (Shorts tab); a 9:16 project's only thumbnail is the Shorts one.
  */
 export function ThumbnailStep() {
-  const { project, clips, characters, assets, jobs, updateEditor, upsertJob, flush } = useProject()
+  const { project, clips, characters, assets, jobs, updateEditor, upsertJob, addAsset, flush } = useProject()
   const { toast } = useApp()
   const canvas = useRef<HTMLCanvasElement>(null)
-  const drag = useRef<{ id: string; dx: number; dy: number } | null>(null)
+  const drag = useRef<{ id: string; dx: number; dy: number; mode: 'move' | 'resize'; box: TextBox; size: number; anchor?: { x: number; y: number }; corner?: { x: number; y: number } } | null>(null)
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [prompt, setPrompt] = useState('')
   const [charIds, setCharIds] = useState<string[]>([])
@@ -165,10 +169,18 @@ export function ThumbnailStep() {
   const [jobTarget, setJobTarget] = useState<{ id: string; key: DesignKey } | null>(null)
   const [fontsLoaded, setFontsLoaded] = useState(0)
   const [tab, setTab] = useState<ThumbnailFormat>('video')
+  const [guides, setGuides] = useState<{ x?: number; y?: number }>({})
+  const [wordIndex, setWordIndex] = useState<number | null>(null)
+  const [cutting, setCutting] = useState(false)
+  const cuttingRef = useRef(false)
+  const cutoutElapsed = useElapsed(cutting)
+  const cutoutProgress = useVisualsProgress(project?.id, cutting, 'thumbnailCutout')
 
   const vertical = project?.aspectRatio === '9:16'
   const formatOf = (k: DesignKey): ThumbnailFormat => (vertical || k === 'shortsThumbnail' ? 'shorts' : 'video')
   const key: DesignKey = !vertical && tab === 'shorts' ? 'shortsThumbnail' : 'thumbnail'
+  const activeKeyRef = useRef(key)
+  activeKeyRef.current = key
   const format = formatOf(key)
   const { w: W, h: H } = THUMB_SIZES[format]
 
@@ -185,15 +197,51 @@ export function ThumbnailStep() {
   )
   const bg = useAssetImage(design.bgAssetId)
   const writeDesign = (k: DesignKey, next: ThumbnailDesign): void => updateEditor(k === 'thumbnail' ? { thumbnail: next } : { shortsThumbnail: next })
-  const setDesign = (patch: Partial<ThumbnailDesign>): void => writeDesign(key, { ...design, ...patch })
-  const setText = (id: string, patch: Partial<ThumbnailText>): void => setDesign({ texts: design.texts.map((t) => (t.id === id ? { ...t, ...patch } : t)) })
+  const history = useThumbnailHistory(`${project?.id}:${key}`, design, (next) => writeDesign(key, next))
+  const setDesign = (patch: Partial<ThumbnailDesign>, group?: string): void => history.replace({ ...history.current.current, ...patch }, group ?? (Object.values(patch).length === 1 && typeof Object.values(patch)[0] === 'number' ? Object.keys(patch)[0] : undefined))
+  const setText = (id: string, patch: Partial<ThumbnailText>): void => {
+    const current = history.current.current
+    setDesign({ texts: current.texts.map((t) => t.id === id && !t.locked ? { ...t, ...patch } : t) }, `text:${id}:${Object.keys(patch).join(',')}`)
+  }
   const photos = design.photos ?? []
   const pics = useAssetImages(photos.map((p) => p.assetId))
   const selectedPhoto = photos.find((p) => p.id === selectedId) ?? null
   // With a photo picked, no text is selected (its settings would edit the wrong thing).
-  const selected = selectedPhoto ? null : (design.texts.find((t) => t.id === selectedId) ?? design.texts[0] ?? null)
+  const selected = selectedPhoto || selectedId === '' ? null : (design.texts.find((t) => t.id === selectedId) ?? design.texts.find((t) => !t.hidden) ?? null)
+  const activeLayer = selectedPhoto ?? selected
   const setPhoto = (id: string, patch: Partial<ThumbnailPhoto>): void =>
-    setDesign({ photos: photos.map((p) => (p.id === id ? { ...p, ...patch } : p)) })
+    setDesign({ photos: (history.current.current.photos ?? []).map((p) => p.id === id && !p.locked ? { ...p, ...patch } : p) }, `photo:${id}:${Object.keys(patch).join(',')}`)
+  const patchLayer = (id: string, patch: { hidden?: boolean; locked?: boolean }): void => setDesign({
+    texts: design.texts.map((t) => t.id === id ? { ...t, ...patch } : t),
+    photos: photos.map((p) => p.id === id ? { ...p, ...patch } : p)
+  }, `layer:${id}:${Object.keys(patch).join(',')}`)
+  const duplicate = (): void => {
+    if (!activeLayer) return
+    const item = { ...structuredClone(activeLayer), id: crypto.randomUUID(), x: Math.min(0.9, activeLayer.x + 0.03), y: Math.min(0.9, activeLayer.y + 0.03), locked: false, hidden: false }
+    setDesign({ ...(selectedPhoto ? { photos: [...photos, item as ThumbnailPhoto] } : { texts: [...design.texts, item as ThumbnailText] }), layerOrder: [...thumbnailLayers(design).map((l) => l.item.id), item.id] }, 'duplicate:' + item.id)
+    setSelectedId(item.id)
+  }
+  const removeSelected = (): void => {
+    if (!activeLayer || activeLayer.locked) return
+    setDesign({ texts: design.texts.filter((t) => t.id !== activeLayer.id), photos: photos.filter((p) => p.id !== activeLayer.id), layerOrder: design.layerOrder?.filter((id) => id !== activeLayer.id) }, 'delete:' + activeLayer.id)
+    setSelectedId('')
+  }
+
+  useEffect(() => { setWordIndex(null) }, [key, selectedId])
+  useEffect(() => { drag.current = null; setGuides({}); history.end() }, [key])
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent): void => {
+      const target = e.target as HTMLElement | null
+      if (target?.closest('input, textarea, [contenteditable="true"], [role="dialog"]')) return
+      if (e.ctrlKey || e.metaKey) {
+        if (e.key.toLowerCase() === 'z') { e.preventDefault(); if (e.shiftKey) history.redo(); else history.undo() }
+        else if (e.key.toLowerCase() === 'y') { e.preventDefault(); history.redo() }
+        else if (e.key.toLowerCase() === 'd') { e.preventDefault(); duplicate() }
+      } else if (e.key === 'Delete' && activeLayer) { e.preventDefault(); removeSelected() }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [design, selectedId, key])
 
   const fontKey = design.texts.map((t) => t.font).join(',')
   useEffect(() => {
@@ -202,8 +250,11 @@ export function ThumbnailStep() {
 
   useEffect(() => {
     const ctx = canvas.current?.getContext('2d')
-    if (ctx) drawThumbnail(ctx, W, H, design, bg, pics, selectedPhoto?.id ?? selected?.id)
-  }, [design, bg, pics, selected?.id, selectedPhoto?.id, fontsLoaded, W, H])
+    if (ctx) {
+      drawThumbnail(ctx, W, H, design, bg, pics, selectedPhoto?.id ?? selected?.id)
+      drawThumbnailGuides(ctx, W, H, guides)
+    }
+  }, [design, bg, pics, selected?.id, selectedPhoto?.id, fontsLoaded, W, H, guides])
 
   // A finished background job becomes the picture right away.
   const job = jobTarget ? (jobs[jobTarget.id] ?? null) : null
@@ -241,18 +292,31 @@ export function ThumbnailStep() {
     return { x: ((e.clientX - r.left) / r.width) * W, y: ((e.clientY - r.top) / r.height) * H }
   }
   const onPointerDown = (e: React.PointerEvent<HTMLCanvasElement>): void => {
+    if (e.button !== 0) return
     const ctx = e.currentTarget.getContext('2d')
     if (!ctx) return
     const p = point(e)
-    const pad = Math.min(W, H) * 0.02
-    // The topmost item under the pointer wins: texts are drawn over photos, and later ones over earlier ones.
+    const pad = W / e.currentTarget.getBoundingClientRect().width * 10
+    const boxes = thumbnailBoxes(ctx, W, H, design, pics)
+    const active = boxes.find((b) => b.id === activeLayer?.id)
+    if (active && activeLayer && !activeLayer.locked) {
+      const handles = resizeHandles(active)
+      const index = handles.findIndex((h) => Math.abs(p.x - h.x) <= pad && Math.abs(p.y - h.y) <= pad)
+      if (index !== -1) {
+        history.begin()
+        drag.current = { id: active.id, dx: 0, dy: 0, mode: 'resize', box: active, size: activeLayer.size, anchor: handles[3 - index], corner: handles[index] }
+        e.currentTarget.setPointerCapture(e.pointerId)
+        return
+      }
+    }
     const inside = (b: { x0: number; y0: number; x1: number; y1: number }): boolean =>
       p.x >= b.x0 - pad && p.x <= b.x1 + pad && p.y >= b.y0 - pad && p.y <= b.y1 + pad
-    const hit = textBoxes(ctx, W, H, design).reverse().find(inside) ?? photoBoxes(W, H, design, pics).reverse().find(inside)
-    if (!hit) return
+    const hit = boxes.reverse().find((b) => inside(b) && !thumbnailLayers(design).find((l) => l.item.id === b.id)?.item.locked)
+    if (!hit) { setSelectedId(''); return }
     const item = design.texts.find((x) => x.id === hit.id) ?? photos.find((x) => x.id === hit.id)!
     setSelectedId(hit.id)
-    drag.current = { id: hit.id, dx: p.x / W - item.x, dy: p.y / H - item.y }
+    history.begin()
+    drag.current = { id: hit.id, dx: p.x / W - (hit.x0 + hit.x1) / 2 / W, dy: p.y / H - (hit.y0 + hit.y1) / 2 / H, mode: 'move', box: hit, size: item.size }
     e.currentTarget.setPointerCapture(e.pointerId)
   }
   const onPointerMove = (e: React.PointerEvent<HTMLCanvasElement>): void => {
@@ -260,15 +324,44 @@ export function ThumbnailStep() {
     const ctx = e.currentTarget.getContext('2d')
     if (!d || !ctx) return
     const p = point(e)
+    const current = history.current.current
+    const isPhoto = (current.photos ?? []).some((photo) => photo.id === d.id)
+    if (d.mode === 'resize' && d.anchor && d.corner) {
+      const vx = d.corner.x - d.anchor.x
+      const vy = d.corner.y - d.anchor.y
+      const wanted = ((p.x - d.anchor.x) * vx + (p.y - d.anchor.y) * vy) / (vx * vx + vy * vy)
+      const size = Math.max(isPhoto ? 0.05 : 0.025, Math.min(isPhoto ? 0.95 : 0.32, d.size * wanted))
+      const scale = size / d.size
+      const patch = { size, x: (d.anchor.x + vx * scale / 2) / W, y: (d.anchor.y + vy * scale / 2) / H }
+      if (isPhoto) setPhoto(d.id, patch)
+      else setText(d.id, patch)
+      return
+    }
     // Store the position the drawing will use (the block stays inside the frame), so dragging back has no dead zone.
-    const box = [...textBoxes(ctx, W, H, design), ...photoBoxes(W, H, design, pics)].find((b) => b.id === d.id)
+    const boxes = thumbnailBoxes(ctx, W, H, current, pics)
+    const box = boxes.find((b) => b.id === d.id)
     const hw = box ? (box.x1 - box.x0) / 2 / W + 0.01 : 0.02
     const hh = box ? (box.y1 - box.y0) / 2 / H + 0.01 : 0.02
     const keep = (v: number, half: number): number => (half >= 0.5 ? 0.5 : Math.min(1 - half, Math.max(half, v)))
-    const at = { x: keep(p.x / W - d.dx, hw), y: keep(p.y / H - d.dy, hh) }
-    if (photos.some((x) => x.id === d.id)) setPhoto(d.id, at)
+    const snap = (value: number, half: number, axis: 'x' | 'y'): { value: number; line?: number } => {
+      if (e.altKey) return { value }
+      const targets = [0.05, 0.5, 0.95, ...boxes.filter((b) => b.id !== d.id).flatMap((b) => axis === 'x' ? [b.x0 / W, (b.x0 + b.x1) / 2 / W, b.x1 / W] : [b.y0 / H, (b.y0 + b.y1) / 2 / H, b.y1 / H])]
+      let delta = 0.009
+      let best = { value } as { value: number; line?: number }
+      for (const target of targets) for (const offset of [0, -half + 0.01, half - 0.01]) {
+        const distance = Math.abs(target - (value + offset))
+        if (distance < delta) { delta = distance; best = { value: target - offset, line: target } }
+      }
+      return best
+    }
+    const sx = snap(p.x / W - d.dx, hw, 'x')
+    const sy = snap(p.y / H - d.dy, hh, 'y')
+    const at = { x: keep(sx.value, hw), y: keep(sy.value, hh) }
+    setGuides({ x: at.x === sx.value ? sx.line : undefined, y: at.y === sy.value ? sy.line : undefined })
+    if (isPhoto) setPhoto(d.id, at)
     else setText(d.id, at)
   }
+  const finishDrag = (): void => { drag.current = null; history.end(); setGuides({}) }
 
   const askIdeas = async (): Promise<void> => {
     setBusy('ideas')
@@ -283,8 +376,9 @@ export function ThumbnailStep() {
   }
 
   const applyIdea = (idea: ThumbnailIdea): void => {
-    const first = design.texts[0] ?? newThumbnailText('', format === 'shorts' ? 0.2 : 0.3, format)
-    setDesign({ texts: [{ ...first, text: twoLines(idea.text) }, ...design.texts.slice(1)] })
+    const first = design.texts.find((t) => !t.locked) ?? newThumbnailText('', format === 'shorts' ? 0.2 : 0.3, format)
+    const next = { ...first, text: twoLines(idea.text), wordColors: {} }
+    setDesign({ texts: design.texts.some((t) => t.id === first.id) ? design.texts.map((t) => t.id === first.id ? next : t) : [...design.texts, next] })
     setSelectedId(first.id)
     setPrompt(idea.prompt)
     setCharIds(characters.filter((c) => idea.characters.some((n) => n.trim().toLowerCase() === c.name.trim().toLowerCase())).map((c) => c.id))
@@ -319,7 +413,7 @@ export function ThumbnailStep() {
       await Promise.all(photos.map((p) => loadAssetImage(p.assetId).catch(() => null)))
       const loaded: PhotoImages = Object.fromEntries(photos.map((p) => [p.assetId, images.get(p.assetId)]))
       const a = await window.api.assets.saveThumbnail(project.id, renderThumbnail(design, bg, loaded, format), design, format)
-      setDesign({ chosenAssetId: a.id })
+      writeDesign(key, { ...history.current.current, chosenAssetId: a.id })
       toast(
         'success',
         key === 'shortsThumbnail'
@@ -380,6 +474,46 @@ export function ThumbnailStep() {
     setSelectedId(texts[0].id)
   }
 
+  const removeBackground = async (photo?: ThumbnailPhoto): Promise<void> => {
+    const assetId = photo?.assetId ?? design.bgAssetId
+    if (!assetId || photo?.locked || cuttingRef.current) return
+    const targetKey = key
+    const projectId = project.id
+    cuttingRef.current = true
+    setCutting(true)
+    try {
+      const asset = await window.api.assets.removeBackground(assetId)
+      if (useProject.getState().project?.id !== projectId) return
+      addAsset(asset)
+      const latest = useProject.getState().project!.editor[targetKey] ?? design
+      if (photo) {
+        const stillThere = latest.photos?.find((p) => p.id === photo.id && p.assetId === assetId && !p.locked)
+        if (!stillThere) { toast('success', 'Objek tanpa latar tersimpan di daftar gambar.'); return }
+      }
+      const result: ThumbnailPhoto = photo
+        ? { ...latest.photos!.find((p) => p.id === photo.id)!, assetId: asset.id, shape: 'cutout', border: null }
+        : { ...newThumbnailPhoto(asset.id, formatOf(targetKey)), shape: 'cutout', border: null }
+      const next = { ...latest, photos: photo ? latest.photos!.map((p) => p.id === photo.id ? result : p) : [...(latest.photos ?? []), result] }
+      // The request belongs to the format it started in, even if the user changed tabs while it ran.
+      if (targetKey === activeKeyRef.current) { history.replace(next); setSelectedId(result.id) }
+      else { history.remember(`${projectId}:${targetKey}`, latest); writeDesign(targetKey, next) }
+      toast('success', 'Objek tanpa latar siap. Gambar aslinya tetap tersimpan.')
+    } catch (error) {
+      toast('error', errorText(error))
+    } finally {
+      cuttingRef.current = false
+      setCutting(false)
+    }
+  }
+
+  const moveLayer = (id: string, direction: -1 | 1): void => {
+    const order = thumbnailLayers(design).map((l) => l.item.id)
+    const i = order.indexOf(id)
+    if (i < 0 || i + direction < 0 || i + direction >= order.length) return
+    ;[order[i], order[i + direction]] = [order[i + direction], order[i]]
+    setDesign({ layerOrder: order }, `reorder:${id}`)
+  }
+
   return (
     <div className="grid h-full min-h-0 grid-cols-[minmax(0,1fr)_420px]">
       <div className="scroll-thin flex min-h-0 flex-col gap-4 overflow-y-auto px-8 py-6">
@@ -410,6 +544,13 @@ export function ThumbnailStep() {
             className="self-start"
           />
         )}
+        <div className="flex flex-wrap items-center gap-2" aria-label="Alat thumbnail">
+          <IconButton label="Urungkan (Ctrl+Z)" disabled={!history.canUndo} onClick={history.undo}><Undo2 className="size-4" /></IconButton>
+          <IconButton label="Ulangi (Ctrl+Shift+Z)" disabled={!history.canRedo} onClick={history.redo}><Redo2 className="size-4" /></IconButton>
+          <Button size="sm" icon={<Copy className="size-4" />} disabled={!activeLayer} onClick={duplicate}>Duplikat</Button>
+          <Button size="sm" icon={<Trash2 className="size-4" />} disabled={!activeLayer || activeLayer.locked} onClick={removeSelected}>Hapus</Button>
+          <span className="text-xs text-muted">Tarik sudut untuk mengubah ukuran · Alt untuk geser bebas</span>
+        </div>
         <canvas
           key={format}
           ref={canvas}
@@ -417,11 +558,12 @@ export function ThumbnailStep() {
           height={H}
           onPointerDown={onPointerDown}
           onPointerMove={onPointerMove}
-          onPointerUp={() => (drag.current = null)}
-          onPointerCancel={() => (drag.current = null)}
+          onPointerUp={finishDrag}
+          onPointerCancel={finishDrag}
+          onLostPointerCapture={finishDrag}
           aria-label="Pratinjau thumbnail"
           className={cx(
-            'cursor-move rounded-xl border-[1.5px] border-ink bg-ink',
+            'touch-none cursor-move rounded-xl border-[1.5px] border-ink bg-ink',
             format === 'shorts' ? 'aspect-[9/16] h-[min(72vh,760px)] w-auto shrink-0 self-center' : 'aspect-video w-full'
           )}
         />
@@ -468,6 +610,20 @@ export function ThumbnailStep() {
       </div>
 
       <aside className="scroll-thin min-h-0 overflow-y-auto border-l border-line bg-surface">
+        <Section title="Layer">
+          <p className="text-xs text-muted">Layer paling atas tampil di depan. Kunci untuk melindungi posisi dan isinya.</p>
+          {thumbnailLayers(design).slice().reverse().map((layer, i, list) => (
+            <div key={layer.item.id} className={cx('flex min-w-0 items-center gap-1 rounded-lg border p-1.5', activeLayer?.id === layer.item.id ? 'border-accent bg-accent-soft' : 'border-line-2')}>
+              <button type="button" aria-label={`Pilih layer ${layer.kind === 'text' ? layer.item.text : 'foto'}`} onClick={() => setSelectedId(layer.item.id)} className="min-w-0 flex-1 truncate px-1 text-left text-[13px]">
+                {layer.kind === 'text' ? layer.item.text.replace(/\n/g, ' ') || 'Teks kosong' : `Foto ${photos.findIndex((p) => p.id === layer.item.id) + 1}`}
+              </button>
+              <IconButton size={28} label={layer.item.hidden ? 'Tampilkan layer' : 'Sembunyikan layer'} onClick={() => patchLayer(layer.item.id, { hidden: !layer.item.hidden })}>{layer.item.hidden ? <EyeOff className="size-3.5" /> : <Eye className="size-3.5" />}</IconButton>
+              <IconButton size={28} label={layer.item.locked ? 'Buka kunci layer' : 'Kunci layer'} onClick={() => patchLayer(layer.item.id, { locked: !layer.item.locked })}>{layer.item.locked ? <Lock className="size-3.5" /> : <Unlock className="size-3.5" />}</IconButton>
+              <IconButton size={28} label="Majukan layer" disabled={i === 0 || layer.item.locked} onClick={() => moveLayer(layer.item.id, 1)}><ArrowUp className="size-3.5" /></IconButton>
+              <IconButton size={28} label="Mundurkan layer" disabled={i === list.length - 1 || layer.item.locked} onClick={() => moveLayer(layer.item.id, -1)}><ArrowDown className="size-3.5" /></IconButton>
+            </div>
+          ))}
+        </Section>
         <Section
           title="Ide dari AI"
           action={
@@ -556,14 +712,29 @@ export function ThumbnailStep() {
           <Slider label="Perbesar" value={design.zoom} min={1} max={2.5} step={0.05} onChange={(v) => setDesign({ zoom: v })} format={(v) => `${v.toFixed(2)}×`} />
           <Slider label="Geser kiri–kanan" value={design.focusX} min={0} max={1} step={0.01} onChange={(v) => setDesign({ focusX: v })} format={(v) => `${Math.round(v * 100)}%`} />
           <Slider label="Geser atas–bawah" value={design.focusY} min={0} max={1} step={0.01} onChange={(v) => setDesign({ focusY: v })} format={(v) => `${Math.round(v * 100)}%`} />
-          <Slider label={format === 'shorts' ? 'Gelap sisi atas' : 'Gelap sisi kiri'} value={design.shade} min={0} max={1} step={0.05} onChange={(v) => setDesign({ shade: v })} format={(v) => `${Math.round(v * 100)}%`} />
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[13px] font-medium">Gradasi gelap</span>
+            <Switch label="Gradasi gelap" on={design.shadeEnabled ?? design.shade > 0} onChange={(v) => setDesign({ shadeEnabled: v, ...(v && !design.shade ? { shade: 0.25 } : {}) })} />
+          </div>
+          {(design.shadeEnabled ?? design.shade > 0) && <>
+            <Select label="Arah gradasi" value={design.shadeDirection ?? (format === 'shorts' ? 'top' : 'left')} onChange={(v) => setDesign({ shadeDirection: v })} options={[
+              { value: 'left', label: 'Dari kiri' }, { value: 'right', label: 'Dari kanan' }, { value: 'top', label: 'Dari atas' }, { value: 'bottom', label: 'Dari bawah' }
+            ]} />
+            <Slider label="Intensitas" value={design.shade} min={0} max={1} step={0.05} onChange={(v) => setDesign({ shade: v })} format={(v) => `${Math.round(v * 100)}%`} />
+          </>}
+          <Button size="sm" icon={<Scissors className="size-4" />} disabled={!design.bgAssetId || cutting} onClick={() => void removeBackground()}>Ambil objek tanpa latar</Button>
+          <p className="text-xs text-muted">Diproses di komputer kamu. Penggunaan pertama mengunduh model sekitar 4,6 MB.</p>
+          {cutting && <div role="status" className="flex flex-col gap-1 text-xs text-ink-2">
+            <span>{(cutoutProgress?.done ?? 0) < 30 ? 'Menyiapkan model' : 'Memisahkan objek'} · {cutoutElapsed ?? '0:00'}</span>
+            <Progress value={(cutoutProgress?.done ?? 0) / 100} />
+          </div>}
         </Section>
 
         <Section
           title="Teks"
           action={
             <div className="flex gap-1.5">
-              <Button size="sm" icon={<Zap className="size-4" />} onClick={applyViral} title="Judul miring putih-kuning dengan emoji dan bayangan tebal">
+              <Button size="sm" icon={<Zap className="size-4" />} disabled={design.texts.some((t) => t.locked)} onClick={applyViral} title="Judul miring putih-kuning dengan emoji dan bayangan tebal">
                 Gaya viral
               </Button>
               <Button size="sm" icon={<Plus className="size-4" />} onClick={addText}>
@@ -588,11 +759,12 @@ export function ThumbnailStep() {
             </div>
           )}
           {selected ? (
-            <>
+            <fieldset disabled={selected.locked} className="flex min-w-0 flex-col gap-2.5 disabled:opacity-60">
+              {selected.locked && <p className="text-xs text-muted">Layer terkunci. Buka kuncinya di panel Layer untuk mengedit.</p>}
               <AutoTextarea
                 minRows={2}
                 value={selected.text}
-                onChange={(e) => setText(selected.id, { text: e.target.value })}
+                onChange={(e) => { setText(selected.id, { text: e.target.value, wordColors: {} }); setWordIndex(null) }}
                 placeholder="Teks judul. Tekan Enter untuk baris baru."
                 aria-label="Teks thumbnail"
                 className={cx(inputCls, 'py-2.5 text-[15px] font-semibold')}
@@ -620,6 +792,22 @@ export function ThumbnailStep() {
                 {OUTLINES.map((o) => (
                   <Swatch key={o.label} color={o.value} on={selected.outline === o.value} label={o.label} onClick={() => setText(selected.id, { outline: o.value })} />
                 ))}
+              </div>
+              <div className="flex flex-col gap-2 rounded-lg border border-line-2 p-2.5">
+                <span className="text-[13px] font-medium">Warna per kata</span>
+                <p className="text-xs text-muted">Pilih kata, lalu pilih warnanya. Mengubah teks mengatur ulang warna per kata.</p>
+                <div className="flex flex-wrap gap-1">
+                  {(selected.text.match(/\S+/g) ?? []).map((word, i) => <button key={i} type="button" aria-pressed={wordIndex === i} onClick={() => setWordIndex(i)} className={cx('rounded-md border px-2 py-1 text-xs', wordIndex === i ? 'border-accent bg-accent-soft' : 'border-line-2')}>
+                    <span style={{ color: selected.wordColors?.[i] && selected.wordColors[i] !== '#FFFFFF' ? selected.wordColors[i] : undefined }}>{word}</span>
+                  </button>)}
+                </div>
+                {wordIndex !== null && <div className="flex flex-wrap items-center gap-1.5">
+                  {TEXT_COLORS.map((color) => <Swatch key={color} color={color} on={selected.wordColors?.[wordIndex] === color} label={`Warna kata ${color}`} onClick={() => setText(selected.id, { wordColors: { ...selected.wordColors, [wordIndex]: color } })} />)}
+                  <button type="button" className="text-xs underline" onClick={() => {
+                    const colors = { ...selected.wordColors }; delete colors[wordIndex]
+                    setText(selected.id, { wordColors: colors })
+                  }}>Warna utama</button>
+                </div>}
               </div>
               <Slider
                 label="Kemiringan"
@@ -654,7 +842,7 @@ export function ThumbnailStep() {
               >
                 Hapus teks ini
               </Button>
-            </>
+            </fieldset>
           ) : (
             <p className="text-[13px] text-muted">
               {selectedPhoto ? 'Foto sedang dipilih. Klik teks di thumbnail untuk mengeditnya.' : 'Belum ada teks. Klik Tambah teks.'}
@@ -705,12 +893,14 @@ export function ThumbnailStep() {
             </div>
           )}
           {selectedPhoto && (
-            <>
+            <fieldset disabled={selectedPhoto.locked} className="flex min-w-0 flex-col gap-2.5 disabled:opacity-60">
+              {selectedPhoto.locked && <p className="text-xs text-muted">Layer terkunci. Buka kuncinya di panel Layer untuk mengedit.</p>}
+              <Button size="sm" icon={<Scissors className="size-4" />} disabled={cutting} onClick={() => void removeBackground(selectedPhoto)}>Hapus latar foto</Button>
               <Slider
                 label="Ukuran"
                 value={selectedPhoto.size}
-                min={0.1}
-                max={0.6}
+                min={0.05}
+                max={0.95}
                 step={0.01}
                 onChange={(v) => setPhoto(selectedPhoto.id, { size: v })}
                 format={(v) => `${Math.round(v * 100)}%`}
@@ -723,7 +913,8 @@ export function ThumbnailStep() {
                   onChange={(v) => setPhoto(selectedPhoto.id, { shape: v })}
                   options={[
                     { id: 'circle', label: 'Bulat' },
-                    { id: 'rounded', label: 'Kotak' }
+                    { id: 'rounded', label: 'Kotak' },
+                    { id: 'cutout', label: 'Transparan' }
                   ]}
                 />
               </div>
@@ -745,7 +936,7 @@ export function ThumbnailStep() {
               >
                 Hapus foto ini
               </Button>
-            </>
+            </fieldset>
           )}
         </Section>
         <p className="px-5 py-4 text-xs leading-relaxed text-muted">

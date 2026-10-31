@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { Film, Image as ImageIcon, Move, Users } from 'lucide-react'
 import { effectiveResolution, fitDuration, getImageModel, getVideoModel, hfModelOptions, maxRefs, resolutionOptions } from '@shared/higgsfield'
+import { FLOW_SKILL_IMAGE_MODELS, gflowModel } from '@shared/gflow'
 import type { CreditEstimate, ModelOption, Project } from '@shared/types'
 import { ModelLogo } from '../../components/ModelLogo'
 import { ProviderLogo } from '../../components/ProviderLogo'
@@ -78,20 +79,28 @@ export function ModelSection({
   const resolution = effectiveResolution(video, project.videoResolution)
   const videoCost = useEstimate('video', video.id, project.aspectRatio, perClip, resolution)
   const [hasKey, setHasKey] = useState<boolean | null>(null)
-  /** The OpenAI-compatible image model when Settings sends clip images there instead of Higgsfield. */
-  const [openaiModel, setOpenaiModel] = useState<string | null>(null)
-  const [openaiRefs, setOpenaiRefs] = useState(false)
+  const [externalImage, setExternalImage] = useState<string | null>(null)
+  const [imageSource, setImageSource] = useState<'gflow' | 'openai'>('openai')
+  const [externalRefs, setExternalRefs] = useState(false)
+  const [flowVideo, setFlowVideo] = useState<string | null>(null)
 
   useEffect(() => {
     void window.api.settings.keys().then((keys) => setHasKey(!!keys.find((k) => k.provider === 'higgsfield')?.configured))
     void window.api.settings.get().then((s) => {
-      setOpenaiModel(s.imageProvider === 'openai' ? s.imageApiModel : null)
+      setFlowVideo(s.videoProvider === 'gflow' ? gflowModel(s.gflowModel).label : null)
+      if (s.imageProvider === 'gflow') {
+        setImageSource('gflow')
+        setExternalImage(FLOW_SKILL_IMAGE_MODELS[s.gflowImageModel] ?? 'Google Flow')
+        setExternalRefs(true)
+        return
+      }
+      setExternalImage(s.imageProvider === 'openai' ? s.imageApiModel : null)
       if (s.imageProvider !== 'openai') return
       // The cached list says whether this model takes character sheets as references.
       void window.api.models
         .list('openai-image')
-        .then((l) => setOpenaiRefs(!!l.models.find((m) => m.id === s.imageApiModel)?.tags.includes('Referensi')))
-        .catch(() => setOpenaiRefs(false))
+        .then((l) => setExternalRefs(!!l.models.find((m) => m.id === s.imageApiModel)?.tags.includes('Referensi')))
+        .catch(() => setExternalRefs(false))
     })
   }, [])
 
@@ -108,25 +117,25 @@ export function ModelSection({
       <div className="flex items-baseline gap-2">
         <span className="text-sm font-semibold">Model AI</span>
         <span className="text-[13px] text-muted">
-          {openaiModel !== null
-            ? `gambar dari ChatGPT / OpenAI, ${VIDEO_OPTIONS.length} model video dari Higgsfield`
-            : `${IMAGE_OPTIONS.length} model gambar dan ${VIDEO_OPTIONS.length} model video dari Higgsfield`}
+          {externalImage !== null
+            ? `gambar dari ${imageSource === 'gflow' ? 'Google Flow' : 'ChatGPT / OpenAI'} · video dari ${flowVideo ? 'Google Flow' : 'Higgsfield'}`
+            : `${IMAGE_OPTIONS.length} model gambar dari Higgsfield · video dari ${flowVideo ? 'Google Flow' : 'Higgsfield'}`}
         </span>
       </div>
       <div className="grid grid-cols-2 gap-3">
-        {openaiModel !== null ? (
+        {externalImage !== null ? (
           <Card icon={<ImageIcon className="size-4" />} title="Gambar klip">
             <div className="flex items-center gap-2.5 rounded-xl border border-line-2 bg-paper px-3 py-2">
-              <ProviderLogo id="openai" size={32} />
+              <ProviderLogo id={imageSource === 'gflow' ? 'gemini' : 'openai'} size={32} />
               <div className="flex min-w-0 flex-col">
-                <span className="text-sm font-semibold">ChatGPT / OpenAI</span>
-                <span className="truncate font-mono text-xs text-ink-2">{openaiModel || 'model belum dipilih'}</span>
+                <span className="text-sm font-semibold">{imageSource === 'gflow' ? 'Google Flow' : 'ChatGPT / OpenAI'}</span>
+                <span className="truncate font-mono text-xs text-ink-2">{externalImage || 'model belum dipilih'}</span>
               </div>
             </div>
             <p className="text-[12.5px] leading-snug text-ink-2">Diatur di Pengaturan › Gambar dan video. Tidak memakai kredit Higgsfield.</p>
             <p className="flex items-start gap-1.5 text-[12.5px] leading-snug text-muted">
               <Users className="mt-px size-3.5 shrink-0" />
-              {openaiRefs
+              {externalRefs
                 ? 'Pakai lembar karakter, jadi wajah dan kostum tokoh tetap sama di tiap klip.'
                 : 'Tanpa lembar karakter, jadi tampilan tokoh bisa sedikit berubah antar klip.'}
             </p>
@@ -160,7 +169,13 @@ export function ModelSection({
             </p>
           </Card>
         )}
-        <Card icon={<Film className="size-4" />} title="Video AI">
+        {flowVideo ? <Card icon={<Film className="size-4" />} title="Video AI">
+          <div className="flex items-center gap-2.5 rounded-xl border border-line-2 bg-paper px-3 py-2">
+            <ProviderLogo id="gemini" size={32} />
+            <div className="flex flex-col"><span className="text-sm font-semibold">Google Flow</span><span className="text-xs text-ink-2">{flowVideo}</span></div>
+          </div>
+          <p className="text-[12.5px] leading-snug text-ink-2">Diatur di Pengaturan › Gambar dan video. Memakai kredit Flow; harga dicek sebelum generasi.</p>
+        </Card> : <Card icon={<Film className="size-4" />} title="Video AI">
           <ModelPicker
             value={video.id}
             models={videoModels}
@@ -199,7 +214,7 @@ export function ModelSection({
             <Move className="mt-px size-3.5 shrink-0" />
             Hanya untuk klip yang kamu jadikan Video AI. Gerak kamera tetap gratis.
           </p>
-        </Card>
+        </Card>}
       </div>
     </div>
   )

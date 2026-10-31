@@ -26,6 +26,7 @@ Electron 44 mengunduh programnya saat pertama dipakai. Kalau `node_modules/elect
 |---|---|
 | `npm run dev` | mode pengembangan dengan hot reload renderer (main/preload dibuild ulang saat berubah) |
 | `npm run typecheck` | TypeScript untuk main+preload+shared (`tsconfig.node.json`) dan renderer+shared (`tsconfig.web.json`) |
+| `node scripts/check-video-creative.cjs` | regresi offline menu gerak video, target gambar, perlindungan edit, dan kegagalan AI/simpan (tanpa API/kredit) |
 | `npm run build` | build produksi ke `out/` |
 | `npm run preview` | jalankan hasil build |
 | `npm run dist` | build + installer Windows NSIS ke `dist/BangStory-Setup-<versi>.exe` |
@@ -95,6 +96,7 @@ node_modules\electron\dist\electron.exe .
 | `main: "export"` + `exportTo`, `projectId` | mengekspor proyek demo (atau proyek tertentu) ke folder |
 | `js` | menjalankan JavaScript di halaman (boleh `async`); hasil `console.log` masuk ke `STUDIO_LOG` |
 | `drag` | seret mouse sungguhan: `selector`, `at` (`left`/`right`/`center`), `dx`, `fy` (posisi vertikal 0–1) |
+| `drag.pointJs` | JS yang mengembalikan `{x, y}` koordinat layar awal drag; berguna untuk pegangan sudut thumbnail |
 | `click` | klik mouse sungguhan: `selector`, `fx`, atau `pointJs` (JS yang mengembalikan `{x, y}`) |
 | `key` | tekan tombol sungguhan, misalnya `"s"` atau `"Delete"` |
 | `wait` | jeda sesudah langkah (ms) |

@@ -1,5 +1,6 @@
 import type { FlowVideoFile } from './flowKit'
 import type { VisualLayout } from './layouts'
+import type { VideoCreativeMode } from './videoCreative'
 import type { StyleRef } from './styles'
 import type {
   ApiProvider,
@@ -83,6 +84,8 @@ export interface StudioApi {
      * diagram), or back to a plain scene with "scene", then draws it again.
      */
     creativeVisual(clipId: string, layout: VisualLayout | 'auto'): Promise<ProjectBundle>
+    /** Plans an editable motion prompt for one picture, without generating media. */
+    creativeVideo(clipId: string, mode: VideoCreativeMode, shotId?: string | null): Promise<string>
     /** A background-music prompt that fits the finished script, for use in Suno or another music AI. */
     musicPrompt(projectId: string): Promise<MusicPrompt>
     /** Three thumbnail concepts (title text and picture prompt) from the script. */
@@ -167,6 +170,8 @@ export interface StudioApi {
     saveAs(assetId: string, fileName: string, scale?: 1 | 2 | 4): Promise<string | null>
     /** A picture from disk as a thumbnail background; null when the dialog is canceled. */
     importThumbnailBackground(projectId: string): Promise<Asset | null>
+    /** Creates a transparent PNG locally, preserving the original image. */
+    removeBackground(assetId: string): Promise<Asset>
     /** Stores a finished thumbnail (JPEG/PNG data URL) as a new version with its design. */
     saveThumbnail(projectId: string, dataUrl: string, design: ThumbnailDesign, format?: ThumbnailFormat): Promise<Asset>
   }
@@ -202,13 +207,15 @@ export interface StudioApi {
     copyText(text: string): Promise<void>
     version(): Promise<string>
   }
-  /** Google Flow videos through gflow-cli on this computer. */
+  /** Google Flow images/videos through the selected local browser backend. */
   gflow: {
+    /** Install only the pinned, hash-checked browser dependencies in a private Python environment. */
+    install(): Promise<void>
     /** Installed, signed in, and the Flow credits (read-only; it spends nothing). */
     status(): Promise<GflowStatus>
-    /** Opens gflow's Google sign-in in its own Chrome window. */
+    /** Opens Google sign-in in the backend's dedicated Chrome profile. */
     login(): Promise<void>
-    /** Opens flow.google.com on gflow's signed-in profile, to clear Flow's first-run screens by hand. */
+    /** Opens Flow on the selected profile, to clear first-run screens by hand. */
     openFlow(): Promise<void>
   }
   whisper: {

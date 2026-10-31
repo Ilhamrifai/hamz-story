@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { gflowDuration } from '@shared/gflow'
 import type { AspectRatio, GflowStatus } from '@shared/types'
 import { getSettings } from '../settings'
+import { openSkill, skillImageToVideo, skillStatus } from './flowSkill'
 
 /**
  * Google Flow videos through gflow-cli (MIT, github.com/ffroliva/gflow-cli), a tool the user installs with pip. It
@@ -114,6 +115,7 @@ export async function imageToVideo(opts: {
   out: string
   signal: AbortSignal
 }): Promise<void> {
+  if (getSettings().gflowBackend === 'flow-skill') return skillImageToVideo(opts)
   const exe = findGflow()
   if (!exe) throw new Error('gflow-cli belum terpasang. Lihat Pengaturan › Video AI › Google Flow.')
   const args = [
@@ -127,7 +129,7 @@ export async function imageToVideo(opts: {
     '--aspect',
     opts.aspect,
     '--duration',
-    String(gflowDuration(opts.seconds)),
+    String(gflowDuration(opts.seconds, getSettings().gflowModel, 'gflow-cli')),
     '--count',
     '1',
     '-o',
@@ -147,6 +149,7 @@ export async function imageToVideo(opts: {
 
 /** Whether gflow-cli is installed and signed in, with the account's Flow credits (read-only, spends nothing). */
 export async function gflowStatus(): Promise<GflowStatus> {
+  if (getSettings().gflowBackend === 'flow-skill') return skillStatus()
   const exe = findGflow()
   if (!exe) return { state: 'missing', message: 'gflow-cli belum terpasang di komputer ini.' }
   try {
@@ -166,7 +169,8 @@ export async function gflowStatus(): Promise<GflowStatus> {
  * will not accept those for the user, so its runs stall on them (a click timeout, "Unexpected error") until the
  * user clears them here once.
  */
-export function openGflowFlow(): void {
+export async function openGflowFlow(): Promise<void> {
+  if (getSettings().gflowBackend === 'flow-skill') return openSkill('open')
   const home = process.env.GFLOW_CLI_HOME || join(process.env.LOCALAPPDATA ?? '', 'ffroliva', 'gflow-cli')
   let profile = 'default'
   try {
@@ -189,7 +193,8 @@ export function openGflowFlow(): void {
  * Opens gflow's own sign-in in a console window: Chrome opens and the user signs in to Google there, so the
  * password never passes through Bang Story.
  */
-export function openGflowLogin(): void {
+export async function openGflowLogin(): Promise<void> {
+  if (getSettings().gflowBackend === 'flow-skill') return openSkill('login')
   const exe = findGflow()
   if (!exe) throw new Error('gflow-cli belum terpasang di komputer ini.')
   spawn('cmd.exe', ['/c', 'start', 'Login Google Flow', exe, 'auth', 'login', '--browser', 'chrome'], { detached: true, windowsHide: false, stdio: 'ignore' }).unref()
