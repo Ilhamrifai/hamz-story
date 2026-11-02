@@ -255,12 +255,18 @@ export async function generateScript(projectId: string): Promise<ProjectBundle> 
   // Researched facts (Ide step) replace the model's memory for anything stated as fact: it is where scripts go wrong.
   const research = project.editor.research
   const facts = usableFacts(research)
+  if (research?.useInScript && !facts.length)
+    throw new Error('Riset aktif tetapi belum ada fakta bersumber yang bisa dipakai. Cari ulang atau baca sumber lain; kamu juga bisa mematikan Pakai fakta untuk menulis tanpa riset.')
   if (facts.length)
     system.push(
       'The user researched this topic. The numbered facts below are your ONLY source for dates, numbers, names of real people and places, and events.',
       'Do not state any other specific fact as true. Where the story needs more, tell it as legend, tradition or dramatization (for example "konon", "diceritakan", "menurut kisah"), and never invent statistics or quotes from real people.',
       'For every scene, list the numbers of the facts it states.'
     )
+  if (facts.length) system.push(
+    'Preserve the qualifications and scope of the researched facts: a species-specific study is not a claim about all species.',
+    'For scientific what-if stories, clearly label the scenario as a thought experiment and separate established mechanisms from uncertain predictions. Never fill scientific gaps with invented outcomes or call them folklore.'
+  )
   const idea = [
     `Idea / synopsis:\n${project.synopsis}`,
     facts.length ? `Researched facts:\n${facts.map((f, i) => `${i + 1}. ${f.text}`).join('\n')}` : '',
@@ -1088,7 +1094,7 @@ export async function generateFactCheck(projectId: string): Promise<FactCheck> {
   ]
   // With research from the Ide step, a claim that one of its facts backs gets that fact's page as its source.
   const research = project.editor.research
-  const facts = research ? research.facts.filter((f) => f.use && f.sourceIds.length) : []
+  const facts = usableFacts(research)
   if (facts.length) system.push('Some facts were researched with sources. For each statement, give the number of the researched fact that backs it, or 0 when none does.')
   const prompt = [
     `Video title: ${project.title}`,

@@ -34,7 +34,7 @@ import { upscaleImage, upscalerReady } from './upscaler'
 import { voiceWithFx } from './voiceFx'
 import { writeSourceNotes } from './research'
 import { writeUploadKit } from './uploadKit'
-import { chooseVideoEncoder, cpuVideoEncoder, SEGMENT_THREADS, type VideoEncoder } from './videoEncoder'
+import { chooseVideoEncoder, cpuVideoEncoder, segmentVideoEncoder, SEGMENT_THREADS, type VideoEncoder } from './videoEncoder'
 
 function ffmpegPath(): string {
   if (!ffmpegStatic) throw new Error('FFmpeg tidak ditemukan di aplikasi')
@@ -370,22 +370,25 @@ async function renderSegment(
   size: { w: number; h: number },
   tmp: string,
   signal: AbortSignal,
-  sharp: Map<string, Sharpened>
+  sharp: Map<string, Sharpened>,
+  encoder: VideoEncoder,
+  sample = false
 ): Promise<string> {
   const { clip } = seg
-  const out = `seg_${String(index).padStart(3, '0')}.mp4`
+  const out = `seg_${String(index).padStart(3, '0')}${sample ? '-sample' : ''}.mp4`
   const len = seg.own + seg.overlap + seg.pad
   const frames = Math.max(1, Math.round(len * opts.fps))
+  const outputFrames = sample ? Math.min(frames, 2 * opts.fps) : frames
   // A clip with further pictures plays them in turn below, its own video being picture 1.
   const video = clip.motionType === 'video' && !usesShots(clip) ? assetOf(bundle, clip.videoAssetId) : undefined
-  const enc = ['-an', '-c:v', 'libx264', '-threads', String(SEGMENT_THREADS), '-preset', 'veryfast', '-crf', '17', '-pix_fmt', 'yuv420p', '-r', String(opts.fps)]
+  const enc = ['-an', ...encoder.args, '-r', String(opts.fps)]
   if (video) {
     const cam = cameraPerspective(clip.videoCamera, clip.videoStrength, Math.max(2, Math.round(seg.own * opts.fps)), opts.fps)
     const work = cam ? workSize(video.width, video.height, size) : size
     const vf = cameraChain(cam, work, size, [`fps=${opts.fps}`, `tpad=stop_mode=clone:stop_duration=${len.toFixed(3)}`], clip.cropPos)
     // A video trimmed on the timeline starts that far into its file.
     const from = clip.mediaInMs > 0 ? ['-ss', (clip.mediaInMs / 1000).toFixed(3)] : []
-    await runFfmpeg([...from, '-i', assetAbsPath(bundle.project.id, video.localPath), '-vf', vf, '-t', len.toFixed(3), ...enc, out], tmp, signal)
+    await runFfmpeg([...from, '-i', assetAbsPath(bundle.project.id, video.localPath), '-vf', vf, '-frames:v', String(outputFrames), ...enc, out], tmp, signal)
     return out
   }
   // The clip's pictures one after another, changing where the preview changes them (shared clipShots).
@@ -436,7 +439,7 @@ async function renderSegment(
           '-map',
           `[x${offsets.length}]`
         ]
-  await runFfmpeg([...inputs, ...filter, '-frames:v', String(frames), ...enc, out], tmp, signal)
+  await runFfmpeg([...inputs, ...filter, '-frames:v', String(outputFrames), ...enc, out], tmp, signal)
   return out
 }
 
@@ -589,19 +592,60 @@ async function renderProject(ctx: TaskCtx, projectId: string, opts: ExportOption
     }
     const from = sharp.size ? 0.21 : 0.03
 
-    // 1. one silent video segment per clip, two at a time
+    // 1. Probe the segment profile, then time the real camera/filter chain before choosing its encoder.
+    ctx.progress(from, 'Memeriksa akselerasi render klip')
+    let segmentEncoder = await chooseVideoEncoder(ffmpegPath(), tmp, ctx.signal, size, opts.fps, opts.hardwareEncoding !== false, 'segment')
+    const cpuSegment = segmentVideoEncoder(cpuVideoEncoder(opts.resolution))
+    if (segmentEncoder.codec !== 'libx264') {
+      const benchmark = async (selected: VideoEncoder): Promise<number> => {
+        ctx.progress(from, `Menguji kecepatan render klip (${selected.label})`)
+        const start = performance.now()
+        const sample = await renderSegment(bundle, segs[0], 0, opts, size, tmp, ctx.signal, sharp, selected, true)
+        rmSync(join(tmp, sample), { force: true })
+        return performance.now() - start
+      }
+      try {
+        const gpuMs = await benchmark(segmentEncoder)
+        const cpuMs = await benchmark(cpuSegment)
+        console.info(`[export] Uji encoder klip ${segmentEncoder.label}: ${Math.round(gpuMs)} ms; CPU: ${Math.round(cpuMs)} ms.`)
+        if (cpuMs < gpuMs * 0.9) segmentEncoder = cpuSegment
+      } catch (error) {
+        if (ctx.signal.aborted || !hardwareEncoderFailed(error)) throw error
+        console.warn(`[export] Uji encoder klip ${segmentEncoder.label} gagal; memakai CPU.`)
+        segmentEncoder = cpuSegment
+      } finally {
+        rmSync(join(tmp, 'seg_000-sample.mp4'), { force: true })
+      }
+    }
+    console.info(`[export] Encoder klip: ${segmentEncoder.label}.`)
     const files: string[] = new Array(segs.length)
     let done = 0
     let next = 0
+    let segmentFailed = false
     const worker = async (): Promise<void> => {
-      while (next < segs.length) {
-        const i = next++
-        files[i] = await renderSegment(bundle, segs[i], i, opts, size, tmp, ctx.signal, sharp)
-        done++
-        ctx.progress(from + (0.53 - from) * (done / segs.length), `Merender klip ${done} dari ${segs.length}`)
+      try {
+        while (next < segs.length && !segmentFailed) {
+          const i = next++
+          const selected = segmentEncoder
+          try {
+            files[i] = await renderSegment(bundle, segs[i], i, opts, size, tmp, ctx.signal, sharp, selected)
+          } catch (error) {
+            if (ctx.signal.aborted || selected.codec === 'libx264' || !hardwareEncoderFailed(error)) throw error
+            console.warn(`[export] Encoder klip ${selected.label} gagal; mengulang klip ${i + 1} dengan CPU.`)
+            segmentEncoder = cpuSegment
+            files[i] = await renderSegment(bundle, segs[i], i, opts, size, tmp, ctx.signal, sharp, cpuSegment)
+          }
+          done++
+          ctx.progress(from + (0.53 - from) * (done / segs.length), `Merender klip ${done} dari ${segs.length} (${segmentEncoder.label})`)
+        }
+      } catch (error) {
+        segmentFailed = true
+        throw error
       }
     }
-    await Promise.all([worker(), worker()])
+    // Let both encoders close before cleaning their files after an error or cancellation.
+    const workers = await Promise.allSettled([worker(), worker()])
+    for (const result of workers) if (result.status === 'rejected') throw result.reason
 
     // 2. captions
     const style = resolveCaption(bundle.project.editor)

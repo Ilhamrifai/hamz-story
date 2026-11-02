@@ -9,6 +9,13 @@ export const LLM_PROVIDERS: { id: LlmProvider; name: string; note: string; link:
     linkLabel: 'Buat kunci di Google AI Studio'
   },
   {
+    id: 'anthropic',
+    name: 'Claude (Anthropic)',
+    note: 'Model Claude langsung dari Anthropic untuk menyusun naskah, pemeran, dan rencana visual.',
+    link: 'https://console.anthropic.com/settings/keys',
+    linkLabel: 'Buka API key Anthropic'
+  },
+  {
     id: 'openrouter',
     name: 'OpenRouter',
     note: 'Satu kunci untuk ratusan model dari banyak penyedia, termasuk model gratis.',

@@ -21,7 +21,7 @@ import type {
 import { startExport } from './exporter'
 import { importFlowVideos, rememberPicked, writeFlowKit } from './flowKit'
 import { addStyleRefs, listStyleRefs, removeStyleRef } from './styleRefs'
-import { researchIdea, sourcesPath } from './research'
+import { readResearchSource, researchIdea, sourcesPath } from './research'
 import { uploadKitPath } from './uploadKit'
 import { createFromPreset, listPresets, removePreset, savePreset } from './presets'
 import { createShorts, suggestShorts } from './shorts'
@@ -47,7 +47,7 @@ import { generateNarration, syncCaptions, syncNarrationText } from './narration'
 import { cancelDownload, downloadModel, openModelFolder, removeModel, whisperStatus } from './whisper'
 import { cancelUpscalerDownload, downloadUpscaler, openUpscalerFolder, removeUpscaler, upscaleBy, upscalerStatus } from './upscaler'
 import { getStyle } from '@shared/styles'
-import { assetAbsPath } from './paths'
+import { assetAbsPath, dataDir } from './paths'
 import { copyVisual, detachVoice, removeShotVideo, setShots, splitClip } from './editing'
 import { creativePicture, planAllPictures, planPictures } from './pictures'
 import { writeCreativeVideo } from './videoCreative'
@@ -78,12 +78,15 @@ import * as openaiImage from './services/openaiImage'
 import { generateFactCheck, generateHooks, generateScript, generateVisuals, generateMusicPrompt, generateThumbnailIdeas } from './story'
 import { assetDataUrl, importThumbnailBackground, saveThumbnail } from './thumbnail'
 import { removeThumbnailBackground } from './thumbnailCutout'
+import { isIsolatedRenderer } from './isolatedRenderer'
+import { generateAnimation } from './animation'
 
 
 type Handler = (...args: any[]) => unknown
 
 function handle(channel: string, fn: Handler): void {
   ipcMain.handle(channel, async (_e, ...args) => {
+    if (isIsolatedRenderer(_e.sender)) throw new Error('Halaman animasi tidak memiliki akses ke aplikasi.')
     try {
       return await fn(...args)
     } catch (e) {
@@ -109,7 +112,7 @@ function forgetNarrationLists(provider: ApiProvider): void {
 }
 
 function defaultExportFolder(): string {
-  return getSettings().exportFolder ?? join(app.getPath('videos'), 'Bang Story')
+  return getSettings().exportFolder ?? join(dataDir(), 'exports')
 }
 
 export function registerIpc(): void {
@@ -134,6 +137,7 @@ export function registerIpc(): void {
   handle('story:hooks', (projectId: string) => generateHooks(projectId))
   handle('story:factCheck', (projectId: string) => generateFactCheck(projectId))
   handle('story:research', (projectId: string) => researchIdea(projectId))
+  handle('story:readSource', (projectId: string, url: string) => readResearchSource(projectId, url))
   handle('generate:thumbnail', (projectId: string, prompt: string, characterIds: string[], aspect?: string) =>
     generateThumbnailImage(projectId, String(prompt ?? ''), Array.isArray(characterIds) ? characterIds.map(String) : [], aspect === '9:16' ? '9:16' : '16:9')
   )
@@ -186,6 +190,7 @@ export function registerIpc(): void {
   )
   handle('generate:shotImage', (clipId: string, shotId: string) => generateShotImage(clipId, String(shotId)))
   handle('generate:clipVideo', (clipId: string) => generateClipVideo(clipId))
+  handle('generate:animation', generateAnimation)
   handle('generate:clipTts', (clipId: string) => generateClipTts(clipId))
   handle('generate:characterSheet', (characterId: string) => generateCharacterSheet(characterId))
   handle('generate:missingImages', (projectId: string) => generateMissingImages(projectId))

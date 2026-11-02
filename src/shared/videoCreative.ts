@@ -2,6 +2,7 @@ import type { Clip } from './types'
 
 export const VIDEO_CREATIVE_MODES = [
   { id: 'auto', label: 'Biar AI pilih', direction: 'Choose one suitable motion approach for this source picture and narration. Keep it simple and coherent.' },
+  { id: 'footage', label: 'Footage sinematik', direction: 'Create a cinematic B-roll insert that visually supports the narration, using only subjects already in the source. Begin with meaningful subject motion immediately, then one motivated camera move or a restrained reveal through existing foreground depth, and finish on a readable focal detail. Choose the strongest visible action rather than a generic zoom. Keep the source art style; cinematic does not mean converting an illustration into photorealism. Do not add a presenter, stock-watermark, scene cut or invented event.' },
   { id: 'camera', label: 'Gerak kamera', direction: 'Use one smooth camera move, such as a slow push-in, pan or modest parallax. Preserve the scene and avoid major character action.' },
   { id: 'character', label: 'Aksi karakter', direction: 'Give an existing character one clear, natural action that fits the narration. Keep the camera stable or restrained. If no character is present, animate an existing subject; do not introduce a character.' },
   { id: 'subtle', label: 'Gerak halus', direction: 'Use a locked camera and very subtle natural motion of existing subjects or environment, such as breathing, fabric or drifting clouds. No dramatic action.' },
@@ -26,5 +27,5 @@ export function creativeVideoTarget(clip: Clip, shotId: string | null) {
 
 /** Ignore unrelated picture edits, but protect newer edits to this picture and its story. */
 export function creativeVideoRevision(clip: Clip, shotId: string | null): string {
-  return JSON.stringify([clip.projectId, clip.story, clip.narration, creativeVideoTarget(clip, shotId)])
+  return JSON.stringify([clip.projectId, clip.story, clip.narration, clip.durationMs, clip.audioAssetId, clip.voiceInMs, clip.voiceOutMs, clip.voiceStartMs, creativeVideoTarget(clip, shotId)])
 }

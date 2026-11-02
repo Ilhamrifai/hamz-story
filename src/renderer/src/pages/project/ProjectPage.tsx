@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Download, Smartphone } from 'lucide-react'
 import { needsVisual } from '@shared/script'
+import { hasAnimationVisual } from '@shared/animation'
 import type { Step } from '@shared/types'
 import { Button, IconButton, Spinner } from '../../components/ui'
 import { errorText } from '../../lib/format'
@@ -16,7 +17,7 @@ import { StoryboardStep } from './StoryboardStep'
 import { ThumbnailStep } from './ThumbnailStep'
 
 export function ProjectPage({ id }: { id: string }) {
-  const { load, unload, loaded, project, clips } = useProject()
+  const { load, unload, loaded, project, clips, assets } = useProject()
   const { toast, go } = useApp()
   const [exportOpen, setExportOpen] = useState(false)
   const [shortsOpen, setShortsOpen] = useState(false)
@@ -63,8 +64,8 @@ export function ProjectPage({ id }: { id: string }) {
 
   const done: Step[] = []
   if (clips.length) done.push(1)
-  if (clips.length && !clips.some(needsVisual)) done.push(2)
-  if (clips.length && clips.every((c) => c.imageAssetId)) done.push(3)
+  if (clips.length && !clips.some((c) => needsVisual(c) && !hasAnimationVisual(c, assets))) done.push(2)
+  if (clips.length && clips.every((c) => c.imageAssetId || hasAnimationVisual(c, assets))) done.push(3)
   if (project.status === 'exported') done.push(4)
 
   return (

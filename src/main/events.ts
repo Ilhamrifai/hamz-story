@@ -1,10 +1,11 @@
 import { BrowserWindow } from 'electron'
 import { EVENTS } from '@shared/api'
 import type { Asset, CharacterPatchEvent, ClipPatchEvent, Job, TaskProgress, UpscalerStatus, WhisperStatus } from '@shared/types'
+import { isIsolatedRenderer } from './isolatedRenderer'
 
 function send(channel: string, payload: unknown): void {
   for (const w of BrowserWindow.getAllWindows()) {
-    if (!w.isDestroyed()) w.webContents.send(channel, payload)
+    if (!w.isDestroyed() && !isIsolatedRenderer(w.webContents)) w.webContents.send(channel, payload)
   }
 }
 

@@ -6,6 +6,7 @@ import { estimateWordTimings } from '@shared/captions'
 import { clipCaptionWords, clipShots, usesShots } from '@shared/timeline'
 import { VOICE_PAD_MS, minVoicedClipMs, splitAvoid, videoPromptFor } from '@shared/script'
 import { stripVoiceTags } from '@shared/speech'
+import { hasAnimationVisual } from '@shared/animation'
 import { NO_MUSIC, getImageModel, getVideoModel, imageBody, maxRefs, promptLimit, videoBody } from '@shared/higgsfield'
 import { labelRule, textLabels } from '@shared/layouts'
 import { NO_TEXT, getStyle, type VisualStyle } from '@shared/styles'
@@ -808,7 +809,8 @@ export async function generateMissingImages(projectId: string): Promise<Job[]> {
     }
   }
   for (const clip of clipsOf(projectId)) {
-    if (!clip.imageAssetId) jobs.push(generateClipImage(clip.id))
+    const video = getAsset(clip.videoAssetId)
+    if (!clip.imageAssetId && !hasAnimationVisual(clip, video ? { [video.id]: video } : {})) jobs.push(generateClipImage(clip.id))
     // A further picture with an imported video needs no image.
     for (const s of clip.shots) if (!s.imageAssetId && !s.videoAssetId) jobs.push(generateShotImage(clip.id, s.id))
   }

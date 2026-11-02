@@ -33,6 +33,7 @@ import { effectiveResolution, fitDuration, getImageModel, getVideoModel } from '
 import { CAMERA_PRESETS, MOTION_STRENGTHS, cropCss, isFocusPreset, shotCamera } from '@shared/motion'
 import { usesShots, type ShotSpan } from '@shared/timeline'
 import { needsVisual, pasteableVideoPrompt } from '@shared/script'
+import { hasAnimationVisual } from '@shared/animation'
 import { geminiVoiceName, geminiVoiceTone } from '@shared/models'
 import type { Asset, Clip, ClipShot, MotionType, ShotEdit } from '@shared/types'
 import { AutoTextarea } from '../../components/AutoTextarea'
@@ -51,6 +52,7 @@ import { CharacterModal } from './CharacterModal'
 import { ClipShots, CopyVideoPrompt, flushShots, pictureSpans, plannedSpans, saveShots } from './ClipShots'
 import { DownloadMenu } from './DownloadMenu'
 import { CreativeVideoMenu } from './CreativeVideoMenu'
+import { AnimationMaker } from './AnimationMaker'
 import { FlowKitMenu } from './FlowKit'
 
 function slug(s: string): string {
@@ -241,6 +243,7 @@ function ShotMotion({ clip, shot, n, span }: { clip: Clip; shot: ClipShot; n: nu
   return (
     <>
       <MotionCards value={shot.motionType} onChange={(v) => set({ motionType: v })} />
+      {shot.motionType === 'camera' && <AnimationMaker key={shot.id} clipId={clip.id} shotId={shot.id} />}
       {shot.motionType === 'camera' ? (
         <>
           <div className="flex flex-wrap gap-1.5">
@@ -675,6 +678,7 @@ function ClipPanel({ clip, index, total }: { clip: Clip; index: number; total: n
           ) : (
           <>
           <MotionCards value={clip.motionType} onChange={(v) => updateClip(clip.id, { motionType: v })} />
+          {clip.motionType === 'camera' && <AnimationMaker key={clip.id} clipId={clip.id} />}
           {clip.motionType === 'camera' ? (
             <>
               <div className="flex flex-wrap gap-1.5">
@@ -717,9 +721,11 @@ function ClipPanel({ clip, index, total }: { clip: Clip; index: number; total: n
                   {video.provider === 'local' ? 'Impor video yang lebih panjang' : 'Buat ulang video'} supaya pas.
                 </p>
               )}
+              {video?.provider === 'animation' && <p className="text-xs text-ink-2">Aktif: animasi kode · {video.model} · {secLabel(video.durationMs ?? ownMs)}</p>}
               {project && (
                 <div className="flex items-center gap-1.5 text-xs text-ink-2">
                   <Film className="size-3.5 shrink-0" />
+                  {video?.provider === 'animation' && <span>Alternatif:</span>}
                   {videoMaker.provider === 'gflow' ? (
                     <span className="truncate">
                       Google Flow · {gflowModel(videoMaker.gflowModel).label} · video {gflowDuration(ownMs / 1000, videoMaker.gflowModel, videoMaker.gflowBackend)} detik
@@ -759,7 +765,7 @@ function ClipPanel({ clip, index, total }: { clip: Clip; index: number; total: n
                   disabled={!image}
                   onClick={() => void run(() => window.api.generate.clipVideo(clip.id))}
                 >
-                  {video ? 'Buat ulang video AI' : 'Buat video AI'}
+                  {video?.provider === 'animation' ? 'Buat video AI dari gambar' : video ? 'Buat ulang video AI' : 'Buat video AI'}
                 </Button>
                 <Button size="sm" icon={<Upload className="size-4" />} onClick={() => void importMedia('video')}>
                   Impor video
@@ -814,10 +820,10 @@ export function StoryboardStep() {
   }, [project?.id, project?.imageModel, project?.aspectRatio])
 
   const stats = useMemo(() => {
-    const imgs = clips.filter((c) => c.imageAssetId).length
+    const imgs = clips.filter((c) => c.imageAssetId || hasAnimationVisual(c, assets)).length
     const voices = clips.filter((c) => c.audioAssetId).length
     const needImg =
-      clips.filter((c) => !c.imageAssetId && !isRunning(jobFor(jobs, 'image', { clipId: c.id }))).length +
+      clips.filter((c) => !c.imageAssetId && !hasAnimationVisual(c, assets) && !isRunning(jobFor(jobs, 'image', { clipId: c.id }))).length +
       // Further pictures of still clips that are not drawn yet (generateMissingImages makes them too).
       clips
         .flatMap((c) => c.shots.filter((s) => !s.imageAssetId && !s.videoAssetId && !isRunning(jobFor(jobs, 'image', { clipId: c.id, shotId: s.id }))))
@@ -825,7 +831,7 @@ export function StoryboardStep() {
     const videoRunning = clips.filter((c) => isRunning(jobFor(jobs, 'video', { clipId: c.id }))).length
     const needVideo = clips.filter((c) => !c.videoAssetId && !isRunning(jobFor(jobs, 'video', { clipId: c.id })))
     return { imgs, voices, needImg, videoRunning, needVideo, total: clips.reduce((n, c) => n + c.durationMs, 0) }
-  }, [clips, jobs])
+  }, [clips, jobs, assets])
 
   // Video length follows each clip's voice, so the cost is estimated per video length and summed.
   const videoLengths = useMemo(() => {
@@ -889,7 +895,7 @@ export function StoryboardStep() {
   }
 
   // Scenes added or rewritten in the script since the last visual plan.
-  const stale = clips.filter(needsVisual).length
+  const stale = clips.filter((c) => needsVisual(c) && !hasAnimationVisual(c, assets)).length
   const planVisuals = async (): Promise<void> => {
     setPlanning(true)
     try {
@@ -1024,7 +1030,7 @@ export function StoryboardStep() {
               const on = c.id === sel?.id
               const imageJob = jobFor(jobs, 'image', { clipId: c.id })
               const ttsRunning = isRunning(jobFor(jobs, 'tts', { clipId: c.id }))
-              const status = c.imageAssetId ? { label: 'Siap', tone: 'ok' as const } : isRunning(imageJob) ? { label: 'Proses', tone: 'warn' as const } : imageJob?.status === 'failed' ? { label: 'Gagal', tone: 'bad' as const } : { label: 'Draf', tone: 'draft' as const }
+              const status = c.imageAssetId || hasAnimationVisual(c, assets) ? { label: 'Siap', tone: 'ok' as const } : isRunning(imageJob) ? { label: 'Proses', tone: 'warn' as const } : imageJob?.status === 'failed' ? { label: 'Gagal', tone: 'bad' as const } : { label: 'Draf', tone: 'draft' as const }
               return (
                 <button
                   key={c.id}
@@ -1085,7 +1091,7 @@ export function StoryboardStep() {
         <div className="flex w-[320px] flex-col gap-1.5">
           <div className="flex justify-between text-[13px]">
             <span className="font-semibold">
-              {stats.imgs} dari {clips.length} gambar siap
+              {stats.imgs} dari {clips.length} visual siap
             </span>
             <span className="text-muted">
               {stats.voices} dari {clips.length} suara siap

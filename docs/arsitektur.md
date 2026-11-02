@@ -70,16 +70,22 @@ Setiap job punya `AbortController` sehingga bisa dibatalkan (`generate:cancel`).
 
 ## Penyimpanan
 
-Semua data pengguna ada di folder data aplikasi (`app.getPath('userData')`). Di Windows:
-`%APPDATA%\Bang Story`.
+Di Windows, database ide cerita/proyek, aset, preset, model, dan file sementara disimpan di `F:\Bang Story`.
+Data lama dari `D:\Bang Story` (atau folder profil bila database D: tidak ada) disalin otomatis setelah aplikasi
+memegang single-instance lock. Salinan lama tetap tersedia; folder tujuan diterbitkan setelah penyalinan selesai.
+Profil Chromium dan `Local State` tetap di `%APPDATA%\Bang Story` agar kunci API terenkripsi tetap terbaca.
+Drive F: harus tersedia dan bisa ditulis; aplikasi tidak beralih diam-diam ke drive lain.
+Tujuan ekspor bawaan adalah `F:\Bang Story\exports`; pilihan folder khusus tetap mengikuti Pengaturan.
+Di OS lain atau saat pengujian dengan `STUDIO_USER_DATA`, data mengikuti folder data aplikasi.
 
 ```
-%APPDATA%\Bang Story\
+F:\Bang Story\
   studio.db                 SQLite: proyek, klip, pemeran, aset, job, pengaturan, kunci terenkripsi, cache
   projects\<id-proyek>\
     images\  videos\  audio\  music\  overlays\     file hasil generate dan unggahan
   models\whisper\ggml-small.bin                     model Whisper (diunduh dari Pengaturan)
   tmp\                                              file sementara render/Whisper (dihapus setelah selesai)
+  exports\                                          tujuan MP4 dan paket upload bawaan
 ```
 
 - Nama folder proyek dan file berupa ID acak; judul hanya ada di database.

@@ -38,20 +38,33 @@ Ide cerita ──LLM──► Naskah (adegan + narasi) ──LLM──► Rencan
   sudut/detail sendiri, dan pada ≤ 1 detik (`FAST_CUT_SEC`) transisinya selalu `cut`.
 
 - **Sumber fakta** (panel di langkah Ide, `ResearchPanel.tsx`; `src/main/research.ts`, IPC `story:research`):
-  sebelum naskah disusun, *Cari sumber* mencari fakta tentang ide di web.
-  - Kalau kunci Gemini ada: `searchGrounded` (Gemini + alat Google Search, model `llmModels.gemini`; kalau ditolak 429,
-    pesannya menjelaskan apakah tier kunci tidak dapat jatah pencarian atau kuotanya habis). Teksnya berisi
-    6–10 fakta per baris. Sumber tiap fakta diambil dari `groundingSupports` → `groundingChunks`, jadi link-nya berasal
-    dari hasil Google, bukan dari teks model. Link redirect `vertexaisearch` diikuti ke halaman aslinya, dan judul
-    halaman diambil dari `<title>` (best effort).
-  - Tanpa kunci Gemini, atau kalau Gemini gagal: Wikipedia (bahasa proyek + Inggris). LLM aktif hanya memilih kata
-    pencarian, lalu menyusun fakta dari cuplikan artikel bernomor.
-  - Hasil disimpan di `editor.research`. Fakta tanpa sumber tidak dicentang. Link yang ditambah pengguna (`manual`)
-    tetap ada saat cari ulang.
+  sebelum naskah disusun, *Cari sumber* mencari publikasi dan sumber web secara otomatis.
+  - LLM aktif menyusun dua kata pencarian Inggris; Crossref dan OpenAlex dicari paralel tanpa kunci Gemini.
+    Untuk biologi/kedokteran, Europe PMC menambah hasil. Abstrak hanya dipakai jika benar-benar tersedia;
+    metadata judul/DOI saja tidak menjadi bukti.
+  - Model `ag/gemini-…` pada penyusun cerita custom/9router otomatis memakai Google Search Antigravity lewat
+    endpoint `/search`, dengan URL/kunci endpoint yang sudah tersimpan. Tanpa jalur itu, kunci Gemini opsional
+    menambah penemuan halaman lewat `searchGrounded`. Status berhasil/gagal terlihat di catatan riset;
+    jika gagal, pencarian publikasi tetap berjalan. Referensi eksternal Wikipedia
+    membantu menemukan halaman lembaga/universitas. Teks Wikipedia sendiri hanya ditambah jika kurang dari
+    tiga fakta utama yang lolos, dengan catatan pelengkap yang tetap terlihat di panel.
+  - `services/researchWeb.ts` membaca HTML pasif tanpa login/cookie atau eksekusi JavaScript. Teks dibatasi,
+    tautan dan redirect hanya boleh ke alamat publik, dengan DNS yang dipatok saat koneksi. PDF langsung,
+    paywall, atau halaman yang gagal dibaca diberi status; gunakan halaman artikel atau DOI untuk abstrak.
+  - `services/researchEvidence.ts` meminta fakta beserta kutipan asli. Kutipan harus cocok dengan teks yang
+    diambil sebelum fakta diterima; kecocokan teks tidak menjamin kesimpulan benar atau studi relevan.
+  - **Baca sumber** (`story:readSource`) langsung membaca link yang ditempel dan menambahkan fakta berkutip.
+    Sumber manual dipertahankan saat cari ulang. Panel menampilkan tahun, DOI, tingkat akses, kutipan, dan
+    alasan penyedia/halaman tidak tersedia; hasil yang tiba setelah proyek/ide berubah tidak diterapkan.
+  - Semua data tetap di `editor.research`, dengan field tambahan opsional agar proyek lama tetap terbaca.
+    Catatan akses dan kutipan juga ditulis ke `<video>-sumber.txt`.
   - Kalau `useInScript` aktif dan ada fakta yang dicentang (`usableFacts`), `generateScript` menaruh fakta bernomor
     di prompt dengan aturan: hanya fakta itu yang boleh dinyatakan sebagai fakta, selebihnya ditulis sebagai
     legenda/dramatisasi. Skema adegan mendapat `facts: number[]` (`withFacts`). Setelah `replaceScript`, nomor
     itu disimpan per ID klip di `research.usage` (`patchEditor`).
+    Bila riset aktif tanpa fakta bersumber yang dapat dipakai, penyusunan berhenti dengan pesan yang jelas.
+    Pengguna bisa mencari ulang atau mematikan penggunaan riset. Skenario sains hipotetis dipisahkan dari
+    mekanisme yang didukung sumber, tanpa menyamaratakan hasil studi spesies tertentu.
 
 Di langkah **Naskah** pengguna boleh mengubah, menambah, menghapus, dan mengurutkan adegan.
 
@@ -126,7 +139,7 @@ seperlima bawah bingkai karena area itu dipakai caption. Label maksimal 3 buah, 
   ("tiru cara menggambarnya, jangan isinya"). Kalau gaya punya contoh, satu slot referensi disisakan untuknya; sisanya
   dipakai lembar karakter dulu. Hanya berlaku untuk model gambar yang menerima referensi.
 - **Video kreatif** (menu di Gerak > Video, `CreativeVideoMenu.tsx`, IPC `story:creativeVideo`):
-  pilihan Biar AI pilih, Gerak kamera, Aksi karakter, Gerak halus, Perbandingan, Peta, dan Diagram menyusun
+  pilihan Biar AI pilih, Footage sinematik, Gerak kamera, Aksi karakter, Gerak halus, Perbandingan, Peta, dan Diagram menyusun
   prompt gerak berbahasa Inggris melalui AI penyusun cerita yang aktif. `main/videoCreative.ts` memakai
   deskripsi gambar terpilih, narasi, gaya, dan label sumber. Menu hanya mengubah `videoPrompt` gambar itu;
   pembuatan video tetap lewat tombol Buat video AI (gambar 1), atau alur salin prompt dan impor video (gambar 2/3).
@@ -134,6 +147,10 @@ seperlima bawah bingkai karena area itu dipakai caption. Label maksimal 3 buah, 
   Ini memakai kuota/model penyusun cerita, tanpa memulai generasi atau memakai kredit video Flow/Higgsfield.
   Simpan yang tertunda dikirim dulu; hasil AI dibuang jika target, prompt, deskripsi, narasi, atau format sudah
   berubah saat menunggu. Kegagalan simpan tidak dilaporkan sebagai sukses.
+  Footage sinematik menyusun B-roll dari subjek yang sudah ada: gerak bermakna sejak awal, satu pusat perhatian,
+  kedalaman dan kamera yang terarah, lalu akhir yang terbaca. Durasi mengikuti bagian gambar terpilih.
+  Ini tidak mencari atau mengunduh stok video. Pilihan **Animasi kode** di menu yang sama membuka pembuat MP4
+  lokal untuk gambar utama/tambahan; membuka formulir tidak memulai panggilan AI atau render.
 
 - **Video AI** (`generateClipVideo`): gambar klip + `videoPrompt` (atau prompt cadangan). Setiap prompt video
   diakhiri `NO_MUSIC` ("Silent clip: no background music...") dan audio dimatikan lewat parameter kalau
@@ -159,6 +176,12 @@ seperlima bawah bingkai karena area itu dipakai caption. Label maksimal 3 buah, 
   File disalin ke `images/` atau `videos/` dengan `provider: 'local'` dan dipasang lewat `attachToClip` yang
   sama, jadi masuk riwayat versi dan diekspor seperti hasil generate. Format dibatasi ke yang bisa diputar
   pratinjau dan ekspor (`IMPORT_EXTENSIONS`: PNG/JPG/WebP, MP4); file yang tidak terbaca FFmpeg dihapus lagi.
+- **Animasi kode** (Storyboard › Gerak, `AnimationMaker.tsx`, `main/animation.ts`): penyusun cerita aktif
+  menulis kode Canvas 2D untuk teks, diagram, atau ilustrasi mekanisme berdasarkan narasi. Gambar awal tidak
+  diperlukan. Arahan opsional; render lokal 1080p/30 fps tanpa suara memakai GPU encoder jika tersedia,
+  dengan cadangan CPU. Durasi 0,3–60 detik mengikuti bagian gambar yang dipilih. Hasil MP4 dipasang sebagai
+  video bagian tersebut, sedangkan narasi/caption tetap dari proyek. Progres dan pembatalan memakai antrean
+  job `video` dengan provider `animation`. Kode dan spesifikasi juga tersimpan di folder video proyek.
 - **Video manual** (menu di toolbar Storyboard, `FlowKit.tsx`, `main/flowKit.ts`, aturan bersama di
   `shared/flowKit.ts`): untuk video AI yang tidak bisa dijalankan aplikasi, misalnya Google Flow di akun yang belum
   didukung gflow-cli (kode 36).

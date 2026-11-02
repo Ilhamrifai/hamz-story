@@ -19,6 +19,22 @@ export function cpuVideoEncoder(resolution: number): VideoEncoder {
   }
 }
 
+/** Segments are encoded again in the final pass, so keep their compression quality higher. */
+export function segmentVideoEncoder(encoder: VideoEncoder): VideoEncoder {
+  if (encoder.codec === 'libx264') return {
+    codec: 'libx264', label: 'CPU',
+    args: ['-c:v', 'libx264', '-threads', String(SEGMENT_THREADS), '-preset', 'veryfast', '-crf', '17', '-pix_fmt', 'yuv420p']
+  }
+  return {
+    ...encoder,
+    args: encoder.args.map((arg, i, args) => {
+      if (['-cq', '-global_quality', '-qp_i', '-qp_p'].includes(args[i - 1])) return '17'
+      if (args[i - 1] === '-qp_b') return '19'
+      return arg
+    })
+  }
+}
+
 /** A listed codec can still fail without its GPU or driver, so test a real session at the output size. */
 export async function chooseVideoEncoder(
   ffmpeg: string,
@@ -26,7 +42,8 @@ export async function chooseVideoEncoder(
   signal: AbortSignal,
   size: { w: number; h: number },
   fps: number,
-  hardware = true
+  hardware = true,
+  stage: 'final' | 'segment' = 'final'
 ): Promise<VideoEncoder> {
   signal.throwIfAborted()
   if (hardware) {
@@ -45,7 +62,8 @@ export async function chooseVideoEncoder(
         args: ['-c:v', 'h264_amf', '-usage', 'transcoding', '-quality', 'balanced', '-rc', 'cqp', '-qp_i', q, '-qp_p', q, '-qp_b', String(+q + 2), '-profile:v', 'high', '-pix_fmt', 'nv12']
       }
     ]
-    for (const encoder of candidates) {
+    for (const candidate of candidates) {
+      const encoder = stage === 'segment' ? segmentVideoEncoder(candidate) : candidate
       const works = await new Promise<boolean>((resolve) => {
         execFile(ffmpeg, [
           '-hide_banner', '-loglevel', 'error', '-f', 'lavfi', '-i', `color=c=black:s=${size.w}x${size.h}:r=${fps}`,
@@ -56,5 +74,6 @@ export async function chooseVideoEncoder(
       if (works) return encoder
     }
   }
-  return cpuVideoEncoder(Math.min(size.w, size.h))
+  const cpu = cpuVideoEncoder(Math.min(size.w, size.h))
+  return stage === 'segment' ? segmentVideoEncoder(cpu) : cpu
 }

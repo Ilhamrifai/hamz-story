@@ -32,6 +32,7 @@ import { isRunning, jobFor, useProject } from '../../../store/project'
 import { UNKNOWN_AUDIO_MS, useAudition, useCaptionUi, useTimeline } from './engine'
 import { OverlayPanel } from './OverlayPanel'
 import { TransitionPanel } from './TransitionPanel'
+import { AnimationMaker } from '../AnimationMaker'
 
 /** 'transisi' has no button on the rail; it opens from the round buttons between clips on the timeline. */
 export type InspectorTab = 'klip' | 'suara' | 'caption' | 'overlay' | 'musik' | 'transisi'
@@ -96,14 +97,15 @@ function ClipTab({ clip, index }: { clip: Clip; index: number }) {
     <>
       <ClipHeader clip={clip} index={index} />
       {clip.motionType === 'video' ? (
-        <Section title="Video AI">
+        <Section title={video?.provider === 'animation' ? 'Animasi kode' : 'Video AI'}>
           {video ? (
             <p className="text-[13px] text-ink-2">
-              Klip ini memakai video dari {video.provider === 'gflow' ? 'Google Flow' : video.provider === 'local' ? 'file kamu' : 'Higgsfield'}.
+              Klip ini memakai video dari {video.provider === 'animation' ? 'animasi kode yang dirender di komputer ini' : video.provider === 'gflow' ? 'Google Flow' : video.provider === 'local' ? 'file kamu' : 'Higgsfield'}.
             </p>
           ) : (
             <p className="text-[13px] text-ink-2">Video belum dibuat. Sampai video siap, pratinjau memakai gambar diam.</p>
           )}
+          {video?.provider === 'animation' && <AnimationMaker clipId={clip.id} />}
           <div className="flex flex-wrap gap-2">
             <Button
               size="sm"
@@ -113,7 +115,7 @@ function ClipTab({ clip, index }: { clip: Clip; index: number }) {
               disabled={!image}
               onClick={() => void run(() => window.api.generate.clipVideo(clip.id))}
             >
-              {video ? 'Buat ulang video' : 'Buat video'}
+              {video?.provider === 'animation' ? 'Buat video AI' : video ? 'Buat ulang video' : 'Buat video'}
             </Button>
             <Button size="sm" icon={<Move className="size-4" />} onClick={() => updateClip(clip.id, { motionType: 'camera' })}>
               Kembali ke gerak kamera
@@ -144,7 +146,7 @@ function ClipTab({ clip, index }: { clip: Clip; index: number }) {
               />
             </div>
             <p className="text-xs leading-relaxed text-muted">
-              Video AI sudah bergerak sendiri. Tambahkan zoom atau geser kalau ingin efek kamera di atasnya.
+              Video sudah bergerak sendiri. Tambahkan zoom atau geser kalau ingin efek kamera di atasnya.
             </p>
             <Button size="sm" variant="ghost" className="self-start" icon={<Play className="size-4" />} onClick={audition}>
               Putar pratinjau gerak

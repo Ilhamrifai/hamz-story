@@ -13,6 +13,7 @@ import {
   type CaptionChunk
 } from '@shared/captions'
 import { cameraAt, cameraCss, cropCss, transitionSecOf } from '@shared/motion'
+import { animationPoster } from '@shared/animation'
 import { anchorOffset, contrastColor, overlayVisible, sceneLabelOverlays, textEffects } from '@shared/overlays'
 import type { AspectRatio, Asset, EditorSettings, Overlay } from '@shared/types'
 import { IconButton, cx } from '../../../components/ui'
@@ -102,8 +103,8 @@ function Frame({ item, local, playing, style }: { item: TimelineItem; local: num
         <video
           ref={video}
           src={item.video!.url}
-          // The clip image is the video's first frame, so it only stands in when the clip starts there.
-          poster={(item.clip.mediaInMs ?? 0) > 0 ? undefined : item.image?.url}
+          // Code animations replace the source picture, so their own first frame is the paused poster.
+          poster={(item.clip.mediaInMs ?? 0) > 0 ? undefined : animationPoster(item.video) ?? (item.video?.provider === 'animation' ? undefined : item.image?.url)}
           muted
           playsInline
           className="absolute inset-0 size-full object-cover will-change-transform"

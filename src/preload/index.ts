@@ -46,12 +46,14 @@ const api: StudioApi = {
     thumbnailIdeas: call('story:thumbnailIdeas'),
     hooks: call('story:hooks'),
     factCheck: call('story:factCheck'),
-    research: call('story:research')
+    research: call('story:research'),
+    readSource: call('story:readSource')
   },
   generate: {
     clipImage: call('generate:clipImage'),
     shotImage: call('generate:shotImage'),
     clipVideo: call('generate:clipVideo'),
+    animation: call('generate:animation'),
     clipTts: call('generate:clipTts'),
     characterSheet: call('generate:characterSheet'),
     thumbnail: call('generate:thumbnail'),

@@ -404,7 +404,11 @@ function LlmSection({ settings, statusOf, onChanged, onSettings }: { settings: A
           provider={provider}
           name={spec.name}
           status={status}
-          help={provider === 'custom' ? 'Contoh: http://localhost:11434/v1 untuk Ollama, http://localhost:1234/v1 untuk LM Studio, https://api.x.ai/v1 untuk Grok.' : 'Setelah kunci disimpan, daftar model diambil langsung dari penyedianya.'}
+          help={provider === 'custom'
+            ? 'Contoh: http://localhost:11434/v1 untuk Ollama, http://localhost:1234/v1 untuk LM Studio, https://api.x.ai/v1 untuk Grok.'
+            : provider === 'anthropic'
+              ? 'Pakai API key Anthropic. Daftar model Claude diambil dari akunmu setelah kunci disimpan.'
+              : 'Setelah kunci disimpan, daftar model diambil langsung dari penyedianya.'}
           hint={
             provider === 'gemini' && settings.defaultTtsProvider === 'gemini' && geminiTtsKey(statusOf).shared
               ? 'Gemini TTS juga memakai kunci ini, selama kunci khusus suaranya masih kosong.'

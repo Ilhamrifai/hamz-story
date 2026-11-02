@@ -63,6 +63,10 @@ Aturan edit (`renderer/src/pages/project/editor/Timeline.tsx`):
 1. **Rencana segmen** (`planSegments`): awal setiap klip dibulatkan ke frame utuh. Setiap segmen dirender
    `own + overlap + pad` frame (`pad` = 2 frame cadangan), supaya xfade tidak pernah kehabisan gambar.
 2. **Render per klip** (2 sekaligus), H.264 tanpa audio:
+   - jika akselerasi aktif, encoder GPU diuji lalu dibandingkan dengan CPU memakai maksimal 2 detik klip pertama
+     beserta filter geraknya. GPU dipakai jika CPU tidak minimal 10% lebih cepat. Profil segmen memakai kualitas
+     lebih tinggi daripada MP4 akhir karena akan dikompresi lagi. Jika GPU gagal, hanya klip tersebut diulang
+     dengan CPU; klip berikutnya memakai CPU. Progres menampilkan encoder yang dipakai;
    - gambar: `-loop 1`, lalu `cameraChain`: scale+crop ke ukuran kerja (resolusi asli sumber, 1×–2× output),
      filter `perspective` untuk gerak kamera, scale ke ukuran output;
    - klip dengan beberapa gambar: jadwalnya dari `clipShots` (`shared/timeline.ts`): durasi klip dibagi rata,
@@ -106,11 +110,11 @@ Aturan edit (`renderer/src/pages/project/editor/Timeline.tsx`):
      dengan hasil. Naikkan `VOICE_FX_VERSION` kalau filter diubah agar file lama dibuat ulang.
 4. Hasil: MP4 (H.264 + AAC, `+faststart`), dan `.srt` opsional. Nama file yang sudah ada diberi akhiran `-2`, `-3`.
    Resolusi: 720p, 1080p, 2K (1440p, 2560×1440), 4K (2160p) lewat `outputSize`.
-   **Percepat ekspor otomatis** aktif secara bawaan: pass MP4 terakhir mencoba NVIDIA NVENC, Intel Quick Sync
+   **Percepat ekspor otomatis** aktif secara bawaan: render klip dan pass MP4 terakhir mencoba NVIDIA NVENC, Intel Quick Sync
    (termasuk Iris), lalu AMD AMF. `videoEncoder.ts` menguji sesi encoding sungguhan pada ukuran output, bukan hanya
    keberadaan codec. GPU dan CPU juga dibandingkan dengan 2 detik graph akhir ke output null; CPU dipilih jika
    minimal 10% lebih cepat pada cuplikan itu. Kalau tidak tersedia, gunakan libx264 preset fast; kegagalan sesi GPU
-   saat render mengulang hanya pass terakhir dengan CPU. Gerak, transisi, caption, audio, dan perantara lossless tetap memakai jalur yang
+   saat render mengulang hanya pass terakhir dengan CPU. Filter gerak, resize, transisi, caption, dan audio tetap di CPU; perantara lossless tetap memakai jalur yang
    sama. Kualitas/ukuran kompresi bisa berbeda antar encoder. Matikan opsi ini untuk memakai CPU langsung.
    Progres penggabungan mengikuti waktu FFmpeg tiap kelompok dan durasi tiap tahap, disertai jam berjalan di dialog.
 6. Pertajam gambar opsional (`ExportOptions.upscale`, `src/main/upscaler.ts`): sebelum segmen dirender, gambar klip

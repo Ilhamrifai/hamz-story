@@ -3,6 +3,7 @@ import { getSecret, PROVIDER_NAMES } from '../secrets'
 import { getSettings, readCache, writeCache } from '../settings'
 import * as eleven from './elevenlabs'
 import * as gemini from './gemini'
+import * as anthropic from './anthropic'
 import { KEY_OVER_HTTP, keyRefusal, readError, sendsKeySafely } from './http'
 import * as openaiImage from './openaiImage'
 import { extractJson } from './json'
@@ -15,7 +16,7 @@ const STALE_MS = 24 * 60 * 60 * 1000
 const IDLE_TIMEOUT_MS = 150 * 1000
 const GENERATE_TIMEOUT_MS = 15 * 60 * 1000
 
-type CompatProvider = Exclude<LlmProvider, 'gemini'>
+type CompatProvider = Exclude<LlmProvider, 'gemini' | 'anthropic'>
 
 interface Compat {
   provider: CompatProvider
@@ -177,6 +178,8 @@ async function fetchModels(source: ModelSource): Promise<ModelOption[]> {
   switch (source) {
     case 'gemini':
       return gemini.listModels('text')
+    case 'anthropic':
+      return anthropic.listModels()
     case 'gemini-tts':
       return gemini.listModels('tts')
     case 'elevenlabs':
@@ -213,6 +216,7 @@ export async function listModels(source: ModelSource, refresh = false): Promise<
 
 export async function testLlm(provider: LlmProvider, key?: string | null, baseUrl?: string): Promise<KeyTestResult> {
   if (provider === 'gemini') return gemini.testKey(key ?? undefined)
+  if (provider === 'anthropic') return anthropic.testKey(key ?? undefined)
   try {
     const c = compat(provider, key, baseUrl)
     requireKey(c)
@@ -428,9 +432,10 @@ export function activeLlm(): ActiveLlm {
 }
 
 /** Generates a JSON object that follows `schema` with whichever LLM the user made active. */
-export async function generateJson<T>(req: { system: string; prompt: string; schema: object; name: string; signal?: AbortSignal }): Promise<T> {
+export async function generateJson<T>(req: { system: string; prompt: string; schema: object; name: string; signal?: AbortSignal; maxOutputTokens?: number }): Promise<T> {
   const { provider, model } = activeLlm()
   if (!model) throw new LlmError(`Pilih model ${nameOf(provider)} dulu di Pengaturan › Kunci API dan model.`)
   if (provider === 'gemini') return (await gemini.generateJson(model, req.system, req.prompt, req.schema)) as T
+  if (provider === 'anthropic') return (await anthropic.generateJson(model, req)) as T
   return (await chatJson(compat(provider), model, req.system, req.prompt, req.schema, req.name, req.signal)) as T
 }

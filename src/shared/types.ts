@@ -3,7 +3,7 @@ import type { VoiceFxId } from './voiceFx'
 export type ProjectStatus = 'draft' | 'script' | 'storyboard' | 'editing' | 'exported'
 export type AspectRatio = '16:9' | '9:16'
 export type TtsProvider = 'gemini' | 'elevenlabs'
-export type LlmProvider = 'gemini' | 'openrouter' | 'groq' | 'custom' | 'router'
+export type LlmProvider = 'gemini' | 'anthropic' | 'openrouter' | 'groq' | 'custom' | 'router'
 /** Who draws clip images, character sheets and thumbnail backgrounds. */
 export type ImageProvider = 'higgsfield' | 'openai' | 'gflow'
 /** Who makes AI videos from clip pictures: Higgsfield, or Google Flow through a local browser backend. */
@@ -12,7 +12,7 @@ export type VideoProvider = 'higgsfield' | 'gflow'
  * 'gemini-tts' is an optional second Gemini key for narration only; without it narration uses 'gemini'.
  * 'openai-image' is the (optional) key of the OpenAI-compatible image endpoint, e.g. a local 9router.
  */
-export type ApiProvider = 'higgsfield' | 'gemini' | 'gemini-tts' | 'elevenlabs' | 'openrouter' | 'groq' | 'custom' | 'openai-image'
+export type ApiProvider = 'higgsfield' | 'gemini' | 'gemini-tts' | 'elevenlabs' | 'anthropic' | 'openrouter' | 'groq' | 'custom' | 'openai-image'
 /** Where a live model list comes from: an LLM provider, a TTS catalog, or the OpenAI-compatible image endpoint. */
 export type ModelSource = LlmProvider | 'gemini-tts' | 'elevenlabs' | 'openai-image'
 export type MotionType = 'camera' | 'video'
@@ -338,6 +338,15 @@ export interface ResearchSource {
   site: string
   /** Added by the user; kept when the research is run again. */
   manual?: boolean
+  kind?: 'journal' | 'institution' | 'web' | 'encyclopedia'
+  year?: number
+  doi?: string
+  /** What was actually read, rather than the access promised by a search result. */
+  readStatus?: 'abstract' | 'page' | 'unavailable'
+  readNote?: string
+  accessedAt?: number
+  /** The endpoint/page from which the quoted text was retrieved. */
+  evidenceUrl?: string
 }
 
 export interface ResearchFact {
@@ -347,6 +356,8 @@ export interface ResearchFact {
   sourceIds: string[]
   /** Ticked facts are the only ones the script may state as fact. */
   use: boolean
+  /** Verbatim passages validated against retrieved text before accepting a new fact. */
+  evidence?: { sourceId: string; quote: string }[]
 }
 
 /**
@@ -355,13 +366,15 @@ export interface ResearchFact {
  */
 export interface Research {
   searchedAt: number
-  engine: 'google' | 'wikipedia'
+  engine: 'google' | 'wikipedia' | 'academic' | 'mixed' | 'manual'
   facts: ResearchFact[]
   sources: ResearchSource[]
   /** Script writing keeps to the ticked facts. */
   useInScript: boolean
   /** Which facts each clip states, by clip id; filled when the script is written from this research. */
   usage?: Record<string, string[]>
+  /** Persistent explanations for unavailable providers and limited article access. */
+  notes?: string[]
 }
 
 /** An alternative opening line for scene 1, written to keep viewers past the first seconds. */
@@ -594,7 +607,8 @@ export interface WhisperStatus {
 export interface TaskProgress {
   projectId: string
   /** Batched script/visual plans and local thumbnail cutout progress. */
-  task: 'script' | 'visuals' | 'pictures' | 'thumbnailCutout'
+  task: 'script' | 'visuals' | 'pictures' | 'thumbnailCutout' | 'research'
+  message?: string
   done: number
   total: number
 }
@@ -644,7 +658,7 @@ export interface ExportOptions {
   fileName: string
   resolution: 720 | 1080 | 1440 | 2160
   fps: 30 | 60
-  /** Probe GPU encoding for the final MP4; older callers default to automatic detection. */
+  /** Probe GPU encoding for clips and the final MP4; older callers default to automatic detection. */
   hardwareEncoding?: boolean
   burnCaptions: boolean
   writeSrt: boolean

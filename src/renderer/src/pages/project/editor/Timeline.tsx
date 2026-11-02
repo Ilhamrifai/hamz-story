@@ -2,6 +2,7 @@ import { useLayoutEffect, useRef, useState, type PointerEvent, type ReactNode } 
 import { Film, Image as ImageIcon, Layers, Mic, Music, Scissors, Trash2, Type, ZoomIn } from 'lucide-react'
 import type { CaptionChunk } from '@shared/captions'
 import { overlayEnd } from '@shared/overlays'
+import { animationPoster } from '@shared/animation'
 import { MIN_ITEM_MS, musicSpan, voiceSpan } from '@shared/timeline'
 import type { Asset, EditorSettings, Overlay, WordTiming } from '@shared/types'
 import { cx } from '../../../components/ui'
@@ -466,7 +467,7 @@ export function Timeline({
                   style={{
                     left: it.start * pps + 1,
                     width: Math.max(8, (it.end - it.start) * pps - 3),
-                    backgroundImage: it.image ? `url("${it.image.url}")` : undefined
+                    backgroundImage: it.clip.motionType === 'video' && animationPoster(it.video) ? `url("${animationPoster(it.video)}")` : it.image ? `url("${it.image.url}")` : undefined
                   }}
                 >
                   <span className="pointer-events-none flex items-center gap-1 self-start">

@@ -1,9 +1,33 @@
 import { app } from 'electron'
-import { mkdirSync } from 'node:fs'
-import { join } from 'node:path'
+import { cpSync, existsSync, mkdirSync, mkdtempSync, renameSync } from 'node:fs'
+import { dirname, join } from 'node:path'
 
 export function dataDir(): string {
+  if (process.platform === 'win32' && (app.isPackaged || !process.env.STUDIO_USER_DATA)) return 'F:\\Bang Story'
   return app.getPath('userData')
+}
+
+/** Keep Chromium's Local State in place so existing encrypted API keys still work. */
+export function prepareDataFolder(): void {
+  const target = dataDir()
+  const profile = app.getPath('userData')
+  if (target === profile) {
+    mkdirSync(target, { recursive: true })
+    return
+  }
+  if (existsSync(target)) {
+    if (existsSync(join(target, 'studio.db'))) return
+    throw new Error(`Folder ${target} sudah ada tetapi belum berisi database. Periksa foldernya sebelum melanjutkan.`)
+  }
+  // Publish the migrated folder only after every asset and SQLite sidecar has been copied.
+  // The single-instance lock must be held so no other app can write the source during this copy.
+  const previous = process.platform === 'win32' && existsSync('D:\\Bang Story\\studio.db') ? 'D:\\Bang Story' : profile
+  const staging = mkdtempSync(join(dirname(target), 'Bang Story-migration-'))
+  for (const name of ['studio.db', 'studio.db-wal', 'studio.db-shm', 'projects', 'presets', 'models', 'tools', 'tmp', 'exports']) {
+    const source = join(previous, name)
+    if (existsSync(source)) cpSync(source, join(staging, name), { recursive: true, errorOnExist: true, force: false })
+  }
+  renameSync(staging, target)
 }
 
 export function dbPath(): string {

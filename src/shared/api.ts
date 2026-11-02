@@ -30,6 +30,8 @@ import type {
   ProjectSnapshot,
   ProjectSummary,
   Research,
+  ResearchSource,
+  ResearchFact,
   ShortsPlan,
   ShotEdit,
   TaskProgress,
@@ -94,8 +96,9 @@ export interface StudioApi {
     hooks(projectId: string): Promise<HookIdea[]>
     /** The script's checkable facts with verdicts and search queries (keeps what the user already checked). */
     factCheck(projectId: string): Promise<FactCheck>
-    /** Facts about the idea from a real web search (Google through Gemini, or Wikipedia), each with its pages; `note` says when it fell back. */
+    /** Reads publications/web sources and attaches exact supporting quotations. */
     research(projectId: string): Promise<{ research: Research; note: string | null }>
+    readSource(projectId: string, url: string): Promise<{ source: ResearchSource; facts: ResearchFact[]; note: string | null }>
   }
   generate: {
     /** The clip picture in the project format, or in `aspect` (kept as a version when it differs from the project). */
@@ -103,6 +106,8 @@ export interface StudioApi {
     /** One of the clip's further pictures; its description is written first when it has none. */
     shotImage(clipId: string, shotId: string): Promise<Job>
     clipVideo(clipId: string): Promise<Job>
+    /** Generates Canvas animation code with the active story LLM and renders a silent MP4 locally. */
+    animation(clipId: string, direction: string, shotId?: string | null): Promise<Job>
     clipTts(clipId: string): Promise<Job>
     characterSheet(characterId: string): Promise<Job>
     /** A thumbnail background (16:9, or 9:16 for Shorts) from a prompt, with these characters' sheets as references; the job's result is the picture. */

@@ -23,7 +23,7 @@ async function bundle(entry, name, mocks = {}) {
   return require(outfile)
 }
 const fixture = () => ({
-  id: 'clip-1', projectId: 'project-1', title: 'Source story', story: 'A presenter explains the region.', narration: 'The route reaches the coast.',
+  id: 'clip-1', projectId: 'project-1', title: 'Source story', story: 'A presenter explains the region.', narration: 'The route reaches the coast.', durationMs: 9000, audioAssetId: null,
   visualPrompt: 'Layout: map\nSubject: map of Java\nText: "Java"; "Coast"', videoPrompt: 'Old motion one', imageAssetId: 'image-1', motionType: 'video',
   shots: [
     { id: 'shot-2', prompt: 'Layout: diagram\nSubject: two stages\nText: "Start"; "Finish"', videoPrompt: 'Old motion two', imageAssetId: 'image-2', motionType: 'video' },
@@ -37,17 +37,18 @@ async function main() {
   global.__videoResponse = { videoPrompt: '  A gentle push in. Keep the map labels readable.  ' }
   global.__videoCalls = []
   const service = await bundle('src/main/videoCreative.ts', 'planner', {
-    'src/main/repo.ts': 'export const getClip = () => globalThis.__videoClip; export const getProject = () => globalThis.__videoProject;',
+    'src/main/repo.ts': 'export const getClip = () => globalThis.__videoClip; export const getProject = () => globalThis.__videoProject; export const getAsset = () => null;',
     'src/main/services/llm.ts': 'export const generateJson = async req => { globalThis.__videoCalls.push(req); if(globalThis.__videoResponse instanceof Error) throw globalThis.__videoResponse; return globalThis.__videoResponse; };'
   })
-  await check('all seven modes use distinct motion instructions and preserve source facts', async () => {
-    assert.equal(shared.VIDEO_CREATIVE_MODES.length, 7)
+  await check('all eight modes preserve source facts and use the selected picture duration', async () => {
+    assert.equal(shared.VIDEO_CREATIVE_MODES.length, 8)
     for (const mode of shared.VIDEO_CREATIVE_MODES) {
       assert.match(await service.writeCreativeVideo('clip-1', mode.id), /^A gentle/)
       const req = global.__videoCalls.at(-1)
       const context = JSON.parse(req.prompt)
       assert.equal(context.sourcePicture, global.__videoClip.visualPrompt)
       assert.deepEqual(context.exactLabels, ['Java', 'Coast'])
+      assert.equal(context.durationSeconds, 3)
       assert.ok(req.system.includes(mode.direction))
       assert.match(req.system, /No speech/)
       assert.match(req.system, /do not redesign/)
@@ -83,6 +84,7 @@ async function main() {
   })
 
   const ui = await bundle('src/renderer/src/pages/project/CreativeVideoMenu.tsx', 'menu', {
+    'src/renderer/src/pages/project/AnimationMaker.tsx': 'export const AnimationMaker = () => null;',
     'src/renderer/src/store/project.ts': 'export const useProject = {getState: () => globalThis.__videoState};',
     'src/renderer/src/store/app.ts': 'export const useApp = select => select({toast: (...args) => globalThis.__videoToasts.push(args)});',
     'src/renderer/src/pages/project/ClipShots.tsx': 'export const flushShots = async () => {globalThis.__videoEvents.push("flushShots");return globalThis.__videoShotFlush}; export const saveShots = async (id, shots) => {globalThis.__videoEvents.push("saveShots");globalThis.__videoState.clips[0].shots = shots;return globalThis.__videoShotSave};',
@@ -99,6 +101,7 @@ async function main() {
     global.__videoShotFlush = true
     global.__videoShotSave = true
     global.__videoBusy = false
+    global.__videoAnimationOpen = false
     global.__videoState = {
       project: { ...global.__videoProject }, clips: [fixture()], saveState: 'saved', saveError: null,
       flush: async () => global.__videoEvents.push('flush'),
@@ -111,16 +114,28 @@ async function main() {
       global.__videoEvents.push(['request', ...args]);
       return new Promise((resolve, reject) => { resolveRequest = resolve;rejectRequest = reject })
     } } } }
-    internals.H = { useState: () => [false, value => {global.__videoBusy = value}] }
+    let hook = 0
+    internals.H = { useState: () => { const index = hook++; return [false, value => {if(index===0)global.__videoBusy=value;else global.__videoAnimationOpen=value}] } }
     let tree
     try { tree = ui.CreativeVideoMenu({ clipId: 'clip-1', shotId }) } finally { internals.H = oldDispatcher }
     const menu = tree.props.children[0]
-    assert.deepEqual(menu.props.items.map(i => i.label), shared.VIDEO_CREATIVE_MODES.map(m => m.label))
-    menu.props.items.find(i => i.label === shared.VIDEO_CREATIVE_MODES.find(m => m.id === mode).label).run()
+    assert.deepEqual(menu.props.items.map(i => i.label), shared.VIDEO_CREATIVE_MODES.flatMap(m => m.id==='footage' ? [m.label,'Animasi kode'] : [m.label]))
+    const maker = tree.props.children[2]
+    assert.equal(maker.props.shotId, shotId)
+    assert.equal(maker.props.hideTrigger, true)
+    menu.props.items.find(i => i.label === (mode === 'animation' ? 'Animasi kode' : shared.VIDEO_CREATIVE_MODES.find(m => m.id === mode).label)).run()
     await new Promise(resolve => setImmediate(resolve))
     return menu
   }
   const finish = async () => { await new Promise(resolve => setImmediate(resolve));assert.equal(global.__videoBusy, false) }
+  await check('animation menu opens the composer for the selected picture without AI or video requests', async () => {
+    for(const shot of [null, 'shot-2']) {
+      reset(); await start(shot, 'animation')
+      assert.equal(global.__videoAnimationOpen, true)
+      assert.deepEqual(global.__videoEvents, [])
+      assert.equal(global.__videoState.clips[0].videoPrompt, 'Old motion one')
+    }
+  })
   await check('main picture receives editable prompt after saves and never starts generation', async () => {
     reset();await start();resolveRequest('New camera direction');await finish()
     assert.equal(global.__videoState.clips[0].videoPrompt, 'New camera direction')
@@ -145,6 +160,7 @@ async function main() {
       s => { s.clips[0].shots[0].prompt = 'new description' },
       s => { s.clips[0].shots[0].motionType = 'camera' },
       s => { s.clips[0].narration = 'New narration' },
+      s => { s.clips[0].durationMs = 12000 },
       s => { s.project.aspectRatio = '9:16' }
     ]) {
       reset();await start('shot-2');change(global.__videoState)

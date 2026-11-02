@@ -1,12 +1,13 @@
 import { existsSync, renameSync } from 'node:fs'
 import { join } from 'node:path'
-import { app, BrowserWindow, session, shell } from 'electron'
+import { app, BrowserWindow, dialog, session, shell } from 'electron'
 import { closeDb, getDb } from './db'
 import { attachDevHarness, prepareHarness } from './devharness'
 import { resumeJobs } from './generation'
 import { registerIpc } from './ipc'
 import { handleStudioProtocol, registerSchemes } from './protocol'
 import { warmUpEncryption } from './secrets'
+import { dataDir, prepareDataFolder } from './paths'
 
 /**
  * The app used to be called "Studio Cerita". Its data folder (projects, database, saved keys) moves to the
@@ -29,6 +30,8 @@ function useDataFolder(): void {
 
 useDataFolder()
 prepareHarness()
+// A restarted Vite server can reuse module URLs while Chromium still has responses from an older run.
+if (!app.isPackaged && process.env.ELECTRON_RENDERER_URL) app.commandLine.appendSwitch('disable-http-cache')
 // Windows hands videos to hardware overlays that snap their size and position to whole pixels, so a slow
 // camera move over a video trembles while the same move over a still is smooth. Draw videos like images.
 app.commandLine.appendSwitch('disable-direct-composition-video-overlays')
@@ -96,6 +99,13 @@ if (!single) {
   })
 
   void app.whenReady().then(() => {
+    try {
+      prepareDataFolder()
+    } catch {
+      dialog.showErrorBox('Penyimpanan belum siap', `Data proyek belum bisa disiapkan di ${dataDir()}. Pastikan drive tujuan tersedia, ruangnya cukup, dan foldernya bisa ditulis. Data lama tetap tersimpan di folder sebelumnya.`)
+      app.quit()
+      return
+    }
     app.setAppUserModelId('id.bangtutorial.bangstory')
     warmUpEncryption()
     getDb()

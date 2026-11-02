@@ -141,12 +141,12 @@ memakai perantara lossless 4:4:4. Narasi dicampur per kelompok lalu disambung se
 tetap dari `voiceSpan`, termasuk suara yang melintasi batas kelompok. Jadwal frame, transisi, caption, musik dan
 overlay tetap sama. File perantara membutuhkan ruang sementara lebih besar dan dibuang setelah selesai dipakai.
 
-### Encoder GPU diuji sebelum dipakai, hanya untuk MP4 akhir
+### Encoder GPU diuji sebelum dipakai
 Daftar encoder FFmpeg tetap memuat NVENC/QSV/AMF walaupun GPU atau drivernya tidak tersedia. Ekspor sekarang
 menguji 12 frame pada resolusi/fps output dengan pengaturan encoder yang sama. Lalu bandingkan 2 detik graph akhir
 ke output null dengan CPU; pilih CPU jika minimal 10% lebih cepat. Driver GPU yang berhasil encode belum tentu
 lebih cepat saat menerima frame dari filter CPU. Opsi akselerasi aktif secara bawaan
-dan bisa dimatikan. Jika sesi GPU gagal saat render, hanya pass terakhir diulang dengan libx264; pembatalan dan
+dan bisa dimatikan. Jika sesi GPU gagal saat render MP4 akhir, hanya pass terakhir diulang dengan libx264; pembatalan dan
 error input/memori tidak memicu pengulangan. Filter, waktu frame, dan perantara lossless 4:4:4 tetap sama supaya
 percepatan tidak menghilangkan transisi atau mengubah sinkron suara. Kualitas kompresi GPU tidak identik dengan CRF
 CPU. Decoder tetap 1 thread per input; encoder segmen dibatasi 4 dan CPU akhir 8 sesuai jumlah prosesor logis.
@@ -161,6 +161,23 @@ Hash sumber diverifikasi sebelum Python dijalankan dan dependensi dipasang di ve
 Harga harus terbaca dan tidak melewati batas pengguna; submit/generasi tidak diulang otomatis karena hasil
 timeout mungkin sudah memakai kredit. Audit statis tidak menjamin bebas malware atau kompatibilitas semua UI
 akun. Rincian dan per-file hash upstream ada di `docs/audits/google-flow-skill.md`.
+
+### Data dan file sementara render memakai SSD F:
+
+Data Windows sekarang di `F:\Bang Story`; tujuan ekspor bawaan ada di subfolder `exports`. Render FFmpeg,
+narasi dan model lokal sudah mengikuti `dataDir()`, sehingga aset sumber, perantara render dan keluaran bisa
+memakai SSD yang sama. Migrasi mengutamakan database `D:\Bang Story` sebelum profil AppData; sumber tetap
+disimpan, dan folder staging di drive tujuan baru diterbitkan setelah semua file disalin. Profil Chromium dan
+`Local State` tetap di AppData supaya kunci API terenkripsi tidak kehilangan kunci pembukanya.
+
+### Encoder GPU juga diuji untuk render per klip
+
+Tahap render klip sebelumnya selalu memakai libx264, sehingga GPU hanya membantu MP4 akhir dan penajaman gambar.
+Render klip kini menguji sesi GPU dengan profil kualitas segmen, lalu membandingkan maksimal 2 detik klip pertama
+beserta filter kamera terhadap CPU. Pilihan segmen dan MP4 akhir independen; CPU dipilih jika minimal 10% lebih
+cepat. Kegagalan sesi GPU mengulang hanya klip terkait dengan CPU dan mengganti encoder klip berikutnya. Dua
+worker ditunggu berhenti sebelum folder sementara dibersihkan. Filter kamera/resize tetap sama di CPU agar
+pratinjau cocok; penggabungan lossless 4:4:4 tetap di CPU karena encoder GPU H.264 yang dicoba memakai 4:2:0.
 
 ### Editor thumbnail memakai satu canvas, layer kompatibel dan penghapus latar lokal
 
@@ -177,3 +194,16 @@ tidak hitam. Runtime native dan DLL-nya di-unpack dari asar; biner Linux/macOS/W
 installer Windows x64. Sesi DirectML dijalankan bergiliran, dengan fallback CPU jika perangkat tidak tersedia.
 Lisensi model: [U-2-Net](https://github.com/xuebinqin/U-2-Net/blob/master/LICENSE); runtime:
 [ONNX Runtime](https://onnxruntime.ai/docs/get-started/with-javascript/node.html).
+
+### Animasi kode dirender ke MP4 dalam renderer terisolasi
+
+Kode Canvas buatan LLM tidak dijalankan di proses utama atau renderer aplikasi. BrowserWindow sementara
+memakai sandbox, sesi terpisah, tanpa preload/Node, menolak izin, jendela baru, dan navigasi; jaringan diblokir
+kecuali dokumen awal yang dimuat sendiri. `isolatedRenderer.ts` juga menolak semua handler IPC dan event
+proyek untuk jendela tersebut. Host mengendalikan waktu setiap frame, dengan batas 8 detik per frame dan
+10 menit per render. Pembatalan menghancurkan renderer dan menghentikan FFmpeg.
+
+Canvas ditangkap sebagai PNG dan dipipe ke FFmpeg, 1080p/30 fps. Hasil MP4 menjadi aset video biasa, sehingga
+pratinjau dan ekspor memakai piksel yang sama. `plannedShots` menentukan durasi tiap gambar; perubahan naskah,
+durasi, format, atau aset sejak permintaan dibuat menolak pemasangan hasil lama. Video dan kode tersimpan
+sebagai versi baru; kegagalan tidak mengubah video yang sedang dipakai.

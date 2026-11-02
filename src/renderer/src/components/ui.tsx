@@ -299,7 +299,7 @@ export function Menu({ trigger, items }: { trigger: (open: () => void) => ReactN
   return (
     <div ref={ref} className="relative inline-flex">
       {trigger(() => setOpen((o) => !o))}
-      <Popover anchor={ref} open={open} onClose={() => setOpen(false)} width={210} align="right" maxHeight={320} className="p-1">
+      <Popover anchor={ref} open={open} onClose={() => setOpen(false)} width={210} align="right" maxHeight={320} className="overflow-y-auto p-1">
         {items.map((it) => (
           <button
             key={it.label}

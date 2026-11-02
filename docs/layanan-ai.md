@@ -25,6 +25,7 @@ Pengguna memasukkan kuncinya sendiri di **Pengaturan › Layanan AI dan kunci**.
 |---|---|
 | `higgsfield` | gambar, lembar karakter, video |
 | `gemini` | LLM (naskah/visual), dan Gemini TTS selama `gemini-tts` kosong |
+| `anthropic` | Claude langsung: daftar model dan Messages API resmi Anthropic untuk naskah, pemeran, rencana visual, serta ekstraksi fakta riset |
 | `gemini-tts` | opsional: kunci Gemini khusus suara narator (kuota/akun terpisah). `keyFor('tts')` di `services/gemini.ts` memakainya, kalau kosong jatuh ke `gemini`; `geminiTtsKey` di `renderer/src/lib/keys.ts` mencerminkan aturan yang sama untuk status di UI |
 | `elevenlabs` | TTS |
 | `openai-image` | opsional: kunci endpoint gambar OpenAI-compatible (`settings.imageBaseUrl`, model `settings.imageApiModel`), dipakai kalau `settings.imageProvider = 'openai'`. Seperti `custom`, dianggap terpasang dari URL-nya; kuncinya boleh kosong untuk server lokal (9router) |
@@ -35,18 +36,35 @@ Pengguna memasukkan kuncinya sendiri di **Pengaturan › Layanan AI dan kunci**.
 - `generateJson({ system, prompt, schema, name })` memanggil penyedia aktif (`settings.llmProvider` +
   `llmModels[provider]`).
   - Gemini: `@google/genai` dengan `responseJsonSchema` (dan cadangan: skema ditulis di system instruction).
+  - Claude (Anthropic): `services/anthropic.ts`, `https://api.anthropic.com/v1`, header `x-api-key` dan
+    `anthropic-version: 2023-06-01`. Kunci dites lewat daftar model berhalaman tanpa membuat jawaban berbayar.
+    Messages API memakai streaming (idle 150 detik, total 15 menit), `output_config.format` JSON Schema,
+    lalu forced tool dan prompt JSON jika model belum mendukung formatnya. Maksimal keluaran 8192 token
+    (4096 pada Claude 3 lama). Penolakan, jawaban terpotong, dan stream terputus tidak dianggap hasil valid;
+    error autentikasi/kuota tidak dicoba ulang sebagai format lain. Tidak melewati endpoint custom/9router.
   - Lainnya: `/chat/completions`, dicoba berurutan `json_schema` (strict) → `json_object` → teks biasa, lalu JSON
     diambil dari teks (`extractJson`) untuk model yang tidak mendukung structured output.
 - `listModels(source)`: daftar model live dari penyedia, dicache di tabel `cache` dan disegarkan saat basi.
 - `searchGrounded(model, prompt)` (`gemini.ts`): teks biasa dengan alat `googleSearch`, untuk *Cari sumber* di langkah
-  Ide (`research.ts`). Selalu memakai kunci Gemini, apa pun penyusun cerita yang aktif. Halaman sumber diambil dari
-  metadata grounding, tidak pernah dari teks jawaban. Pencarian Google bisa dikenai biaya di luar kuota gratis Gemini.
+  Ide (`research.ts`) untuk jalur Gemini langsung. Jika penyusun cerita memakai endpoint 9router (custom/router)
+  dan model `ag/gemini-…` atau `antigravity/gemini-…`, `routerResearch.ts` mendahulukan `POST {base}/search`
+  dengan `provider: antigravity`, memakai URL/kunci endpoint yang sama tanpa kunci Gemini tambahan.
+  Akun Antigravity harus sudah terhubung di 9router. Model pencarian dipilih internal oleh 9router, terpisah
+  dari model chat; kegagalan akun/kuota/model pencarian dicatat dan pencarian publikasi tetap berjalan.
+  Jalur 9router tidak berpindah otomatis ke Gemini langsung saat gagal. Halaman sumber diambil dari
+  metadata grounding atau `results[].url` 9router, tidak pernah dari teks jawaban. Jawaban/snippet 9router
+  tidak dianggap bukti: halaman aslinya tetap harus dibaca dan kutipannya diperiksa. Pencarian Google langsung
+  bisa dikenai biaya di luar kuota gratis Gemini.
   Kunci tier gratis tidak dapat jatah pencarian di model Gemini 3 (Google menjawab 429, kadang tanpa nama kuotanya).
   Saat 429, `searchRefusal` membaca nama kuota dan batasnya kalau ada. Kalau tidak ada, ia mengirim satu panggilan
   biasa tanpa pencarian untuk membedakan "tier tanpa jatah pencarian" dari "kuota kunci habis". Pesan lengkap Google
   dicetak ke konsol main (`[search]`). Model Gemini 2.5 tidak bisa dijadikan cadangan: sudah ditutup untuk pengguna
   baru (404).
-  Cadangannya Wikipedia API (`*.wikipedia.org/w/api.php`, tanpa kunci).
+  Fitur riset juga memakai API publik Crossref/OpenAlex serta Europe PMC untuk biologi, tanpa bergantung pada
+  Gemini. Kegagalan satu penyedia dicatat dan penyedia lain tetap berjalan. Wikipedia dipakai untuk menemukan
+  referensi lembaga dan sebagai pelengkap yang diberi label. LLM penulis aktif mengekstrak fakta dari teks yang
+  berhasil dibaca; kutipan asli dicocokkan secara lokal sebelum fakta diterima. Artikel/abstrak yang dibaca
+  dikirim ke penyedia LLM pilihan pengguna; cookie browser dan kunci layanan lain tidak ikut dikirim ke situs sumber.
 - **Menambah penyedia LLM baru** yang kompatibel OpenAI: tambahkan ke `LlmProvider` dan `ApiProvider`
   (`types.ts`), `LLM_PROVIDERS` (`shared/models.ts`), konfigurasi base URL di `llm.ts`, dan `DEFAULT_SETTINGS.llmModels`.
 
@@ -55,6 +73,29 @@ Pengguna memasukkan kuncinya sendiri di **Pengaturan › Layanan AI dan kunci**.
 `LlmProvider = 'router'` memakai alamat (`settings.imageBaseUrl`) dan kunci (`openai-image`) yang sama dengan gambar
 ChatGPT, jadi 9router cukup diatur sekali di Gambar dan video. Tidak punya kunci sendiri: status di UI diambil dari
 `openai-image` (`llmKeyOf`). Selebihnya sama seperti endpoint custom (`/chat/completions`, mode JSON bertingkat).
+
+### Animasi dari kode penyusun cerita
+
+Di Storyboard › Gerak, **Animasi kode** memakai penyusun cerita aktif (termasuk Claude langsung) untuk
+menghasilkan fungsi Canvas 2D deterministik. Tidak memerlukan gambar awal atau kredit Flow/Higgsfield;
+panggilan LLM tetap mengikuti tarif penyedia. Arahan pengguna opsional, konteksnya narasi dan bagian gambar
+yang dipilih. Kode dijalankan di renderer Electron terpisah tanpa Node, preload, jaringan, IPC aplikasi,
+atau event proyek. BrowserWindow memakai sandbox, sesi sementara, CSP, penolakan izin dan navigasi;
+hanya dokumen awal yang diizinkan dimuat.
+
+Pembuatan kode meminta hingga 16.384 token keluaran Claude, dengan batas lebih rendah untuk model lama.
+Prompt meminta kode ringkas di bawah 18.000 karakter; durasi tidak menambah kode per frame.
+`max_tokens` berarti batas panjang satu jawaban, bukan saldo atau kuota akun. Jawaban terpotong tidak
+diulang otomatis karena panggilan yang gagal menghasilkan video tetap dapat dikenai biaya penyedia.
+
+`services/animationRender.ts` menggambar frame pada waktu eksplisit, mengirim PNG melalui pipe FFmpeg,
+dan menyimpan H.264 MP4 1080p/30 fps tanpa audio. Encoder GPU diuji dahulu, lalu CPU sebagai cadangan.
+Durasi mengikuti `plannedShots` dan kata narasi yang dipangkas, 0,3–60 detik per bagian. Kode dan spesifikasi
+disimpan berdampingan sebagai `videos/*.animation.json`; aset video mencatat model, encoder, dan lokasi kode.
+Satu render berjalan pada antrean `animation`; pembatalan menghentikan renderer/encoder dan menghapus hasil
+sementara. Perubahan naskah, durasi, format, atau media sebelum hasil dipasang menggagalkan pemasangan.
+Video menjadi aset biasa sehingga pratinjau dan ekspor memutar file yang sama. Gambar tambahan ditautkan
+melalui `shotId` masing-masing. Tidak ada migrasi klip atau penggantian provider video global.
 
 ## TTS
 

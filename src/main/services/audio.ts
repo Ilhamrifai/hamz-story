@@ -34,17 +34,32 @@ interface MediaInfo {
 
 /** Reads duration and frame size from `ffmpeg -i`, which prints stream info and exits without an output file. */
 function probe(absPath: string): Promise<MediaInfo> {
-  return new Promise((resolve) => {
-    execFile(binPath(ffmpegStatic!), ['-hide_banner', '-i', absPath], { windowsHide: true }, (_err, _stdout, stderr) => {
-      const text = String(stderr)
-      const d = /Duration:\s*(\d+):(\d+):(\d+(?:\.\d+)?)/.exec(text)
-      const size = /Stream #\d+:\d+.*?: Video:.*?,\s*(\d{2,5})x(\d{2,5})/.exec(text)
-      resolve({
-        durationMs: d ? Math.round((+d[1] * 3600 + +d[2] * 60 + +d[3]) * 1000) : null,
-        width: size ? +size[1] : null,
-        height: size ? +size[2] : null
+  return new Promise((resolve, reject) => {
+    const launchError = (error: unknown): Error => {
+      const code = (error as NodeJS.ErrnoException).code
+      return new Error(code === 'EFTYPE' || code === 'ENOEXEC' || code === 'ENOENT'
+        ? 'FFmpeg tidak bisa dijalankan. File aplikasinya hilang atau rusak; pasang ulang Bang Story lalu coba lagi.'
+        : 'FFmpeg gagal dijalankan untuk membaca media.')
+    }
+    try {
+      execFile(binPath(ffmpegStatic!), ['-hide_banner', '-i', absPath], { windowsHide: true }, (err, _stdout, stderr) => {
+        // FFmpeg exits with code 1 when probing without an output; only launch failures are fatal here.
+        if (err && typeof err.code === 'string') {
+          reject(launchError(err))
+          return
+        }
+        const text = String(stderr)
+        const d = /Duration:\s*(\d+):(\d+):(\d+(?:\.\d+)?)/.exec(text)
+        const size = /Stream #\d+:\d+.*?: Video:.*?,\s*(\d{2,5})x(\d{2,5})/.exec(text)
+        resolve({
+          durationMs: d ? Math.round((+d[1] * 3600 + +d[2] * 60 + +d[3]) * 1000) : null,
+          width: size ? +size[1] : null,
+          height: size ? +size[2] : null
+        })
       })
-    })
+    } catch (error) {
+      reject(launchError(error))
+    }
   })
 }
 

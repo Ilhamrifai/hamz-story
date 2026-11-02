@@ -27,15 +27,24 @@ Electron 44 mengunduh programnya saat pertama dipakai. Kalau `node_modules/elect
 | `npm run dev` | mode pengembangan dengan hot reload renderer (main/preload dibuild ulang saat berubah) |
 | `npm run typecheck` | TypeScript untuk main+preload+shared (`tsconfig.node.json`) dan renderer+shared (`tsconfig.web.json`) |
 | `node scripts/check-video-creative.cjs` | regresi offline menu gerak video, target gambar, perlindungan edit, dan kegagalan AI/simpan (tanpa API/kredit) |
+| `node scripts/check-research.cjs` | regresi offline pembacaan artikel, validasi kutipan, fallback, dan batas akses jaringan |
+| `node scripts/check-claude.cjs` | regresi offline autentikasi Anthropic, daftar model, JSON terstruktur, streaming, fallback, dan pembatalan |
+| `node scripts/check-animation.cjs` | regresi offline durasi animasi, deduplikasi job, hasil basi, pembatalan, dan pemasangan per gambar |
+| `node scripts/check-animation.cjs --render` | ditambah render Electron/FFmpeg sungguhan, pemeriksaan MP4 landscape/portrait, frame bergerak, serta penghentian kode macet |
+| `node scripts/check-research.cjs --live` | ditambah pembacaan API publikasi dan halaman NOAA; tanpa panggilan AI atau data pengguna |
 | `npm run build` | build produksi ke `out/` |
 | `npm run preview` | jalankan hasil build |
 | `npm run dist` | build + installer Windows NSIS ke `dist/BangStory-Setup-<versi>.exe` |
+
+`npm run dev` memakai `--watch`: perubahan main memulai ulang Electron, sedangkan perubahan preload
+memuat ulang halaman. Setelah memperbarui perintah ini, hentikan sesi dev lama dan jalankan lagi agar
+renderer baru tidak memakai penghubung IPC lama. Arahan animasi tersimpan lokal per bagian.
 
 Alias impor: `@shared/*` → `src/shared/*` (semua proses), `@renderer/*` → `src/renderer/src/*`.
 
 ## Folder data saat mengembangkan
 
-Mode pengembangan memakai folder data yang sama dengan aplikasi terpasang (`%APPDATA%\Bang Story`). Supaya
+Mode pengembangan memakai folder data proyek yang sama dengan aplikasi terpasang (`F:\Bang Story` di Windows). Supaya
 proyek dan kunci API asli tidak tersentuh saat bereksperimen, arahkan ke folder lain:
 
 ```powershell
@@ -139,6 +148,11 @@ selama ekspor berjalan.
 
 ## Debugging
 
+- Tutup Bang Story sebelum beralih antara `npm run preview` dan `npm run dev`. Aplikasi hanya membuka satu
+  instance; menjalankan lagi saat instance lama masih aktif bisa memunculkan error cache terkunci, lalu proses
+  baru keluar dan memfokuskan jendela lama.
+- Mode dev menonaktifkan cache HTTP Chromium agar modul Vite dari sesi sebelumnya tidak membuat halaman kosong
+  atau error ekspor modul yang sebenarnya sudah tersedia. Mode hasil build tetap memakai cache normal.
 - DevTools renderer: tekan `Ctrl+Shift+I` di mode pengembangan.
 - Log proses utama muncul di terminal `npm run dev`.
 - Error dari IPC muncul sebagai toast; pesannya berasal dari `throw new Error('...')` di proses utama.

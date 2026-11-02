@@ -1,21 +1,22 @@
-import { randomUUID } from 'node:crypto'
 import { writeFileSync } from 'node:fs'
 import { LANGUAGES } from '@shared/models'
-import type { ProjectBundle, Research, ResearchFact, ResearchSource } from '@shared/types'
+import type { ProjectBundle, Research, ResearchFact } from '@shared/types'
 import { getProject } from './repo'
 import { getSecret } from './secrets'
 import { getSettings } from './settings'
 import { searchGrounded } from './services/gemini'
 import { generateJson } from './services/llm'
+import { automaticResearch, readExternalSource } from './services/researchEvidence'
+import { routerGoogleSearch } from './services/routerResearch'
+import { fetchResearchPage, sourceKind } from './services/researchWeb'
 
 /**
  * "Cari sumber" in the Ide step: facts about the idea from a real web search, each with the pages that back it.
- * Google Search (through the user's Gemini key) comes first; Wikipedia is the free fallback. Either way the links
- * come from the search results, and the script is then written from the ticked facts only (story.ts).
+ * Publication indexes run without a Gemini key; optional Google discovery adds web sources. Wikipedia also
+ * discovers institutional references, and its own excerpts are used only as a labelled supplement.
  */
 
 const MAX_FACTS = 10
-const UA = 'BangStory/1.0 (desktop video app)'
 
 const str = (v: unknown): string => (typeof v === 'string' ? v.trim() : '')
 
@@ -33,7 +34,7 @@ function siteOf(url: string): string {
 
 interface Found {
   facts: { text: string; pages: number[] }[]
-  pages: { url: string; title: string; site: string }[]
+  pages: { url: string; title: string; site: string; text?: string }[]
 }
 
 /** One fact per line from a model's list, without bullets, numbering, bold marks or citation brackets. */
@@ -63,8 +64,7 @@ async function resolvePage(uri: string, title: string): Promise<{ url: string; t
   let url = uri
   if (REDIRECT.test(uri)) {
     try {
-      const r = await fetch(uri, { redirect: 'manual', signal: AbortSignal.timeout(8000) })
-      url = r.headers.get('location') || uri
+      url = (await fetchResearchPage(uri)).url
     } catch {
       // The redirect link still opens the page; it is only less readable.
     }
@@ -77,9 +77,9 @@ async function resolvePage(uri: string, title: string): Promise<{ url: string; t
 async function pageTitle(url: string): Promise<string | null> {
   if (REDIRECT.test(url)) return null
   try {
-    const r = await fetch(url, { headers: { 'User-Agent': UA, Accept: 'text/html' }, signal: AbortSignal.timeout(6000) })
-    if (!r.ok || !/html/i.test(r.headers.get('content-type') ?? '')) return null
-    const html = (await r.text()).slice(0, 200_000)
+    const r = await fetchResearchPage(url)
+    if (!/html/i.test(r.type)) return null
+    const html = r.body.slice(0, 200_000)
     const m = /<title[^>]*>([^<]{3,300})<\/title>/i.exec(html)
     if (!m) return null
     return m[1]
@@ -100,6 +100,7 @@ async function viaGoogle(idea: string, lang: string): Promise<Found> {
   const model = s.llmModels.gemini?.trim() || 'gemini-3.8-flash'
   const prompt = [
     'Research the topic of this video idea with Google Search before answering.',
+    'Prioritize peer-reviewed publications and relevant scientific institutions such as NOAA, USGS, NASA and universities.',
     `Video idea:\n${idea}`,
     `Write 6 to 10 short factual statements in ${lang} that a narrator can safely say about this topic: dates, people, places, numbers, events, causes.`,
     'One statement per line, each line starting with "- ". Each statement is one self-contained sentence.',
@@ -137,34 +138,12 @@ const QUERY_SCHEMA = {
   required: ['local', 'english']
 }
 
-const EXTRACT_SCHEMA = {
-  type: 'object',
-  additionalProperties: false,
-  properties: {
-    facts: {
-      type: 'array',
-      items: {
-        type: 'object',
-        additionalProperties: false,
-        properties: {
-          text: { type: 'string', description: 'One self-contained factual sentence in the video language.' },
-          excerpt: { type: 'integer', description: 'Number of the excerpt that states it.' }
-        },
-        required: ['text', 'excerpt']
-      }
-    }
-  },
-  required: ['facts']
-}
-
 async function wikiJson(wiki: string, params: Record<string, string>): Promise<Record<string, unknown>> {
   const q = new URLSearchParams({ format: 'json', formatversion: '2', ...params })
-  const r = await fetch(`https://${wiki}.wikipedia.org/w/api.php?${q}`, { headers: { 'Api-User-Agent': UA, 'User-Agent': UA }, signal: AbortSignal.timeout(10000) })
-  if (!r.ok) throw new Error(`Wikipedia menjawab ${r.status}`)
-  return (await r.json()) as Record<string, unknown>
+  return JSON.parse((await fetchResearchPage(`https://${wiki}.wikipedia.org/w/api.php?${q}`)).body) as Record<string, unknown>
 }
 
-/** Free fallback: the writer model only picks search words, then states facts from the article excerpts it is given. */
+/** Discover institutional references and keep encyclopedia excerpts available as an explicit supplement. */
 async function viaWikipedia(idea: string, langCode: string, lang: string): Promise<Found> {
   const q = await generateJson<{ local?: unknown; english?: unknown }>({
     system: 'You pick Wikipedia searches that cover the real topic of a video idea: the people, places, events or science in it.',
@@ -188,77 +167,53 @@ async function viaWikipedia(idea: string, langCode: string, lang: string): Promi
   const pages: { url: string; title: string; site: string; text: string }[] = []
   for (const t of titles.slice(0, 4)) {
     try {
-      const r = await wikiJson(t.wiki, { action: 'query', prop: 'extracts|info', inprop: 'url', exintro: '1', explaintext: '1', redirects: '1', titles: t.title })
-      const p = (r.query as { pages?: { title: string; extract?: string; fullurl?: string }[] })?.pages?.[0]
+      const r = await wikiJson(t.wiki, { action: 'query', prop: 'extracts|info|extlinks', ellimit: '100', inprop: 'url', exintro: '1', explaintext: '1', redirects: '1', titles: t.title })
+      const p = (r.query as { pages?: { title: string; extract?: string; fullurl?: string; extlinks?: { url: string }[] }[] })?.pages?.[0]
       if (p?.extract?.trim() && p.fullurl) pages.push({ url: p.fullurl, title: `${p.title} - Wikipedia`, site: `${t.wiki}.wikipedia.org`, text: p.extract.slice(0, 3000) })
+      for (const link of p?.extlinks ?? []) if (sourceKind(link.url) === 'institution' && !/(id\.loc\.gov|lux\.collections\.yale\.edu|\/authorities\/|\/catalogue\/)/i.test(link.url) && !pages.some((x) => x.url === link.url))
+        pages.push({ url: link.url, title: siteOf(link.url), site: siteOf(link.url), text: '' })
     } catch {
       // Same: skip the page.
     }
   }
   if (!pages.length) throw new Error('Wikipedia tidak menemukan artikel yang cocok dengan ide ini. Coba tulis nama tokoh, tempat, atau peristiwanya lebih jelas.')
-  const r = await generateJson<{ facts?: unknown }>({
-    system: `You extract facts for a video narrator. Use ONLY what the numbered excerpts say; never add knowledge of your own. Write each fact in ${lang}.`,
-    prompt: `Video idea:\n${idea}\n\n${pages.map((p, i) => `Excerpt ${i + 1} (${p.title}):\n${p.text}`).join('\n\n')}\n\nGive 6 to 10 facts that matter for this video.`,
-    schema: EXTRACT_SCHEMA,
-    name: 'wiki_facts'
-  })
-  const facts = (Array.isArray(r.facts) ? r.facts : [])
-    .map((f: { text?: unknown; excerpt?: unknown }) => ({ text: str(f?.text), n: Math.round(Number(f?.excerpt)) - 1 }))
-    .filter((f) => f.text)
-    .slice(0, MAX_FACTS)
-    .map((f) => ({ text: f.text, pages: f.n >= 0 && f.n < pages.length ? [f.n] : [] }))
-  return { facts, pages: pages.map(({ url, title, site }) => ({ url, title, site })) }
+  return { facts: [], pages }
 }
 
-/** Searches for the project's idea. The user's own links from an earlier search are kept. */
-export async function researchIdea(projectId: string): Promise<{ research: Research; note: string | null }> {
-  const project = getProject(projectId)
-  const idea = project.synopsis.trim()
-  if (!idea) throw new Error('Tulis ide cerita dulu, baru cari sumbernya.')
-  const lang = languageOf(project.language)
-  let engine: Research['engine'] = 'google'
-  let note: string | null = null
-  let found: Found
-  if (getSecret('gemini')) {
-    try {
-      found = await viaGoogle(idea, lang)
-      if (!found.facts.length) throw new Error('jawabannya kosong')
-    } catch (e) {
-      note = `Pencarian Google lewat Gemini gagal (${(e as Error).message}), jadi sumber diambil dari Wikipedia.`
-      engine = 'wikipedia'
-      found = await viaWikipedia(idea, project.language, lang)
-    }
-  } else {
-    engine = 'wikipedia'
-    found = await viaWikipedia(idea, project.language, lang)
-  }
-  if (!found.facts.length) throw new Error('Tidak ada fakta yang ditemukan. Coba tulis idenya lebih jelas: tokoh, tempat, dan tahunnya.')
+const pending = new Map<string, Promise<{ research: Research; note: string | null }>>()
 
-  const sources: ResearchSource[] = []
-  const idOf = new Map<number, string>()
-  found.pages.forEach((p, i) => {
-    const same = sources.find((s) => s.url === p.url)
-    if (same) return idOf.set(i, same.id)
-    const s = { id: randomUUID(), title: p.title, url: p.url, site: p.site }
-    sources.push(s)
-    idOf.set(i, s.id)
-  })
-  const facts: ResearchFact[] = found.facts.map((f) => {
-    const sourceIds = [...new Set(f.pages.map((i) => idOf.get(i)!).filter(Boolean))]
-    return { id: randomUUID(), text: f.text, sourceIds, use: sourceIds.length > 0 }
-  })
-  // Only pages that back a fact are listed; a search also returns pages it did not end up using.
-  const cited = sources.filter((s) => facts.some((f) => f.sourceIds.includes(s.id)))
-  const manual = (project.editor.research?.sources ?? []).filter((s) => s.manual)
-  return {
-    research: { searchedAt: Date.now(), engine, facts, sources: [...cited, ...manual], useInScript: true },
-    note
-  }
+/** Repeated clicks share one search; the original module and its exported source-note helpers stay compatible. */
+export function researchIdea(projectId: string): Promise<{ research: Research; note: string | null }> {
+  const existing = pending.get(projectId)
+  if (existing) return existing
+  const project = getProject(projectId)
+  const lang = languageOf(project.language)
+  const routerSearch = routerGoogleSearch()
+  const task = automaticResearch(project, lang, {
+    google: routerSearch
+      ? async () => {
+        const pages = await routerSearch(project.synopsis)
+        return Promise.all(pages.map((p) => resolvePage(p.url, p.title)))
+      }
+      : getSecret('gemini') ? async () => (await viaGoogle(project.synopsis, lang)).pages : null,
+    googleLabel: routerSearch ? 'Google Search lewat 9router/Antigravity' : 'Google Search lewat Gemini',
+    wikipedia: async () => (await viaWikipedia(project.synopsis, project.language, lang)).pages
+  }).finally(() => pending.delete(projectId))
+  pending.set(projectId, task)
+  return task
+}
+
+export function readResearchSource(projectId: string, url: string) {
+  const project = getProject(projectId)
+  return readExternalSource(project, languageOf(project.language), url)
 }
 
 /** The ticked facts, numbered, for script and fact-check prompts; empty when the research is off or has none. */
 export function usableFacts(research: Research | undefined): ResearchFact[] {
-  return research?.useInScript ? research.facts.filter((f) => f.use && f.text.trim()) : []
+  return research?.useInScript ? research.facts.filter((f) => f.use && f.text.trim() && f.sourceIds.some((id) => {
+    const source = research.sources.find((s) => s.id === id)
+    return source && source.readStatus !== 'unavailable' && (!f.evidence || f.evidence.some((e) => e.sourceId === id && e.quote.trim()))
+  })) : []
 }
 
 export function sourceNumber(research: Research, id: string): number {
@@ -287,16 +242,24 @@ export function writeSourceNotes(bundle: ProjectBundle, videoPath: string, start
 
   const out: string[] = [`SUMBER CERITA: ${bundle.project.title}`, '']
   if (research?.sources.length) {
-    const engine = research.engine === 'google' ? 'Google Search (lewat Gemini)' : 'Wikipedia'
+    const engine = { google: 'Google Search (lewat Gemini)', wikipedia: 'Wikipedia (pelengkap)', academic: 'Publikasi ilmiah dan sumber web', mixed: 'Publikasi ilmiah, web, dan Wikipedia', manual: 'Artikel yang ditambahkan sendiri' }[research.engine]
     if (research.facts.length) out.push(`Dicari lewat ${engine} pada ${new Date(research.searchedAt).toLocaleString('id-ID')}.`, '')
     out.push('=== DAFTAR SUMBER ===')
-    research.sources.forEach((s, i) => out.push(`[${i + 1}] ${s.title}${s.site && !s.title.includes(s.site) ? ` (${s.site})` : ''}`, `    ${s.url}`))
-    const used = research.facts.filter((f) => f.use)
+    for (const note of research.notes ?? []) out.push(`Catatan riset: ${note}`)
+    research.sources.forEach((s, i) => {
+      out.push(`[${i + 1}] ${s.title}${s.year ? ` (${s.year})` : ''}${s.site && !s.title.includes(s.site) ? ` (${s.site})` : ''}`, `    ${s.url}`)
+      if (s.doi) out.push(`    DOI: ${s.doi}`)
+      if (s.readStatus) out.push(`    Dibaca: ${{ abstract: 'abstrak saja', page: 'teks halaman yang dapat diakses', unavailable: 'belum terbaca; tidak menjadi bukti' }[s.readStatus]}`)
+      if (s.readNote) out.push(`    ${s.readNote}`)
+      if (s.evidenceUrl && s.evidenceUrl !== s.url) out.push(`    Teks diambil dari: ${s.evidenceUrl}`)
+    })
+    const used = usableFacts(research)
     if (used.length) {
       out.push('', '=== FAKTA YANG DIPAKAI ===')
       used.forEach((f, i) => {
         const refs = f.sourceIds.map((id) => sourceNumber(research, id)).filter((n) => n > 0)
         out.push(`${i + 1}. ${f.text} ${refs.length ? refs.map((n) => `[${n}]`).join('') : '(tanpa sumber)'}`)
+        for (const e of f.evidence ?? []) out.push(`    Kutipan [${sourceNumber(research, e.sourceId)}]: "${e.quote}"`)
       })
       const usage = research.usage ?? {}
       const rows = bundle.clips
@@ -315,7 +278,8 @@ export function writeSourceNotes(bundle: ProjectBundle, videoPath: string, start
   out.push(
     '',
     '=== CATATAN ===',
-    '- Link di atas berasal dari hasil pencarian, bukan ditulis AI. Tetap buka dan baca sekilas sebelum dipakai di deskripsi.',
+    '- Kutipan dicocokkan dengan teks yang terbaca. Tetap periksa relevansi, batas studi, dan kebenaran kesimpulannya.',
+    '- Skenario hipotetis harus dibedakan dari hasil penelitian yang benar-benar diamati.',
     '- Bagian cerita yang didramatisasi (dialog, pikiran tokoh) tidak punya sumber dan memang tidak perlu.'
   )
   const path = sourcesPath(videoPath)
