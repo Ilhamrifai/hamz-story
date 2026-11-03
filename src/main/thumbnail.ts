@@ -8,6 +8,7 @@ import { IMPORT_EXTENSIONS } from './generation'
 import { assetAbsPath } from './paths'
 import { getAsset, getProject, insertAsset, touchProject } from './repo'
 import { probeSize } from './services/audio'
+import { videoFrameDataUrl } from './services/videoFrame'
 
 /**
  * Step 5: the thumbnail is drawn in the renderer (one canvas routine for the preview and the saved file, so they
@@ -21,9 +22,10 @@ const READABLE = new Set(['image', 'thumbnail', 'overlay'])
  * A picture as a data URL for the thumbnail canvas. studio:// images would taint the canvas (another origin)
  * and block saving it, and opening that protocol to every origin would expose project files to web content.
  */
-export function assetDataUrl(assetId: string): string {
+export async function assetDataUrl(assetId: string): Promise<string> {
   const a = getAsset(assetId)
-  if (!a || !READABLE.has(a.kind)) throw new Error('Gambar tidak ditemukan')
+  if (!a || (!READABLE.has(a.kind) && a.kind !== 'video')) throw new Error('Gambar tidak ditemukan')
+  if (a.kind === 'video') return videoFrameDataUrl(assetAbsPath(a.projectId, a.localPath))
   const bytes = readFileSync(assetAbsPath(a.projectId, a.localPath))
   return `data:${MIME[extname(a.localPath).toLowerCase()] ?? 'image/png'};base64,${bytes.toString('base64')}`
 }

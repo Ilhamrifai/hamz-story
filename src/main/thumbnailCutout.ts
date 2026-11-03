@@ -7,6 +7,7 @@ import type { Asset } from '@shared/types'
 import { emit } from './events'
 import { assetAbsPath, dataDir } from './paths'
 import { getAsset, insertAsset } from './repo'
+import { assetDataUrl } from './thumbnail'
 
 // U²-NetP, Apache-2.0. The rembg release also publishes MD5 8e83ca70e441ab06c318d82300c84806.
 const MODEL = {
@@ -70,9 +71,9 @@ async function session(file: string): Promise<InferenceSession> {
 /** Preserve the source asset and its alpha; every result is a separate transparent PNG. */
 async function cutout(assetId: string): Promise<Asset> {
   const source = getAsset(assetId)
-  if (!source || !['image', 'thumbnail', 'overlay'].includes(source.kind)) throw new Error('Pilih gambar yang ingin dihapus latarnya.')
+  if (!source || !['image', 'thumbnail', 'overlay', 'video'].includes(source.kind)) throw new Error('Pilih gambar yang ingin dihapus latarnya.')
   const report = (done: number): void => emit.progress({ projectId: source.projectId, task: 'thumbnailCutout', done, total: 100 })
-  const image = nativeImage.createFromPath(assetAbsPath(source.projectId, source.localPath))
+  const image = source.kind === 'video' ? nativeImage.createFromDataURL(await assetDataUrl(assetId)) : nativeImage.createFromPath(assetAbsPath(source.projectId, source.localPath))
   if (image.isEmpty()) throw new Error('Gambar tidak bisa dibaca.')
   const { width, height } = image.getSize()
   if (width * height > 25_000_000) throw new Error('Gambar terlalu besar. Pakai gambar maksimal 25 megapiksel.')

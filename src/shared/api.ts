@@ -169,7 +169,7 @@ export interface StudioApi {
     pickImage(projectId: string): Promise<Asset | null>
     /** The user's own image or video file as the clip's visual (or as its further picture `shotId`); null when canceled. */
     importClip(clipId: string, kind: 'image' | 'video', shotId?: string): Promise<Asset | null>
-    /** An image (or thumbnail) as a data URL, for drawing on the thumbnail canvas. */
+    /** An image or full resolution first video frame as a data URL for the thumbnail canvas. */
     dataUrl(assetId: string): Promise<string>
     /** Saves an image or video file wherever the user picks, at its original size; null when canceled. */
     saveAs(assetId: string, fileName: string, scale?: 1 | 2 | 4): Promise<string | null>

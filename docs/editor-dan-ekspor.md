@@ -1,5 +1,12 @@
 # Editor dan ekspor
 
+Di langkah Thumbnail, pilihan gambar latar mencakup visual aktif semua klip dan gambar tambahan, termasuk
+video AI, video impor dan animasi kode. Ikon video memakai frame pertamanya. Pratinjau dan JPEG/PNG yang
+disimpan membaca frame video yang sama lewat FFmpeg lokal (maksimal sisi 1.920 piksel), bukan poster kecil.
+Menyimpan menunggu frame selesai dibaca; kegagalan pembacaan dilaporkan tanpa membuat thumbnail kosong.
+Desain lama dengan latar yang sudah dipilih tetap dipertahankan. Frame video juga bisa menjadi foto kecil
+atau sumber penghapus latar. Tidak memakai API AI atau kredit untuk mengambil frame.
+
 Prinsip utama: **apa yang terlihat dan terdengar di pratinjau harus sama dengan MP4 hasil ekspor.** Karena itu
 semua aturan yang memengaruhi hasil ditulis di `src/shared/` dan dipakai dua sisi:
 

@@ -1,4 +1,31 @@
-import type { Asset, Project, ThumbnailDesign, ThumbnailFormat, ThumbnailPhoto, ThumbnailText } from './types'
+import type { Asset, Clip, Project, ThumbnailDesign, ThumbnailFormat, ThumbnailPhoto, ThumbnailText } from './types'
+
+/** Include active videos and all further pictures; an animation needs no prerequisite image asset. */
+export function thumbnailBackgrounds(projectId: string, clips: Clip[], assets: Record<string, Asset>, format: ThumbnailFormat): Asset[] {
+  const all = Object.values(assets)
+  const story: Asset[] = []
+  const add = (id: string | null): void => { if (id && assets[id]) story.push(assets[id]) }
+  for (const clip of clips) {
+    if (clip.motionType === 'video' || !clip.imageAssetId) add(clip.videoAssetId)
+    add(clip.imageAssetId)
+    for (const shot of clip.shots) {
+      if (shot.motionType === 'video' || !shot.imageAssetId) add(shot.videoAssetId)
+      add(shot.imageAssetId)
+    }
+  }
+  const portrait = (a: Asset): boolean => (a.height ?? 0) > (a.width ?? 0)
+  const candidates = [
+    ...all.filter((a) => a.kind === 'image' && !a.clipId && !a.characterId).sort((a, b) => b.createdAt - a.createdAt),
+    ...story,
+    ...(format === 'shorts' ? all.filter((a) => a.kind === 'image' && portrait(a)) : [])
+  ]
+  const seen = new Set<string>()
+  return candidates.filter((a) => {
+    if (a.projectId !== projectId || a.characterId || !['image', 'video'].includes(a.kind) || seen.has(a.id)) return false
+    seen.add(a.id)
+    return true
+  }).sort((a, b) => format === 'shorts' ? Number(portrait(b)) - Number(portrait(a)) : 0)
+}
 
 export type ThumbnailLayer = { kind: 'text'; item: ThumbnailText } | { kind: 'photo'; item: ThumbnailPhoto }
 

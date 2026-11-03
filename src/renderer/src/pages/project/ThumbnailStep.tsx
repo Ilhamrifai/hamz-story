@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { ArrowDown, ArrowUp, Check, Copy, Download, Eye, EyeOff, ImagePlus, Lightbulb, Lock, Plus, Redo2, Save, Scissors, Sparkles, Trash2, Undo2, Unlock, Upload, Zap } from 'lucide-react'
+import { ArrowDown, ArrowUp, Check, Copy, Download, Eye, EyeOff, Film, ImagePlus, Lightbulb, Lock, Plus, Redo2, Save, Scissors, Sparkles, Trash2, Undo2, Unlock, Upload, Zap } from 'lucide-react'
 import { CAPTION_FONTS, getCaptionFont } from '@shared/captions'
 import { TEXT_COLORS } from '@shared/overlays'
-import { thumbnailLayers, thumbnailVersions } from '@shared/thumbnails'
+import { thumbnailBackgrounds, thumbnailLayers, thumbnailVersions } from '@shared/thumbnails'
+import { animationPoster } from '@shared/animation'
 import type { Asset, ThumbnailDesign, ThumbnailFormat, ThumbnailIdea, ThumbnailPhoto, ThumbnailText } from '@shared/types'
 import { AutoTextarea } from '../../components/AutoTextarea'
 import { CharacterAvatar } from '../../components/CharacterAvatar'
@@ -39,11 +40,14 @@ const OUTLINES: { value: string | null; label: string }[] = [
 
 // Pictures drawn on the canvas come in as data URLs (see assetDataUrl), loaded once per asset.
 const images = new Map<string, HTMLImageElement>()
+const loadingImages = new Map<string, Promise<HTMLImageElement>>()
 
 function loadAssetImage(assetId: string): Promise<HTMLImageElement> {
   const cached = images.get(assetId)
   if (cached) return Promise.resolve(cached)
-  return window.api.assets.dataUrl(assetId).then(
+  const pending = loadingImages.get(assetId)
+  if (pending) return pending
+  const task = window.api.assets.dataUrl(assetId).then(
     (url) =>
       new Promise<HTMLImageElement>((resolve, reject) => {
         const el = new Image()
@@ -54,7 +58,9 @@ function loadAssetImage(assetId: string): Promise<HTMLImageElement> {
         el.onerror = reject
         el.src = url
       })
-  )
+  ).finally(() => loadingImages.delete(assetId))
+  loadingImages.set(assetId, task)
+  return task
 }
 
 /** The loaded pictures of the thumbnail's photos; each appears as soon as it has loaded. */
@@ -89,23 +95,26 @@ function useAssetImage(assetId: string | null): HTMLImageElement | null {
     if (!assetId) return setImg(null)
     const cached = images.get(assetId)
     if (cached) return setImg(cached)
+    setImg(null)
     let alive = true
-    void window.api.assets
-      .dataUrl(assetId)
-      .then((url) => {
-        const el = new Image()
-        el.onload = () => {
-          images.set(assetId, el)
-          if (alive) setImg(el)
-        }
-        el.src = url
-      })
+    void loadAssetImage(assetId)
+      .then((el) => { if (alive) setImg(el) })
       .catch(() => alive && setImg(null))
     return () => {
       alive = false
     }
   }, [assetId])
   return img
+}
+
+function AssetPreview({ asset }: { asset: Asset }) {
+  const poster = animationPoster(asset)
+  const frame = useAssetImage(asset.kind === 'video' && !poster ? asset.id : null)
+  const url = asset.kind === 'video' ? poster ?? frame?.src : asset.url
+  return <>
+    {url && <img src={url} alt="" className="size-full object-cover" loading="lazy" />}
+    {asset.kind === 'video' && <span className="absolute bottom-0.5 right-0.5 rounded bg-ink/80 p-0.5 text-paper"><Film className="size-3" /></span>}
+  </>
 }
 
 function Section({ title, action, children }: { title: string; action?: ReactNode; children: ReactNode }) {
@@ -184,15 +193,16 @@ export function ThumbnailStep() {
   const format = formatOf(key)
   const { w: W, h: H } = THUMB_SIZES[format]
 
-  const firstImage = clips.find((c) => c.imageAssetId)?.imageAssetId ?? null
+  const backgrounds = useMemo(() => project ? thumbnailBackgrounds(project.id, clips, assets, format) : [], [project?.id, clips, assets, format])
+  const firstImage = backgrounds.find((a) => !!a.clipId)?.id ?? null
   // A Shorts thumbnail starts from a 9:16 picture when the project has one (a clip's 9:16 version).
   const firstPortrait =
-    Object.values(assets).find((a) => a.kind === 'image' && a.projectId === project?.id && !a.characterId && portrait(a))?.id ?? null
+    backgrounds.find(portrait)?.id ?? null
   const defaultFor = (k: DesignKey): ThumbnailDesign =>
     defaultThumbnailDesign(project?.title ?? '', (formatOf(k) === 'shorts' ? firstPortrait : null) ?? project?.coverAssetId ?? firstImage, formatOf(k))
   const stored = project?.editor[key]
   const design: ThumbnailDesign = useMemo(
-    () => stored ?? defaultFor(key),
+    () => stored ? { ...stored, bgAssetId: stored.bgAssetId ?? defaultFor(key).bgAssetId } : defaultFor(key),
     [stored, key, project?.title, project?.coverAssetId, firstImage, firstPortrait]
   )
   const bg = useAssetImage(design.bgAssetId)
@@ -274,19 +284,6 @@ export function ThumbnailStep() {
 
   const versions = thumbnailVersions(project, Object.values(assets), format)
   const chosen = versions.find((v) => v.id === design.chosenAssetId) ?? versions[0] ?? null
-  // Pictures made for the thumbnail first (newest first), then every clip picture in story order; Shorts put 9:16 ones first.
-  const backgrounds: Asset[] = [
-    ...Object.values(assets)
-      .filter((a) => a.kind === 'image' && a.projectId === project.id && !a.clipId && !a.characterId)
-      .sort((a, b) => b.createdAt - a.createdAt),
-    ...clips.map((c) => (c.imageAssetId ? assets[c.imageAssetId] : undefined)).filter((a): a is Asset => !!a),
-    ...(format === 'shorts'
-      ? Object.values(assets).filter((a) => a.kind === 'image' && a.projectId === project.id && !a.characterId && portrait(a))
-      : [])
-  ]
-    .filter((a, i, all) => all.findIndex((x) => x.id === a.id) === i)
-    .sort((a, b) => (format === 'shorts' ? Number(portrait(b)) - Number(portrait(a)) : 0))
-
   const point = (e: React.PointerEvent<HTMLCanvasElement>): { x: number; y: number } => {
     const r = e.currentTarget.getBoundingClientRect()
     return { x: ((e.clientX - r.left) / r.width) * W, y: ((e.clientY - r.top) / r.height) * H }
@@ -409,10 +406,12 @@ export function ThumbnailStep() {
     setBusy('save')
     try {
       await loadThumbnailFonts(design)
+      // A newly selected video can still be decoding when Save is clicked.
+      const background = design.bgAssetId ? await loadAssetImage(design.bgAssetId) : null
       // Every photo is drawn into the saved file, also one whose picture had not finished loading on screen.
       await Promise.all(photos.map((p) => loadAssetImage(p.assetId).catch(() => null)))
       const loaded: PhotoImages = Object.fromEntries(photos.map((p) => [p.assetId, images.get(p.assetId)]))
-      const a = await window.api.assets.saveThumbnail(project.id, renderThumbnail(design, bg, loaded, format), design, format)
+      const a = await window.api.assets.saveThumbnail(project.id, renderThumbnail(design, background, loaded, format), design, format)
       writeDesign(key, { ...history.current.current, chosenAssetId: a.id })
       toast(
         'success',
@@ -646,18 +645,20 @@ export function ThumbnailStep() {
         </Section>
 
         <Section title="Gambar latar">
+          <p className="text-xs text-muted">Pilih visual storyboard atau gambar baru. Ikon video memakai frame pertama klip.</p>
           {backgrounds.length > 0 && (
             <div className="scroll-thin flex gap-2 overflow-x-auto pb-1">
               {backgrounds.map((a) => (
                 <button
                   key={a.id}
                   type="button"
-                  aria-label="Pakai gambar ini"
+                  aria-label={a.kind === 'video' ? 'Pakai frame video ini' : 'Pakai gambar ini'}
+                  title={a.kind === 'video' ? 'Pakai frame pertama video' : 'Pakai gambar ini'}
                   aria-pressed={a.id === design.bgAssetId}
                   onClick={() => setDesign({ bgAssetId: a.id })}
-                  className={cx('h-[54px] w-[96px] shrink-0 overflow-hidden rounded-md', a.id === design.bgAssetId ? 'border-2 border-accent' : 'border border-line-2')}
+                  className={cx('relative h-[54px] w-[96px] shrink-0 overflow-hidden rounded-md', a.id === design.bgAssetId ? 'border-2 border-accent' : 'border border-line-2')}
                 >
-                  <img src={a.url} alt="" className="size-full object-cover" loading="lazy" />
+                  <AssetPreview asset={a} />
                 </button>
               ))}
             </div>
@@ -869,7 +870,7 @@ export function ThumbnailStep() {
                   onClick={() => addPhoto(a.id)}
                   className="relative h-[54px] w-[96px] shrink-0 overflow-hidden rounded-md border border-line-2 hover:border-ink-2"
                 >
-                  <img src={a.url} alt="" className="size-full object-cover" loading="lazy" />
+                  <AssetPreview asset={a} />
                   <span className="absolute right-1 top-1 rounded bg-ink/80 p-0.5 text-paper">
                     <ImagePlus className="size-3" />
                   </span>
