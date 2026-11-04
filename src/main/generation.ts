@@ -4,9 +4,12 @@ import { readFile } from 'node:fs/promises'
 import { basename, dirname, extname } from 'node:path'
 import { estimateWordTimings } from '@shared/captions'
 import { clipCaptionWords, clipShots, usesShots } from '@shared/timeline'
+import { creativeVideoTarget } from '@shared/videoCreative'
 import { VOICE_PAD_MS, minVoicedClipMs, splitAvoid, videoPromptFor } from '@shared/script'
 import { stripVoiceTags } from '@shared/speech'
 import { hasAnimationVisual } from '@shared/animation'
+import { selectedVideoClips } from '@shared/videoSelection'
+import { productPhotosOf } from './affiliatePhotos'
 import { NO_MUSIC, getImageModel, getVideoModel, imageBody, maxRefs, promptLimit, videoBody } from '@shared/higgsfield'
 import { labelRule, textLabels } from '@shared/layouts'
 import { NO_TEXT, getStyle, type VisualStyle } from '@shared/styles'
@@ -27,6 +30,7 @@ import {
   insertAsset,
   insertJob,
   patchClip,
+  referenceFrameOf,
   setCharacterSheet,
   touchProject,
   unfinishedJobs,
@@ -103,7 +107,9 @@ function clipPrompt(
   /** The first reference image is picture 1 of this clip (for its further pictures). */
   sceneRef = false,
   /** How many of the last reference images are the style's example pictures. */
-  styleRefs = 0
+  styleRefs = 0,
+  productRefs = 0,
+  referenceLayout = false
 ): string {
   const style = getStyle(project.styleId)
   const { scene, avoid } = splitAvoid(clip.visualPrompt)
@@ -112,10 +118,14 @@ function clipPrompt(
   // A creative picture (comparison, map, diagram) shows its own labels, so the style's "no text" rule gives way to
   // exactly those words; every other picture keeps it.
   const labels = textLabels(scene)
-  const styleText = labels.length ? style.prompt.replace(NO_TEXT, '').trim() : style.prompt
+  const styleText = labels.length || productRefs ? style.prompt.replace(NO_TEXT, '').trim() : style.prompt
   const words = labels.length ? labelRule(labels) : ''
   // A detailed scene read first pulls the picture toward realism; a fixed figure design has to lead instead.
   const parts = figure ? [`Art style: ${styleText}`, `Scene:\n${scene}`] : [`Scene:\n${scene}`]
+  const productRule = productRefs
+    ? `Reference images ${sceneRef ? `2 to ${1 + productRefs}` : `1 to ${productRefs}`} are PHOTOS OF THE ACTUAL PRODUCT, not style examples or character sheets. Preserve that exact product's visible shape, packaging, colors, logo and readable markings. Do not invent components, variants or specifications. Fit it into the requested scene; do not replace it with a generic product. Product fidelity takes precedence over art-style changes to the product itself. These photos do not prove performance claims.`
+    : ''
+  if (productRule) parts.unshift(productRule)
   if (chars.length)
     parts.push(
       `Recurring characters in this scene. ${figure ?? `Keep each one's body, face, hair and skin exactly as described${refNames.length ? ' and as on their reference sheet' : ''}.`}` +
@@ -128,13 +138,14 @@ function clipPrompt(
     )
   if (sceneRef)
     parts.push(
+      referenceLayout ? 'The FIRST image is the opening frame of a reference video, used ONLY for framing, camera angle, composition, staging and lighting. Replace its product and any source brand with the actual product in the following product photos. Do not copy source captions, watermarks, logos or packaging. The resulting image must show the user\'s actual product. Follow the supplied presentation preference for people and hands.' :
       'The first reference image is an earlier picture of this same scene. Keep its place, background, time of day, lighting, colors, props and ' +
         "every character's look exactly the same, as if filmed by the same camera a moment later. Show only the new action and framing described " +
         'above; do not copy its composition or camera angle.'
     )
   if (refNames.length)
     parts.push(
-      `${sceneRef ? 'The other reference images' : 'Reference images'} are character sheets, in this order: ${refNames.join(', ')}. ` +
+      `${productRefs ? 'The reference images after the product photos' : sceneRef ? 'The other reference images' : 'Reference images'} are character sheets, in this order: ${refNames.join(', ')}. ` +
         // Sheets drawn before the figure rule existed may show full outfits; the rule wins over them.
         (figure
           ? "Use them only for each character's colors and headwear; the figure design and clothing rule above win over the sheet. "
@@ -154,7 +165,7 @@ function clipPrompt(
   const full = parts.join('\n\n')
   if (full.length <= limit) return full
   // Models with short prompt limits get the scene first, so trimming only loses style detail.
-  return [scene, words, chars.map(characterLine).join('; '), chars.length && figure, avoid && `Must not appear: ${avoid}.`, styleRefRule(styleRefs), styleText]
+  return [productRule, referenceLayout && 'First image: composition reference only. Replace its product/brand with the actual product photos. Do not copy source text.', scene, words, chars.map(characterLine).join('; '), chars.length && figure, avoid && `Must not appear: ${avoid}.`, styleRefRule(styleRefs), styleText]
     .filter(Boolean)
     .join('\n\n')
 }
@@ -231,11 +242,12 @@ interface PictureRefs {
   names: string[]
   /** How many of the last `urls` are the style's example pictures. */
   styleCount: number
+  productCount: number
 }
 
 /**
- * Everything sent along with a picture, in the order the prompt names it: picture 1 of the scene, character sheets,
- * then the style's example pictures. When the style has examples one slot is kept for them; sheets get the rest first.
+ * Keep references in the order named by the prompt: scene, actual product, character sheets, then style examples.
+ * Product identity takes priority, while preserving room for a presenter when the model has enough slots.
  */
 async function pictureRefs(
   limit: number,
@@ -243,17 +255,21 @@ async function pictureRefs(
   chars: Character[],
   signal: AbortSignal,
   via: 'data' | 'higgsfield' | 'local',
-  first: Asset | null = null
+  first: Asset | null = null,
+  includeProduct = false
 ): Promise<PictureRefs> {
   const toRef = (a: Asset): Promise<string> => (via === 'local' ? Promise.resolve(assetAbsPath(a.projectId, a.localPath)) : via === 'data' ? sheetDataUrl(a) : publicUrlFor(a, signal))
   const examples = limit > 0 ? styleRefPaths(project.styleId) : []
-  const room = Math.max(0, limit - (first ? 1 : 0))
-  const sheets = await collectSheets(Math.max(0, room - Math.min(1, examples.length)), chars, signal, toRef, via === 'local')
+  const headRoom = Math.max(0, limit - (first ? 1 : 0))
+  const products = includeProduct ? productPhotosOf(project).slice(0, Math.max(0, headRoom - (chars.length && headRoom > 1 ? 1 : 0))) : []
+  const room = Math.max(0, headRoom - products.length)
+  const sheets = await collectSheets(Math.max(0, room - (products.length ? 0 : Math.min(1, examples.length))), chars, signal, toRef, via === 'local')
   const style = await Promise.all(
     examples.slice(0, room - sheets.urls.length).map((p) => (via === 'local' ? p : via === 'data' ? styleRefDataUrl(p) : styleRefPublicUrl(p, signal)))
   )
   const head = first ? [await toRef(first)] : []
-  return { urls: [...head, ...sheets.urls, ...style], names: sheets.names, styleCount: style.length }
+  const productUrls = await Promise.all(products.map(toRef))
+  return { urls: [...head, ...productUrls, ...sheets.urls, ...style], names: sheets.names, styleCount: style.length, productCount: products.length }
 }
 
 /** Tells the model what the style's example pictures (the last references) are for. */
@@ -488,9 +504,12 @@ export function generateClipImage(clipId: string, aspect?: AspectRatio): Job {
       const fresh = getClip(clipId)
       const project = getProject(fresh.projectId)
       const chars = charactersOf(project.id).filter((c) => fresh.characterIds.includes(c.id))
-      const refs = await pictureRefs(await localReferenceLimit(job.provider), project, chars, ctx.signal, localReferenceKind(job.provider))
+      const limit = await localReferenceLimit(job.provider)
+      const opening = referenceFrameOf(clipId)
+      if (opening && (limit < 2 || !productPhotosOf(project).length)) throw new Error('Tambahkan foto produk dan pilih model gambar yang mendukung minimal dua referensi untuk membuat versi produk kamu.')
+      const refs = await pictureRefs(limit, project, chars, ctx.signal, localReferenceKind(job.provider), opening, true)
       const frame = aspect ?? project.aspectRatio
-      return { prompt: clipPrompt(project, fresh, chars, refs.names, OPENAI_PROMPT_LIMIT, frame, false, refs.styleCount), aspect: frame, refs: refs.urls }
+      return { prompt: clipPrompt(project, fresh, chars, refs.names, OPENAI_PROMPT_LIMIT, frame, !!opening, refs.styleCount, refs.productCount, !!opening), aspect: frame, refs: refs.urls }
     })
   }
   const job = insertJob({ projectId: clip.projectId, clipId, kind: 'image', provider: 'higgsfield' })
@@ -499,9 +518,11 @@ export function generateClipImage(clipId: string, aspect?: AspectRatio): Job {
     const project = getProject(fresh.projectId)
     const model = getImageModel(project.imageModel)
     const chars = charactersOf(project.id).filter((c) => fresh.characterIds.includes(c.id))
-    const refs = await pictureRefs(maxRefs(model), project, chars, ctx.signal, 'higgsfield')
+    const opening = referenceFrameOf(clipId)
+    if (opening && (maxRefs(model) < 2 || !productPhotosOf(project).length)) throw new Error('Tambahkan foto produk dan pilih model gambar yang mendukung minimal dua referensi untuk membuat versi produk kamu.')
+    const refs = await pictureRefs(maxRefs(model), project, chars, ctx.signal, 'higgsfield', opening, true)
     const frame = aspect ?? project.aspectRatio
-    const prompt = clipPrompt(project, fresh, chars, refs.names, promptLimit(model), frame, false, refs.styleCount)
+    const prompt = clipPrompt(project, fresh, chars, refs.names, promptLimit(model), frame, !!opening, refs.styleCount, refs.productCount, !!opening)
     return {
       endpoint: model.id,
       body: imageBody(model, prompt, frame, refs.urls),
@@ -549,9 +570,9 @@ export function generateShotImage(clipId: string, shotId: string): Job {
       const { clip: c, project, chars } = await scene()
       const limit = await localReferenceLimit(job.provider)
       const first = limit > 0 ? await sceneReference(clipId, ctx) : null
-      const refs = await pictureRefs(limit, project, chars, ctx.signal, localReferenceKind(job.provider), first)
+      const refs = await pictureRefs(limit, project, chars, ctx.signal, localReferenceKind(job.provider), first, true)
       return {
-        prompt: clipPrompt(project, c, chars, refs.names, OPENAI_PROMPT_LIMIT, project.aspectRatio, !!first, refs.styleCount),
+        prompt: clipPrompt(project, c, chars, refs.names, OPENAI_PROMPT_LIMIT, project.aspectRatio, !!first, refs.styleCount, refs.productCount),
         aspect: project.aspectRatio,
         refs: refs.urls
       }
@@ -563,8 +584,8 @@ export function generateShotImage(clipId: string, shotId: string): Job {
     const model = getImageModel(project.imageModel)
     const limit = maxRefs(model)
     const first = limit > 0 ? await sceneReference(clipId, ctx) : null
-    const refs = await pictureRefs(limit, project, chars, ctx.signal, 'higgsfield', first)
-    const prompt = clipPrompt(project, c, chars, refs.names, promptLimit(model), project.aspectRatio, !!first, refs.styleCount)
+    const refs = await pictureRefs(limit, project, chars, ctx.signal, 'higgsfield', first, true)
+    const prompt = clipPrompt(project, c, chars, refs.names, promptLimit(model), project.aspectRatio, !!first, refs.styleCount, refs.productCount)
     return {
       endpoint: model.id,
       body: imageBody(model, prompt, project.aspectRatio, refs.urls),
@@ -658,30 +679,37 @@ export function generateCharacterSheet(characterId: string): Job {
 }
 
 /** How long the clip's AI video has to run: the whole clip, or only picture 1's turn when it shows further pictures. */
-function videoSeconds(clip: Clip): number {
+function videoSeconds(clip: Clip, shotId: string | null = null): number {
   if (!usesShots(clip)) return clip.durationMs / 1000
   const audio = getAsset(clip.audioAssetId)
   const words = audio ? clipCaptionWords(clip, audio.meta.words ?? [], audio.durationMs ?? 10 * 60 * 1000).words : []
-  const first = clipShots(clip, words)[0]
-  return first && first.shotId === null ? first.end - first.start : clip.durationMs / 1000
+  const span = clipShots(clip, words).find((s) => s.shotId === shotId)
+  return span ? span.end - span.start : clip.durationMs / 1000
 }
 
 /**
  * The clip's AI video from the selected Google Flow backend: its picture is the first frame, its motion direction the
  * prompt. gflow reports no progress while Flow renders (one to three minutes), so the bar creeps on its own.
  */
-function startGflowVideo(clip: Clip): Job {
-  const job = insertJob({ projectId: clip.projectId, clipId: clip.id, kind: 'video', provider: 'gflow' })
+function startGflowVideo(clip: Clip, shotId: string | null = null): Job {
+  const sourceOf = (current: Clip): string => JSON.stringify([
+    creativeVideoTarget(current, shotId),
+    shotId === null ? current.videoAssetId : current.shots.find((s) => s.id === shotId)?.videoAssetId
+  ])
+  const revision = sourceOf(clip)
+  const job = insertJob({ projectId: clip.projectId, clipId: clip.id, shotId, kind: 'video', provider: 'gflow' })
   emit.job(job)
   return runJob(job, 'gflow', async (ctx) => {
     const fresh = getClip(clip.id)
-    const image = getAsset(fresh.imageAssetId)
+    const target = creativeVideoTarget(fresh, shotId)
+    if (sourceOf(fresh) !== revision) throw new Error('Gambar atau arahan berubah saat menunggu antrean. Periksa bagian ini lalu buat video lagi.')
+    const image = getAsset(target.imageAssetId)
     if (!image) throw new Error('Gambar klip tidak ditemukan')
     const project = getProject(fresh.projectId)
     const rel = `videos/${randomUUID()}.mp4`
     const abs = assetAbsPath(project.id, rel)
     mkdirSync(dirname(abs), { recursive: true })
-    const prompt = `${videoPromptFor(fresh.visualPrompt, fresh.videoPrompt)} ${NO_MUSIC}`
+    const prompt = `${videoPromptFor(target.visualPrompt, target.videoPrompt)} ${NO_MUSIC}`
     ctx.progress(0.05, 'Membuka Google Flow')
     const started = Date.now()
     const tick = setInterval(() => ctx.progress(Math.min(0.9, 0.08 + ((Date.now() - started) / 180_000) * 0.82), 'Membuat video di Google Flow'), 5000)
@@ -690,7 +718,7 @@ function startGflowVideo(clip: Clip): Job {
         image: assetAbsPath(project.id, image.localPath),
         prompt,
         aspect: project.aspectRatio,
-        seconds: videoSeconds(fresh),
+        seconds: videoSeconds(fresh, shotId),
         out: abs,
         signal: ctx.signal
       })
@@ -710,12 +738,50 @@ function startGflowVideo(clip: Clip): Job {
       localPath: rel,
       durationMs,
       width: size?.width ?? null,
-      height: size?.height ?? null
+      height: size?.height ?? null,
+      meta: imageMeta(job)
     })
     emit.asset(asset)
-    attachResult(job, asset)
+    const latest = getClip(clip.id)
+    // Keep a result as a version when the user edited or removed its source while Flow was rendering.
+    if ((shotId === null || latest.shots.some((s) => s.id === shotId)) && sourceOf(latest) === revision) attachResult(job, asset)
     return asset.id
   })
+}
+
+/** Explicit per-picture Flow action; it never changes the user's global provider. */
+export function generateFlowVideo(clipId: string, shotId: string | null = null): Job {
+  if (typeof clipId !== 'string' || !clipId || (shotId !== null && (typeof shotId !== 'string' || !shotId))) throw new Error('Gambar yang dipilih tidak valid.')
+  const clip = getClip(clipId)
+  const target = creativeVideoTarget(clip, shotId)
+  if (!target.imageAssetId) throw new Error('Buat atau impor gambar bagian ini dulu.')
+  const existing = activeJobFor({ clipId, shotId }, 'video')
+  if (existing) return existing
+  return startGflowVideo(clip, shotId)
+}
+
+/** Reuse original pixels without generation; the product reference stays independent of clip versions. */
+export function useAffiliateProductPhoto(clipId: string, assetId: string, shotId: string | null = null): Asset {
+  if (typeof clipId !== 'string' || typeof assetId !== 'string' || (shotId !== null && typeof shotId !== 'string')) throw new Error('Pilihan foto produk tidak valid.')
+  const clip = getClip(clipId)
+  creativeVideoTarget(clip, shotId)
+  if (activeJobFor({ clipId, shotId }, 'image') || activeJobFor({ clipId, shotId }, 'video')) throw new Error('Tunggu pembuatan gambar atau video bagian ini selesai dulu.')
+  const photo = productPhotosOf(getProject(clip.projectId)).find((a) => a.id === assetId)
+  if (!photo) throw new Error('Foto produk ini tidak ada di proyek kamu.')
+  const asset = insertAsset({ projectId: clip.projectId, clipId, kind: 'image', provider: 'local', prompt: photo.prompt,
+    localPath: photo.localPath, width: photo.width, height: photo.height, meta: { productOriginal: true, ...(shotId ? { shot: true } : {}) } })
+  emit.asset(asset)
+  if (shotId === null) {
+    attachToClip(clip.projectId, clipId, asset)
+    patchClip(clipId, { motionType: 'camera' })
+    emit.clip({ clipId, patch: { motionType: 'camera' } })
+  } else {
+    attachToShot(clipId, shotId, asset)
+    const shots = getClip(clipId).shots.map((s) => s.id === shotId ? { ...s, motionType: 'camera' as const } : s)
+    patchClip(clipId, { shots })
+    emit.clip({ clipId, patch: { shots } })
+  }
+  return asset
 }
 
 export function generateClipVideo(clipId: string): Job {
@@ -817,11 +883,9 @@ export async function generateMissingImages(projectId: string): Promise<Job[]> {
   return jobs
 }
 
-/** Turns every clip that has an image but no AI video yet into a video. */
-export function generateMissingVideos(projectId: string): Job[] {
-  const clips = clipsOf(projectId)
-  if (clips.some((c) => !c.imageAssetId)) throw new Error('Buat gambar semua klip dulu sebelum menjadikannya video.')
-  return clips.filter((c) => !c.videoAssetId).map((c) => generateClipVideo(c.id))
+/** Only the validated selection is queued; existing videos are kept. */
+export function generateMissingVideos(projectId: string, clipIds?: string[]): Job[] {
+  return selectedVideoClips(clipsOf(projectId), clipIds).map((c) => generateClipVideo(c.id))
 }
 
 export function generateMissingTts(projectId: string): Job[] {

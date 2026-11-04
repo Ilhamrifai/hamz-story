@@ -21,6 +21,7 @@ import {
 import { cameraPerspective, cropOffset, TRANSITIONS, transitionSecOf } from '@shared/motion'
 import { getStyle } from '@shared/styles'
 import { getVoiceFx } from '@shared/voiceFx'
+import { audioFadeFilters, musicFades, soundEffectLanes } from '@shared/audioMix'
 import { SHOT_FADE_SEC, clipCaptionWords, clipShots, musicSpan, usesShots, voiceSpan } from '@shared/timeline'
 import { anchorOffset, contrastColor, overlayEnd, sceneLabelOverlays, textEffects } from '@shared/overlays'
 import type { Asset, CameraFocus, Clip, ExportOptions, ImageOverlay, Job, ProjectBundle, TextOverlay } from '@shared/types'
@@ -552,6 +553,61 @@ async function renderNarration(bundle: ProjectBundle, segs: Segment[], withFx: M
   return out
 }
 
+/** Render effects in short windows and bounded input groups; long timelines must not buffer every delay. */
+async function renderSoundEffects(bundle: ProjectBundle, total: number, tmp: string, ctx: TaskCtx): Promise<string | null> {
+  const assets = Object.fromEntries(bundle.assets.map((a) => [a.id, a]))
+  const effects = soundEffectLanes(bundle.project.editor.soundEffects ?? [], assets, total).flat()
+  if (!effects.length) return null
+  const files: string[] = []
+  const totalSamples = Math.round(total * 48000)
+  const windowSamples = 30 * 48000
+  for (let first = 0; first < totalSamples; first += windowSamples) {
+    const end = Math.min(totalSamples, first + windowSamples)
+    const samples = end - first
+    const active = effects.filter(({ span }) => Math.round(span.startSec * 48000) < end && Math.round(span.endSec * 48000) > first)
+    let previous: string | null = null
+    for (let offset = 0; offset < Math.max(1, active.length); offset += EXPORT_BATCH_SIZE - 1) {
+      const args: string[] = []
+      const graph: string[] = []
+      const labels: string[] = []
+      if (previous) {
+        args.push('-i', previous)
+        graph.push('[0:a]anull[a0]')
+        labels.push('[a0]')
+      }
+      for (const { effect, span } of active.slice(offset, offset + EXPORT_BATCH_SIZE - 1)) {
+        const index = labels.length
+        const start = Math.round(span.startSec * 48000)
+        const skip = Math.max(0, first - start)
+        const delay = Math.max(0, start - first)
+        args.push('-i', assetAbsPath(bundle.project.id, assets[effect.assetId].localPath))
+        const filters = [
+          'aresample=48000', 'aformat=sample_fmts=fltp:channel_layouts=stereo',
+          `atrim=start_sample=${Math.round(span.inSec * 48000)}:end_sample=${Math.round((span.inSec + span.endSec - span.startSec) * 48000)}`,
+          'asetpts=PTS-STARTPTS', `volume=${span.volumeDb}dB`, ...audioFadeFilters(span),
+          `atrim=start_sample=${skip}`, 'asetpts=PTS-STARTPTS', `adelay=${delay}S|${delay}S`
+        ]
+        graph.push(`[${index}:a]${filters.join(',')}[a${index}]`)
+        labels.push(`[a${index}]`)
+      }
+      graph.push(labels.length
+        ? `${labels.join('')}amix=inputs=${labels.length}:normalize=0:dropout_transition=0,apad,atrim=end_sample=${samples}[out]`
+        : `anullsrc=r=48000:cl=stereo,atrim=end_sample=${samples}[out]`)
+      const file = `effects_${first}_${offset}.wav`
+      ctx.progress(0.635, `Menyiapkan efek suara ${Math.round(first / 48000)}–${Math.round(end / 48000)} dtk`)
+      await runFfmpeg([...args, '-filter_complex', graph.join(';'), '-map', '[out]', '-c:a', 'pcm_f32le', '-ar', '48000', file], tmp, ctx.signal)
+      if (previous) rmSync(join(tmp, previous), { force: true })
+      previous = file
+    }
+    files.push(previous!)
+  }
+  writeFileSync(join(tmp, 'effects.txt'), files.map((file) => `file '${file}'`).join('\n'), 'utf8')
+  const output = 'sound-effects.wav'
+  await runFfmpeg(['-f', 'concat', '-safe', '0', '-i', 'effects.txt', '-c:a', 'copy', output], tmp, ctx.signal)
+  for (const file of files) rmSync(join(tmp, file), { force: true })
+  return output
+}
+
 /** The exported file, plus where each clip starts in it (for chapters) and its length. */
 interface Rendered {
   outPath: string
@@ -724,6 +780,7 @@ async function renderProject(ctx: TaskCtx, projectId: string, opts: ExportOption
 
     let inputIndex = videoParts.length + images.length
     const narration = await renderNarration(bundle, segs, withFx, tmp, ctx)
+    const soundEffects = await renderSoundEffects(bundle, total, tmp, ctx)
     const music = assetOf(bundle, bundle.project.editor.musicAssetId)
     let aout: string | null = null
     if (narration) {
@@ -737,9 +794,10 @@ async function renderProject(ctx: TaskCtx, projectId: string, opts: ExportOption
       const span = musicSpan(bundle.project.editor, total)
       const len = span.endSec - span.startSec
       const delay = Math.round(span.startSec * 1000)
+      const fades = audioFadeFilters({ ...span, ...musicFades(bundle.project.editor, len) })
       args.push('-stream_loop', '-1', '-i', assetAbsPath(projectId, music.localPath))
       graph.push(
-        `[${inputIndex}:a]aresample=48000,aformat=channel_layouts=stereo,atrim=start=${span.inSec.toFixed(3)},asetpts=PTS-STARTPTS,atrim=0:${len.toFixed(3)},volume=${bundle.project.editor.musicVolumeDb}dB,afade=t=out:st=${Math.max(0, len - 2).toFixed(3)}:d=${Math.min(2, len).toFixed(3)}${delay ? `,adelay=${delay}|${delay}` : ''}[mus]`
+        `[${inputIndex}:a]aresample=48000,aformat=channel_layouts=stereo,atrim=start=${span.inSec.toFixed(3)},asetpts=PTS-STARTPTS,atrim=0:${len.toFixed(3)},volume=${bundle.project.editor.musicVolumeDb}dB${fades.length ? `,${fades.join(',')}` : ''}${delay ? `,adelay=${delay}|${delay}` : ''}[mus]`
       )
       inputIndex++
       if (aout) {
@@ -752,6 +810,16 @@ async function renderProject(ctx: TaskCtx, projectId: string, opts: ExportOption
         }
         aout = '[mix]'
       } else aout = '[mus]'
+    }
+    // Effects are mixed after ducking so a whoosh never turns the background music down.
+    if (soundEffects) {
+      args.push('-i', soundEffects)
+      graph.push(`[${inputIndex}:a]anull[effects]`)
+      if (aout) {
+        graph.push(`${aout}[effects]amix=inputs=2:normalize=0:dropout_transition=0[withEffects]`)
+        aout = '[withEffects]'
+      } else aout = '[effects]'
+      inputIndex++
     }
     if (aout) {
       // loudnorm works at 192 kHz internally, so resample back to 48 kHz afterwards.

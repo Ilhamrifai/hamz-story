@@ -7,6 +7,7 @@ import * as anthropic from './anthropic'
 import { KEY_OVER_HTTP, keyRefusal, readError, sendsKeySafely } from './http'
 import * as openaiImage from './openaiImage'
 import { extractJson } from './json'
+import { validateVisionImages, type VisionImage } from './vision'
 
 const STALE_MS = 24 * 60 * 60 * 1000
 /**
@@ -373,7 +374,7 @@ async function chatCompletion(c: Compat, body: Record<string, unknown>, signal?:
   }
 }
 
-async function chatJson(c: Compat, model: string, system: string, prompt: string, schema: object, name: string, signal?: AbortSignal): Promise<unknown> {
+async function chatJson(c: Compat, model: string, system: string, prompt: string, schema: object, name: string, signal?: AbortSignal, images?: VisionImage[]): Promise<unknown> {
   requireKey(c)
   const schemaText = JSON.stringify(schema)
   const modes: Mode[] = ['json_schema', 'json_object', 'plain']
@@ -386,7 +387,7 @@ async function chatJson(c: Compat, model: string, system: string, prompt: string
       model,
       messages: [
         { role: 'system', content: sys },
-        { role: 'user', content: prompt }
+        { role: 'user', content: images?.length ? [{ type: 'text', text: prompt }, ...images.flatMap((i) => [{ type: 'text', text: i.label }, { type: 'image_url', image_url: { url: `data:${i.mimeType};base64,${i.data}` } }])] : prompt }
       ]
     }
     if (mode === 'json_schema') body.response_format = { type: 'json_schema', json_schema: { name, strict: true, schema } }
@@ -432,10 +433,11 @@ export function activeLlm(): ActiveLlm {
 }
 
 /** Generates a JSON object that follows `schema` with whichever LLM the user made active. */
-export async function generateJson<T>(req: { system: string; prompt: string; schema: object; name: string; signal?: AbortSignal; maxOutputTokens?: number }): Promise<T> {
+export async function generateJson<T>(req: { system: string; prompt: string; schema: object; name: string; signal?: AbortSignal; maxOutputTokens?: number; images?: VisionImage[] }): Promise<T> {
   const { provider, model } = activeLlm()
   if (!model) throw new LlmError(`Pilih model ${nameOf(provider)} dulu di Pengaturan › Kunci API dan model.`)
-  if (provider === 'gemini') return (await gemini.generateJson(model, req.system, req.prompt, req.schema)) as T
+  if (req.images) validateVisionImages(req.images)
+  if (provider === 'gemini') return (await gemini.generateJson(model, req.system, req.prompt, req.schema, req.images, req.signal)) as T
   if (provider === 'anthropic') return (await anthropic.generateJson(model, req)) as T
-  return (await chatJson(compat(provider), model, req.system, req.prompt, req.schema, req.name, req.signal)) as T
+  return (await chatJson(compat(provider), model, req.system, req.prompt, req.schema, req.name, req.signal, req.images)) as T
 }

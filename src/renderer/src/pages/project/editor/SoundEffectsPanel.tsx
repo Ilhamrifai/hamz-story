@@ -1,0 +1,103 @@
+import { useState } from 'react'
+import { AudioLines, Copy, Play, Plus, Trash2 } from 'lucide-react'
+import { audioDb, soundEffectSpan } from '@shared/audioMix'
+import type { Asset, SoundEffect } from '@shared/types'
+import { Select } from '../../../components/Select'
+import { Button, cx, inputCls } from '../../../components/ui'
+import { errorText, timecode } from '../../../lib/format'
+import { useApp } from '../../../store/app'
+import { useProject } from '../../../store/project'
+import { usePlayback, useSoundEffectUi } from './engine'
+
+export function FadeControl({ label, value, max = 10, onChange }: { label: string; value: number; max?: number; onChange(ms: number): void }) {
+  return <label className="flex flex-col gap-1 text-[13px]">
+    <span className="flex justify-between gap-2"><span>{label}</span><span className="font-mono">{(value / 1000).toFixed(2).replace('.', ',')} dtk</span></span>
+    <input type="range" min={0} max={max * 1000} step={10} value={Math.min(max * 1000, value)} aria-label={label} onChange={(e) => onChange(Number(e.target.value))} />
+  </label>
+}
+
+function SecondsField({ label, value, max, onChange }: { label: string; value: number; max: number; onChange(ms: number): void }) {
+  return <label className="flex min-w-0 flex-col gap-1 text-xs text-ink-2">
+    {label}
+    <input type="number" className={cx(inputCls, 'w-full min-w-0')} aria-label={label} min={0} max={max / 1000} step={0.01}
+      value={Math.round(value) / 1000} onChange={(e) => {
+        if (e.target.value === '') return
+        const seconds = Number(e.target.value)
+        if (Number.isFinite(seconds)) onChange(Math.round(Math.min(max / 1000, Math.max(0, seconds)) * 1000))
+      }} />
+  </label>
+}
+
+export function SoundEffectsPanel({ total }: { total: number }) {
+  const { project, assets, updateEditor } = useProject()
+  const { toast } = useApp()
+  const selectedId = useSoundEffectUi((s) => s.selectedId)
+  const select = useSoundEffectUi((s) => s.select)
+  const [busy, setBusy] = useState(false)
+  if (!project) return null
+  const effects = project.editor.soundEffects ?? []
+  const effect = effects.find((e) => e.id === selectedId)
+  const asset = effect && assets[effect.assetId]
+  const span = effect && soundEffectSpan(effect, asset?.durationMs ?? null, total)
+  const patch = (p: Partial<SoundEffect>): void => updateEditor({ soundEffects: effects.map((e) => e.id === selectedId ? { ...e, ...p } : e) })
+  const add = (audio: Asset, original?: SoundEffect): void => {
+    const current = useProject.getState()
+    if (current.project?.id !== project.id || !audio.durationMs || total <= 0) return
+    const id = crypto.randomUUID()
+    const startMs = Math.min(Math.round(usePlayback.getState().t * 1000), Math.max(0, Math.round(total * 1000) - 100))
+    const cue: SoundEffect = {
+      id, assetId: audio.id, startMs, inMs: original?.inMs ?? 0,
+      durationMs: original?.durationMs ?? Math.min(audio.durationMs, Math.round(total * 1000) - startMs),
+      volumeDb: original?.volumeDb ?? -12, fadeInMs: original?.fadeInMs ?? 10, fadeOutMs: original?.fadeOutMs ?? 30
+    }
+    current.addAsset(audio)
+    current.updateEditor({ soundEffects: [...(current.project.editor.soundEffects ?? []), cue] })
+    select(id)
+  }
+  const pick = async (): Promise<void> => {
+    if (busy) return
+    setBusy(true)
+    try {
+      const audio = await window.api.assets.pickSoundEffect(project.id)
+      if (audio) add(audio)
+    } catch (e) { toast('error', errorText(e)) } finally { setBusy(false) }
+  }
+  const library = Object.values(assets).filter((a) => a.kind === 'audio' && a.meta.soundEffect === true && (a.durationMs ?? 0) > 0)
+
+  return <div className="flex flex-col gap-3 border-b border-line px-[18px] py-4" data-testid="sound-effects-panel">
+    <span className="text-sm font-semibold">Efek suara</span>
+    <p className="text-xs leading-relaxed text-muted">Tambahkan di posisi playhead. Geser atau tarik tepinya di track Efek suara; file diputar sekali tanpa diulang.</p>
+    <Button size="sm" className="self-start" icon={<Plus className="size-4" />} loading={busy} disabled={total <= 0} onClick={() => void pick()}>Tambah efek suara</Button>
+    {library.length > 0 && <Select value="" label="Pakai lagi efek suara" size="sm" disabled={total <= 0}
+      options={[{ value: '', label: 'Pakai lagi efek yang sudah diimpor', disabled: true }, ...library.map((a) => ({ value: a.id, label: a.prompt ?? 'Efek suara' }))]}
+      onChange={(id) => { const audio = assets[id]; if (audio) add(audio) }} />}
+    {effects.length > 0 && <div className="flex max-h-40 flex-col gap-1 overflow-y-auto">
+      {effects.map((e) => <button key={e.id} type="button" aria-pressed={e.id === selectedId}
+        className={cx('flex min-w-0 items-center gap-2 rounded-lg px-2 py-2 text-left text-xs', e.id === selectedId ? 'bg-sun-soft' : 'hover:bg-sand')}
+        onClick={() => select(e.id)}>
+        <AudioLines className="size-3.5 shrink-0" /><span className="min-w-0 flex-1 truncate">{assets[e.assetId]?.prompt ?? 'File efek tidak tersedia'}</span>
+        <span className="shrink-0 font-mono text-muted">{timecode(e.startMs / 1000)}</span>
+      </button>)}
+    </div>}
+    {effect && asset && <>
+      {!span && <p className="text-xs text-muted">Efek di luar durasi video. Ubah waktu mulai agar terdengar.</p>}
+      <div className="grid grid-cols-2 gap-2">
+        <SecondsField label="Mulai di video (dtk)" value={effect.startMs} max={Math.max(0, total * 1000 - 10)} onChange={(startMs) => patch({ startMs })} />
+        <SecondsField label="Mulai di file (dtk)" value={effect.inMs} max={Math.max(0, (asset.durationMs ?? 0) - 10)} onChange={(inMs) => patch({ inMs, durationMs: Math.min(effect.durationMs, (asset.durationMs ?? 0) - inMs) })} />
+        <SecondsField label="Durasi efek (dtk)" value={effect.durationMs} max={Math.max(0, (asset.durationMs ?? 0) - effect.inMs)} onChange={(durationMs) => patch({ durationMs: Math.max(10, durationMs) })} />
+      </div>
+      <label className="flex flex-col gap-1 text-[13px]">
+        <span className="flex justify-between"><span>Volume efek suara</span><span className="font-mono">{audioDb(effect.volumeDb)} dB</span></span>
+        <input type="range" min={-60} max={0} step={1} value={audioDb(effect.volumeDb)} aria-label="Volume efek suara" onChange={(e) => patch({ volumeDb: Number(e.target.value) })} />
+      </label>
+      <FadeControl label="Fade masuk efek" max={Math.min(5, effect.durationMs / 1000)} value={effect.fadeInMs ?? 10} onChange={(fadeInMs) => patch({ fadeInMs })} />
+      <FadeControl label="Fade keluar efek" max={Math.min(5, effect.durationMs / 1000)} value={effect.fadeOutMs ?? 10} onChange={(fadeOutMs) => patch({ fadeOutMs })} />
+      <div className="flex flex-wrap gap-2">
+        <Button size="sm" icon={<Play className="size-3.5" />} disabled={!span} onClick={() => { if (span) { usePlayback.getState().seek(span.startSec); usePlayback.getState().play() } }}>Putar dari efek</Button>
+        <Button size="sm" icon={<Copy className="size-3.5" />} onClick={() => add(asset, effect)}>Duplikat</Button>
+        <Button size="sm" icon={<Trash2 className="size-3.5" />} onClick={() => { updateEditor({ soundEffects: effects.filter((e) => e.id !== effect.id) }); select(null) }}>Hapus efek</Button>
+      </div>
+    </>}
+    <p className="text-xs leading-relaxed text-muted">Pilih bunyi sesuai kejadian di layar. Tidak setiap pergantian adegan perlu efek.</p>
+  </div>
+}

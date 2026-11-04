@@ -4,8 +4,11 @@ import { getImageModel } from '@shared/higgsfield'
 import { FLOW_SKILL_IMAGE_MODELS } from '@shared/gflow'
 import { CLIP_PACES, DURATIONS, LANGUAGES, clipEstimateFor, llmName } from '@shared/models'
 import { getStyle } from '@shared/styles'
+import { affiliateBriefError, emptyAffiliateBrief, MAX_PRODUCT_PHOTOS } from '@shared/affiliate'
 import type { KeyStatus, LlmProvider, TtsProvider, VoiceOption } from '@shared/types'
 import { Select } from '../../components/Select'
+import { AffiliateBriefFields } from '../../components/AffiliateBriefFields'
+import { ProductPhotoPicker } from '../../components/ProductPhotoPicker'
 import { StylePicker } from '../../components/StylePicker'
 import { Button, Chip, Field, Segmented, confirmDialog, cx } from '../../components/ui'
 import { errorText } from '../../lib/format'
@@ -17,6 +20,9 @@ import { useApp } from '../../store/app'
 import { useProject } from '../../store/project'
 import { ModelSection } from './ModelSection'
 import { ResearchPanel } from './ResearchPanel'
+import { VideoReferencePanel } from './VideoReferencePanel'
+import { ExplainerOptions } from './ExplainerOptions'
+import { explainerPlan } from '@shared/explainer'
 
 /** One sample plays at a time, from the list rows or the button beside the picker. */
 function usePreviewPlayer(): { playing: string | null; toggle: (id: string, url: string) => void } {
@@ -107,9 +113,10 @@ function VoicePicker({ provider, value, onChange }: { provider: TtsProvider; val
 }
 
 export function IdeaStep() {
-  const { project, clips, updateProject, flush, load } = useProject()
+  const { project, clips, assets, updateProject, updateEditor, flush, load } = useProject()
   const { toast, go } = useApp()
   const [busy, setBusy] = useState(false)
+  const [referenceBusy, setReferenceBusy] = useState(false)
   const composeElapsed = useElapsed(busy)
   // A long script is outlined first, then voiced in batches that report how far they are.
   const scriptProgress = useVisualsProgress(project?.id, busy, 'script')
@@ -141,12 +148,17 @@ export function IdeaStep() {
     go({ name: 'settings', back: { name: 'project', id: project.id } })
   }
 
-  const clipCount = clipEstimateFor(project.durationSec, project.clipSec)
+  const clipCount = project.editor.explainer && !project.editor.affiliate
+    ? explainerPlan(project.durationSec, project.editor.explainer).scenes
+    : clipEstimateFor(project.durationSec, project.clipSec)
   const perClip = project.clipSec ? Math.round((project.durationSec / clipCount) * 10) / 10 : Math.round(project.durationSec / clipCount)
   const model = getImageModel(project.imageModel)
 
   const compose = async (): Promise<void> => {
-    if (!project.synopsis.trim()) {
+    if (project.editor.affiliate) {
+      const error = affiliateBriefError(project.editor.affiliate)
+      if (error) { toast('error', error); return }
+    } else if (!project.synopsis.trim()) {
       toast('error', 'Tulis ide cerita atau sinopsis dulu.')
       return
     }
@@ -178,15 +190,39 @@ export function IdeaStep() {
           <div className="flex flex-col gap-[22px]">
             <div>
               <p className="text-[13px] font-semibold text-accent">Langkah 1 dari 5</p>
-              <h1 className="mt-1.5 font-display text-[40px] font-bold leading-tight tracking-[-0.02em]">Ceritakan idemu</h1>
+              <h1 className="mt-1.5 font-display text-[40px] font-bold leading-tight tracking-[-0.02em]">{project.editor.affiliate ? 'Kenalkan produkmu' : 'Ceritakan idemu'}</h1>
               <p className="mt-2 text-[15px] text-ink-2">
-                Sebut tokoh, tempat, dan akhir ceritanya. Makin jelas, makin rapi susunan klip dari AI.
+                {project.editor.affiliate ? 'Isi informasi produk yang benar. AI menyusun naskah affiliate dan rencana visualnya.' : 'Sebut tokoh, tempat, dan akhir ceritanya. Makin jelas, makin rapi susunan klip dari AI.'}
               </p>
             </div>
 
+            <Segmented value={project.editor.affiliate ? 'affiliate' : 'story'} onChange={(kind) => {
+              if ((kind === 'affiliate') === !!project.editor.affiliate) return
+              updateEditor({ affiliate: kind === 'affiliate' ? emptyAffiliateBrief() : undefined, ...(kind === 'affiliate' ? { explainer: undefined } : {}) })
+            }} options={[{ id: 'story', label: 'Cerita / edukasi' }, { id: 'affiliate', label: 'Video affiliate' }]} className="self-start" />
+            {project.editor.affiliate && <div className="flex min-w-0 flex-col gap-4 rounded-2xl border border-line bg-surface p-4">
+              <ProductPhotoPicker disabled={busy} photos={(project.editor.affiliate.productAssetIds ?? []).flatMap((id) => assets[id] ? [{ id, name: assets[id].prompt ?? 'Foto produk', preview: assets[id].url }] : [])}
+                onAdd={async () => {
+                  const picked = await window.api.affiliate.pickPhotos()
+                  if (!picked.length) return
+                  const current = useProject.getState()
+                  if (current.project?.id !== project.id || !current.project.editor.affiliate) return
+                  const room = MAX_PRODUCT_PHOTOS - (current.project.editor.affiliate.productAssetIds?.length ?? 0)
+                  if (room <= 0) return
+                  const imported = await window.api.affiliate.importPhotos(project.id, picked.slice(0, room).map((p) => p.id))
+                  const latest = useProject.getState()
+                  if (latest.project?.id !== project.id || !latest.project.editor.affiliate) return
+                  imported.forEach((a) => latest.addAsset(a))
+                  latest.updateEditor({ affiliate: { ...latest.project.editor.affiliate, productAssetIds: [...(latest.project.editor.affiliate.productAssetIds ?? []), ...imported.map((a) => a.id)].slice(0, MAX_PRODUCT_PHOTOS) } })
+                }} onRemove={(id) => updateEditor({ affiliate: { ...project.editor.affiliate!, productAssetIds: project.editor.affiliate!.productAssetIds?.filter((x) => x !== id) } })}
+                onPrimary={(id) => updateEditor({ affiliate: { ...project.editor.affiliate!, productAssetIds: [id, ...(project.editor.affiliate!.productAssetIds ?? []).filter((x) => x !== id)] } })} />
+              <VideoReferencePanel disabled={busy} onBusyChange={setReferenceBusy} />
+              <AffiliateBriefFields value={project.editor.affiliate} onChange={(affiliate) => updateEditor({ affiliate })} />
+            </div>}
+
             <div className="flex flex-col gap-2 rounded-2xl border-[1.5px] border-ink bg-surface px-[18px] pb-3 pt-4 shadow-ink-md">
               <label htmlFor="sinopsis" className="text-[13px] font-semibold text-ink-2">
-                Ide cerita atau sinopsis
+                {project.editor.affiliate ? 'Arahan tambahan (opsional)' : 'Ide cerita atau sinopsis'}
               </label>
               <textarea
                 id="sinopsis"
@@ -206,7 +242,7 @@ export function IdeaStep() {
             <ResearchPanel />
 
             <div className="flex flex-col gap-2">
-              <span className="text-sm font-semibold">Durasi video</span>
+              <span className="text-sm font-semibold">Target durasi seluruh video</span>
               <div className="flex flex-wrap gap-2">
                 {DURATIONS.map((d) => (
                   <Chip key={d.sec} on={project.durationSec === d.sec} onClick={() => updateProject({ durationSec: d.sec })} className="h-10 px-4">
@@ -216,20 +252,22 @@ export function IdeaStep() {
               </div>
             </div>
 
-            <div className="flex flex-col gap-2">
+            <ExplainerOptions disabled={busy} onReferenceBusy={setReferenceBusy} />
+
+            {(!project.editor.explainer || project.editor.affiliate) && <div className="flex flex-col gap-2">
               <span className="text-sm font-semibold">Panjang per klip</span>
               <div className="flex flex-wrap gap-2">
                 {CLIP_PACES.map((c) => (
                   <Chip key={c.label} on={project.clipSec === c.sec} onClick={() => updateProject({ clipSec: c.sec })} className="h-10 px-4">
-                    {c.label}
+                    {project.editor.explainer && c.sec === null ? 'Ikuti alur · rekomendasi' : c.label}
                   </Chip>
                 ))}
               </div>
               <span className="text-[13px] text-muted">
-                Sekitar {clipCount.toLocaleString('id-ID')} klip, masing-masing kurang lebih {perClip.toLocaleString('id-ID')} detik. Durasi akhir mengikuti panjang suara narasi.
+                Sekitar {clipCount.toLocaleString('id-ID')} klip, masing-masing kurang lebih {perClip.toLocaleString('id-ID')} detik. {project.editor.explainer && project.clipSec === null ? 'Durasi tiap klip boleh berbeda sesuai penjelasannya. ' : ''}Durasi akhir mengikuti panjang suara narasi.
                 {project.clipSec ? ' Narasi tiap adegan dipotong per beberapa kata, dan tiap potongan dapat gambarnya sendiri.' : ''}
               </span>
-            </div>
+            </div>}
 
             <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)] gap-5">
               <Field label="Bahasa naskah dan suara">
@@ -329,7 +367,7 @@ export function IdeaStep() {
       <footer className="absolute inset-x-0 bottom-0 flex h-[84px] items-center gap-4 border-t border-line bg-surface px-14">
         <div className="flex flex-col gap-0.5">
           <span className="text-[15px] font-semibold">
-            ± {clipCount} adegan · gambar {externalImage ?? model.name}
+            ± {clipCount} adegan · {project.editor.explainer && !project.editor.affiliate ? 'motion graphics dari naskah' : `gambar ${externalImage ?? model.name}`}
           </span>
           <span className="flex items-center gap-1.5 text-[13px] text-muted">
             <Bot className="size-3.5" />
@@ -347,7 +385,7 @@ export function IdeaStep() {
             Lihat naskah
           </Button>
         )}
-        <Button variant="primary" size="lg" className="h-[50px]" loading={busy} icon={!busy && <Sparkles className="size-[18px]" />} onClick={() => void compose()}>
+        <Button variant="primary" size="lg" className="h-[50px]" loading={busy} disabled={referenceBusy} icon={!busy && <Sparkles className="size-[18px]" />} onClick={() => void compose()}>
           {busy
             ? `${scriptProgress ? (scriptProgress.done ? `Naskah ${scriptProgress.done}/${scriptProgress.total}` : 'Menyusun kerangka') : 'Menyusun naskah'}${composeElapsed ? ` · ${composeElapsed}` : ''}`
             : clips.length

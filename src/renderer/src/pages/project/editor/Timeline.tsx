@@ -1,10 +1,11 @@
 import { useLayoutEffect, useRef, useState, type PointerEvent, type ReactNode } from 'react'
-import { Film, Image as ImageIcon, Layers, Mic, Music, Scissors, Trash2, Type, ZoomIn } from 'lucide-react'
+import { AudioLines, Film, Image as ImageIcon, Layers, Mic, Music, Scissors, Trash2, Type, ZoomIn } from 'lucide-react'
+import { soundEffectLanes, type AudioSpan } from '@shared/audioMix'
 import type { CaptionChunk } from '@shared/captions'
 import { overlayEnd } from '@shared/overlays'
 import { animationPoster } from '@shared/animation'
 import { MIN_ITEM_MS, musicSpan, voiceSpan } from '@shared/timeline'
-import type { Asset, EditorSettings, Overlay, WordTiming } from '@shared/types'
+import type { Asset, EditorSettings, Overlay, SoundEffect, WordTiming } from '@shared/types'
 import { cx } from '../../../components/ui'
 import { errorText, timecode } from '../../../lib/format'
 import { useApp } from '../../../store/app'
@@ -31,12 +32,13 @@ export type TimelinePick =
   | { kind: 'voice'; id: string }
   | { kind: 'caption'; chunk: CaptionChunk }
   | { kind: 'music' }
+  | { kind: 'effect'; id: string }
   | { kind: 'overlay'; id: string }
   | { kind: 'transition'; id: string }
 
 /** What the inspector is editing right now, so the timeline can mark it. */
 export type TimelineSelection =
-  | { kind: 'clip' | 'voice' | 'overlay' | 'transition'; id: string }
+  | { kind: 'clip' | 'voice' | 'overlay' | 'transition' | 'effect'; id: string }
   | { kind: 'caption'; key: string; from: number }
   | { kind: 'music' }
   | null
@@ -171,6 +173,7 @@ export function Timeline({
   const ticks: number[] = []
   for (let s = 0; s <= total + 0.001; s += step) ticks.push(s)
   const lanes = overlayLanes(editor.overlays ?? [], total)
+  const effectLanes = soundEffectLanes(editor.soundEffects ?? [], assets, total)
   const ms = musicSpan(editor, total)
 
   // Edges snap to the playhead and to the joints between clips.
@@ -379,6 +382,37 @@ export function Timeline({
       }
     }
   }
+
+  const effectSpec = (effect: SoundEffect, span: AudioSpan): DragSpec => ({
+    click: () => pick({ kind: 'effect', id: effect.id }, span.startSec),
+    begin: (mode) => {
+      const length = span.endSec - span.startSec
+      const minimum = Math.min(MIN_ITEM_MS / 1000, length)
+      const source = (assets[effect.assetId]?.durationMs ?? 0) / 1000
+      const patch = (p: Partial<SoundEffect>): void => {
+        const current = useProject.getState().project?.editor.soundEffects ?? []
+        updateEditor({ soundEffects: current.map((e) => e.id === effect.id ? { ...e, ...p } : e) })
+      }
+      return {
+        move: (d) => {
+          const ms = (s: number): number => Math.round(s * 1000)
+          if (mode === 'move') {
+            const start = clamp(snap(span.startSec + d), 0, Math.max(0, total - length))
+            patch({ startMs: ms(start) })
+            return `${timecode(start)} – ${timecode(start + length)}`
+          }
+          if (mode === 'left') {
+            const start = clamp(snap(span.startSec + d), Math.max(0, span.startSec - span.inSec), span.endSec - minimum)
+            patch({ startMs: ms(start), inMs: ms(span.inSec + start - span.startSec), durationMs: ms(span.endSec - start) })
+            return `mulai ${timecode(start)}`
+          }
+          const end = clamp(snap(span.endSec + d), span.startSec + minimum, Math.min(total, span.startSec + source - span.inSec))
+          patch({ durationMs: ms(end - span.startSec) })
+          return `selesai ${timecode(end)}`
+        }
+      }
+    }
+  })
 
   // ---- overlays: trim either edge, or move ----
   const overlaySpec = (o: Overlay, start: number, end: number): DragSpec => ({
@@ -589,6 +623,27 @@ export function Timeline({
               </div>
             )}
           </Row>
+
+          {(effectLanes.length ? effectLanes : [[]]).map((lane, li) => (
+            <Row key={`effects-${li}`} label={li === 0 ? 'Efek suara' : `Efek suara ${li + 1}`} icon={<AudioLines className="size-4" />} height={30}>
+              {lane.map(({ effect, span }) => {
+                const spec = effectSpec(effect, span)
+                const selected = is('effect', effect.id)
+                const label = assets[effect.assetId]?.prompt ?? 'Efek suara'
+                return (
+                  <div key={effect.id} role="button" tabIndex={0} {...on(spec, 'move')}
+                    onKeyDown={(e) => e.key === 'Enter' && spec.click()} aria-label={`Efek suara ${label}`} aria-pressed={selected}
+                    title={label}
+                    className={cx('absolute top-0 flex h-[30px] cursor-pointer select-none items-center gap-1.5 overflow-hidden rounded-md border border-[#A9C3E3] bg-info-soft px-2 text-xs text-info-ink', selected && SELECTED)}
+                    style={{ left: span.startSec * pps + 1, width: Math.max(8, (span.endSec - span.startSec) * pps - 2) }}>
+                    <AudioLines className="pointer-events-none size-3.5 shrink-0" />
+                    <span className="pointer-events-none truncate">{label}</span>
+                    {edges(spec, 'efek suara', selected)}
+                  </div>
+                )
+              })}
+            </Row>
+          ))}
 
           {(lanes.length ? lanes : [[]]).map((lane, li) => (
             <Row key={li} label={li === 0 ? 'Overlay' : `Overlay ${li + 1}`} icon={<Layers className="size-4" />} height={30}>

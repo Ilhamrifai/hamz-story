@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { replaceCaptionWords } from '@shared/captions'
 import { overlayEnd } from '@shared/overlays'
 import { musicSpan } from '@shared/timeline'
+import { musicFades, soundEffectLanes, soundEffectSpan } from '@shared/audioMix'
 import { confirmDialog, cx } from '../../components/ui'
 import { clipNumber, errorText } from '../../lib/format'
 import { useVoiceFxUrls } from '../../lib/useVoiceFx'
@@ -14,6 +15,7 @@ import {
   useOverlayUi,
   usePlayback,
   usePlaybackEngine,
+  useSoundEffectUi,
   useTimeline,
   type TimelineItem
 } from './editor/engine'
@@ -34,6 +36,13 @@ export function EditorStep() {
   const selectCaption = useCaptionUi((s) => s.select)
   const music = project?.editor.musicAssetId ? (assets[project.editor.musicAssetId] ?? null) : null
   const musicRange = project ? musicSpan(project.editor, total) : undefined
+  const effectId = useSoundEffectUi((s) => s.selectedId)
+  const selectEffect = useSoundEffectUi((s) => s.select)
+  const effects = useMemo(() => (project?.editor.soundEffects ?? []).flatMap((e) => {
+    const asset = assets[e.assetId]
+    const span = asset?.kind === 'audio' ? soundEffectSpan(e, asset.durationMs, total) : null
+    return span && asset ? [{ id: e.id, asset, span }] : []
+  }), [project?.editor.soundEffects, assets, total])
   // With a narrator effect, the preview plays the rendered voices (the same files the export mixes).
   const fxUrls = useVoiceFxUrls(
     project?.id,
@@ -51,7 +60,9 @@ export function EditorStep() {
     project?.editor.musicVolumeDb ?? -18,
     project?.editor.duckMusic ?? true,
     project?.editor.voiceVolumeDb ?? 0,
-    musicRange
+    musicRange,
+    musicFades(project?.editor ?? {}, musicRange ? musicRange.endSec - musicRange.startSec : 0),
+    effects
   )
 
   // Keyboard actions use the latest handlers, which are set on every render below.
@@ -96,7 +107,11 @@ export function EditorStep() {
 
   const overlays = project?.editor.overlays ?? []
   /** What "Potong" cuts at the playhead: the selected overlay when the playhead is inside it, else the clip there. */
-  const splitTarget = (t: number): { kind: 'overlay'; id: string } | { kind: 'clip'; item: TimelineItem } | null => {
+  const splitTarget = (t: number): { kind: 'overlay'; id: string } | { kind: 'effect'; id: string } | { kind: 'clip'; item: TimelineItem } | null => {
+    if (tab === 'musik' && effectId) {
+      const e = effects.find((x) => x.id === effectId)
+      return e && t > e.span.startSec + 0.1 && t < e.span.endSec - 0.1 ? { kind: 'effect', id: e.id } : null
+    }
     if (tab === 'overlay' && selectedOverlayId) {
       const o = overlays.find((x) => x.id === selectedOverlayId)
       if (o && t > o.start + 0.1 && t < overlayEnd(o, total) - 0.1) return { kind: 'overlay', id: o.id }
@@ -111,7 +126,8 @@ export function EditorStep() {
   const sel = selIndex >= 0 ? clips[selIndex] : null
 
   // Every extra overlay row makes the timeline taller, up to about half the window.
-  const timelineHeight = 330 + (Math.max(1, overlayLanes(project.editor.overlays ?? [], total).length) - 1) * 38
+  const timelineHeight = 368 + (Math.max(1, overlayLanes(project.editor.overlays ?? [], total).length) - 1
+    + Math.max(0, soundEffectLanes(project.editor.soundEffects ?? [], assets, total).length - 1)) * 38
 
   // The timeline marks whatever the open panel is editing, so only one thing ever looks selected.
   const selection = ((): TimelineSelection => {
@@ -119,6 +135,7 @@ export function EditorStep() {
     if (tab === 'suara' && selectedClipId) return { kind: 'voice', id: selectedClipId }
     if (tab === 'transisi' && transitionId) return { kind: 'transition', id: transitionId }
     if (tab === 'caption' && captionSel) return { kind: 'caption', key: captionSel.key, from: captionSel.from }
+    if (tab === 'musik' && effectId && project.editor.soundEffects?.some((e) => e.id === effectId)) return { kind: 'effect', id: effectId }
     if (tab === 'musik' && music) return { kind: 'music' }
     if (tab === 'overlay' && selectedOverlayId) return { kind: 'overlay', id: selectedOverlayId }
     return null
@@ -129,6 +146,17 @@ export function EditorStep() {
     const target = splitTarget(t)
     if (!target) return
     useAudition.getState().stop()
+    if (target.kind === 'effect') {
+      const at = Math.round(t * 1000)
+      const second = crypto.randomUUID()
+      updateEditor({ soundEffects: (project.editor.soundEffects ?? []).flatMap((e) => {
+        if (e.id !== target.id) return [e]
+        const elapsed = at - e.startMs
+        return [{ ...e, durationMs: elapsed, fadeOutMs: 0 }, { ...e, id: second, startMs: at, inMs: e.inMs + elapsed, durationMs: e.durationMs - elapsed, fadeInMs: 0 }]
+      }) })
+      selectEffect(second)
+      return
+    }
     if (target.kind === 'overlay') {
       const at = Math.round(t * 100) / 100
       const second = crypto.randomUUID()
@@ -178,6 +206,10 @@ export function EditorStep() {
           selectCaption(null)
         }
       } else if (selection.kind === 'music') updateEditor({ musicAssetId: null })
+      else if (selection.kind === 'effect') {
+        updateEditor({ soundEffects: (project.editor.soundEffects ?? []).filter((e) => e.id !== selection.id) })
+        selectEffect(null)
+      }
       else if (selection.kind === 'overlay') removeOverlay(selection.id)
       else if (selection.kind === 'transition') updateClip(selection.id, { transition: 'cut' })
     } catch (e) {
@@ -195,7 +227,10 @@ export function EditorStep() {
     } else if (p.kind === 'caption') {
       if (p.chunk.source) selectCaption({ key: p.chunk.source.key, from: p.chunk.source.from })
       setTab('caption')
-    } else if (p.kind === 'music') setTab('musik')
+    } else if (p.kind === 'music' || p.kind === 'effect') {
+      selectEffect(p.kind === 'effect' ? p.id : null)
+      setTab('musik')
+    }
     else if (p.kind === 'transition') {
       setTransitionId(p.id)
       setTab('transisi')
@@ -206,9 +241,9 @@ export function EditorStep() {
   }
 
   return (
-    <div className="grid h-full grid-cols-[minmax(0,1fr)]" style={{ gridTemplateRows: `minmax(0,1fr) min(${timelineHeight}px, 52vh)` }}>
+    <div className="grid h-full grid-cols-[minmax(0,1fr)]" style={{ gridTemplateRows: `minmax(0,1fr) min(${timelineHeight}px, 46vh)` }}>
       <div className="grid min-h-0 grid-cols-[84px_minmax(0,1fr)_360px]">
-        <nav aria-label="Panel editor" className="flex flex-col items-center gap-1 border-r border-line bg-surface py-3">
+        <nav aria-label="Panel editor" className="scroll-thin flex min-h-0 flex-col items-center gap-1 overflow-y-auto border-r border-line bg-surface py-3">
           {INSPECTOR_TABS.map((t) => {
             const Icon = t.icon
             const on = tab === t.id
@@ -217,9 +252,10 @@ export function EditorStep() {
                 key={t.id}
                 type="button"
                 aria-pressed={on}
+                title={t.id === 'musik' ? 'Musik & efek suara' : t.label}
                 onClick={() => setTab(t.id)}
                 className={cx(
-                  'flex h-[62px] w-[68px] flex-col items-center justify-center gap-1 rounded-xl text-xs',
+                  'flex h-[62px] w-[68px] shrink-0 flex-col items-center justify-center gap-1 rounded-xl text-xs',
                   on ? 'border-[1.5px] border-ink bg-sun-soft font-semibold text-ink' : 'font-medium text-ink-2 hover:bg-sand'
                 )}
               >

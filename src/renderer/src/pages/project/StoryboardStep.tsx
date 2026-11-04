@@ -53,7 +53,10 @@ import { ClipShots, CopyVideoPrompt, flushShots, pictureSpans, plannedSpans, sav
 import { DownloadMenu } from './DownloadMenu'
 import { CreativeVideoMenu } from './CreativeVideoMenu'
 import { AnimationMaker } from './AnimationMaker'
+import { MotionAdvisor } from './MotionAdvisor'
+import { referenceTime } from '@shared/videoReference'
 import { FlowKitMenu } from './FlowKit'
+import { VideoClipPicker } from './VideoClipPicker'
 
 function slug(s: string): string {
   return (
@@ -242,6 +245,7 @@ function ShotMotion({ clip, shot, n, span }: { clip: Clip; shot: ClipShot; n: nu
 
   return (
     <>
+      <MotionAdvisor key={`${clip.id}:${shot.id}`} clipId={clip.id} shotId={shot.id} />
       <MotionCards value={shot.motionType} onChange={(v) => set({ motionType: v })} />
       {shot.motionType === 'camera' && <AnimationMaker key={shot.id} clipId={clip.id} shotId={shot.id} />}
       {shot.motionType === 'camera' ? (
@@ -345,6 +349,7 @@ function ClipPanel({ clip, index, total }: { clip: Clip; index: number; total: n
   }
 
   const image = clip.imageAssetId ? assets[clip.imageAssetId] : null
+  const reference = Object.values(assets).filter((a) => a.clipId === clip.id && a.meta.referenceOpening === true).sort((a, b) => b.createdAt - a.createdAt)[0]
   const video = clip.videoAssetId ? assets[clip.videoAssetId] : null
   const voice = clip.audioAssetId ? assets[clip.audioAssetId] : null
   const imageJob = jobFor(jobs, 'image', { clipId: clip.id })
@@ -498,6 +503,14 @@ function ClipPanel({ clip, index, total }: { clip: Clip; index: number; total: n
       </div>
 
       <div className="scroll-thin flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-5 py-4">
+        {reference && <section aria-label="Panduan adegan referensi" className="flex min-w-0 flex-col gap-2 rounded-xl border border-line bg-paper p-3">
+          <div className="flex items-center gap-3">
+            <img src={reference.url} alt="Frame pembuka video referensi" className="h-20 w-20 shrink-0 rounded-lg bg-sand object-contain" />
+            <div className="min-w-0 text-xs leading-relaxed"><p className="font-semibold">Adegan dari video referensi</p><p className="text-muted">{referenceTime(Number(reference.meta.referenceStartMs))}–{referenceTime(Number(reference.meta.referenceEndMs))}</p><p>1. Buat gambar dengan produk kamu.<br />2. Periksa hasilnya, lalu buka Rekomendasi gerak untuk membuat video di Flow.</p></div>
+          </div>
+          <p className="text-xs text-muted">Frame ini menjadi acuan komposisi. Hasil video bisa berbeda gerakannya dari contoh.</p>
+          <Button size="sm" variant="accent" loading={isRunning(imageJob)} onClick={() => void run(() => window.api.generate.clipImage(clip.id))}>{image ? 'Buat ulang gambar dengan produk kamu' : 'Buat gambar dengan produk kamu'}</Button>
+        </section>}
         <div className="flex flex-wrap gap-2">
           {image && (
             <Button
@@ -677,6 +690,7 @@ function ClipPanel({ clip, index, total }: { clip: Clip; index: number; total: n
             <ShotMotion clip={clip} shot={clip.shots[pic - 1]} n={pic + 1} span={plannedSpans(clip, assets)[pic]} />
           ) : (
           <>
+          <MotionAdvisor key={clip.id} clipId={clip.id} />
           <MotionCards value={clip.motionType} onChange={(v) => updateClip(clip.id, { motionType: v })} />
           {clip.motionType === 'camera' && <AnimationMaker key={clip.id} clipId={clip.id} />}
           {clip.motionType === 'camera' ? (
@@ -795,7 +809,7 @@ export function StoryboardStep() {
   /** A character id, "new" for an unsaved one, or null. */
   const [openChar, setOpenChar] = useState<string | null>(null)
   const [credits, setCredits] = useState<number | null>(null)
-  const [videoCredits, setVideoCredits] = useState<number | null>(null)
+  const [pickingVideos, setPickingVideos] = useState(false)
   const [planning, setPlanning] = useState(false)
   const visualsProgress = useVisualsProgress(project?.id, planning)
   const planElapsed = useElapsed(planning)
@@ -829,32 +843,9 @@ export function StoryboardStep() {
         .flatMap((c) => c.shots.filter((s) => !s.imageAssetId && !s.videoAssetId && !isRunning(jobFor(jobs, 'image', { clipId: c.id, shotId: s.id }))))
         .length
     const videoRunning = clips.filter((c) => isRunning(jobFor(jobs, 'video', { clipId: c.id }))).length
-    const needVideo = clips.filter((c) => !c.videoAssetId && !isRunning(jobFor(jobs, 'video', { clipId: c.id })))
+    const needVideo = clips.filter((c) => c.imageAssetId && !c.videoAssetId && !isRunning(jobFor(jobs, 'video', { clipId: c.id })))
     return { imgs, voices, needImg, videoRunning, needVideo, total: clips.reduce((n, c) => n + c.durationMs, 0) }
   }, [clips, jobs, assets])
-
-  // Video length follows each clip's voice, so the cost is estimated per video length and summed.
-  const videoLengths = useMemo(() => {
-    if (!project) return ''
-    const model = getVideoModel(project.videoModel)
-    return stats.needVideo.map((c) => fitDuration(model, c.durationMs / 1000) ?? 5).join(',')
-  }, [stats.needVideo, project?.videoModel])
-  useEffect(() => {
-    if (!project || !videoLengths) return setVideoCredits(null)
-    const lengths = videoLengths.split(',').map(Number)
-    const unique = [...new Set(lengths)]
-    const model = getVideoModel(project.videoModel).id
-    let live = true
-    void Promise.all(unique.map((s) => window.api.generate.estimate('video', model, project.aspectRatio, s, project.videoResolution))).then((list) => {
-      if (!live) return
-      if (list.some((e) => e?.credits == null)) return setVideoCredits(null)
-      const bySec = new Map(unique.map((s, i) => [s, list[i]!.credits]))
-      setVideoCredits(lengths.reduce((n, s) => n + (bySec.get(s) ?? 0), 0))
-    })
-    return () => {
-      live = false
-    }
-  }, [videoLengths, project?.aspectRatio, project?.videoResolution])
 
   if (!project) return null
   const selIndex = Math.max(0, clips.findIndex((c) => c.id === selectedClipId))
@@ -870,30 +861,14 @@ export function StoryboardStep() {
   }
 
   const narration = useNarration()
-  const videoMaker = useVideoProvider()
   const narrationElapsed = useElapsed(narration.running, narration.startedAt)
-  // Videos are made last: every clip has its picture, and the voice is final so each video matches its clip length.
+  // Only selected clips need pictures; the final voice still determines their video lengths.
   const readyForVideo =
     clips.length > 0 &&
-    clips.every((c) => c.imageAssetId) &&
+    clips.some((c) => c.imageAssetId) &&
     narration.voiced > 0 &&
     narration.stale === 0 &&
     !narration.running
-  const makeVideos = async (): Promise<void> => {
-    const n = stats.needVideo.length
-    const ok = await confirmDialog({
-      title: `Jadikan ${n} klip video AI?`,
-      body:
-        (videoMaker.provider === 'gflow'
-          ? `Setiap gambar klip dianimasikan Google Flow (${gflowModel(videoMaker.gflowModel).label}) satu per satu, memakai kredit Flow akun Google-mu. Tiap video sekitar 1–3 menit.`
-          : `Setiap gambar klip dianimasikan dengan ${getVideoModel(project!.videoModel).name}, panjangnya mengikuti suara narasi klip itu.` +
-            (videoCredits != null ? ` Perkiraan biaya ${Math.round(videoCredits * 10) / 10} kredit Higgsfield.` : '')) +
-        ' Klip yang sudah punya video tidak dibuat ulang.',
-      confirm: `Buat ${n} video`
-    })
-    if (ok) await bulk(() => window.api.generate.missingVideos(project!.id))
-  }
-
   // Scenes added or rewritten in the script since the last visual plan.
   const stale = clips.filter((c) => needsVisual(c) && !hasAnimationVisual(c, assets)).length
   const planVisuals = async (): Promise<void> => {
@@ -985,22 +960,16 @@ export function StoryboardStep() {
           <Button
             variant="primary"
             icon={<Clapperboard className="size-[17px]" />}
-            loading={stats.videoRunning > 0}
-            disabled={stats.videoRunning > 0 || stats.needVideo.length === 0}
-            title="Semua gambar dan suara narasi sudah siap. Setiap klip dijadikan video AI sepanjang suaranya."
-            onClick={() => void makeVideos()}
+            disabled={stats.needVideo.length === 0}
+            title="Pilih klip sendiri atau minta rekomendasi AI sebelum membuat video."
+            onClick={() => setPickingVideos(true)}
           >
-            {stats.videoRunning > 0
-              ? `Membuat ${stats.videoRunning} video`
-              : stats.needVideo.length === 0
-                ? 'Semua klip sudah video'
-                : `Jadikan ${stats.needVideo.length} video`}
-            {stats.videoRunning === 0 && videoCredits != null && stats.needVideo.length > 0 && (
-              <span className="font-normal text-white/80">≈ {Math.round(videoCredits * 10) / 10} kr</span>
-            )}
+            {stats.needVideo.length === 0 ? stats.videoRunning > 0 ? `Membuat ${stats.videoRunning} video` : 'Semua klip sudah video' : 'Pilih klip jadi video'}
           </Button>
         )}
       </div>
+
+      {pickingVideos && <VideoClipPicker key={project.id} onClose={() => setPickingVideos(false)} />}
 
       <div className="grid min-h-0 grid-cols-[minmax(0,1fr)_540px]">
         <section className="scroll-thin flex min-h-0 flex-col gap-3.5 overflow-y-auto px-6 pb-6 pt-[18px]">
@@ -1025,6 +994,10 @@ export function StoryboardStep() {
               </Button>
             </div>
           )}
+          {project.editor.explainer && !project.editor.affiliate && <div aria-label="Panduan footage penjelasan" className="rounded-xl border border-line bg-sun-soft px-4 py-3 text-xs leading-relaxed text-ink-2">
+            <p className="font-semibold text-ink">Footage penjelasan objek · target {project.durationSec.toLocaleString('id-ID')} detik untuk seluruh video</p>
+            <p className="mt-1">Buat suara narasi dulu agar durasi tiap adegan mengikuti ucapan. Pilih klip, lalu <strong>Video kreatif → Animasi kode → Rekomendasi AI</strong>. Animasi kode tidak memerlukan gambar awal; cocok untuk diagram, bagian objek dan penjelasan bertahap. Footage sinematik/Flow bisa dipakai sebagai sisipan setelah kamu menyiapkan gambarnya.</p>
+          </div>}
           <div className={cx('grid gap-3.5', project.aspectRatio === '9:16' ? 'grid-cols-4' : 'grid-cols-3')}>
             {clips.map((c, i) => {
               const on = c.id === sel?.id

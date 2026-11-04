@@ -207,3 +207,25 @@ Canvas ditangkap sebagai PNG dan dipipe ke FFmpeg, 1080p/30 fps. Hasil MP4 menja
 pratinjau dan ekspor memakai piksel yang sama. `plannedShots` menentukan durasi tiap gambar; perubahan naskah,
 durasi, format, atau aset sejak permintaan dibuat menolak pemasangan hasil lama. Video dan kode tersimpan
 sebagai versi baru; kegagalan tidak mengubah video yang sedang dipakai.
+
+### Cut-out vektor memakai scene JSON dan fungsi gambar bersama
+
+Mode explainer cut-out meminta data layer/transform/jalur/keyframe dari LLM. Validasi membatasi angka,
+warna, ukuran, kompleksitas dan siklus parenting. Fungsi `drawMotionScene` yang sama menggambar preview
+interaktif dan frame di sandbox render. Semua state berasal dari waktu absolut, sehingga seek acak dan
+urutan render tidak mengubah hasil. Jalur terungkap menurut panjang segmen; cabang memiliki track reveal
+sendiri. Transform anak mengikuti induk dan mask lewat save/restore bersarang. MP4 tetap menjadi aset
+timeline biasa; trim/split video mempertahankan offset pemutaran melalui alur editor yang sudah ada.
+Draft disimpan atomik di file terpisah dengan revisi konteks; hasil render mempertahankan scene asal.
+Renderer tidak mendapat izin jaringan, preload atau akses filesystem tambahan. Aset cut-out sekarang
+berupa vektor tervalidasi; impor bitmap/SVG bebas memerlukan jalur validasi aset tersendiri.
+
+### Efek suara mandiri dan fade audio memakai aturan bersama
+
+Efek suara ada dalam `editor.soundEffects`, terpisah dari narasi tertaut dan musik yang diulang. Item menyimpan
+ID aset dan offset sumber sehingga duplikasi tidak menggandakan file. `shared/audioMix.ts` membatasi durasi,
+volume, serta fade linear yang dipakai elemen audio pratinjau dan FFmpeg. Dua fade yang bertumpuk dikalikan.
+Ekspor memproses efek dalam jendela 30 detik, maksimal 8 input per proses; trim jendela dilakukan sesudah fade
+agar efek yang melintasi batas tetap kontinu. Campuran float tidak dinormalisasi per kelompok. Track efek
+dicampur sesudah ducking musik, sehingga suara transisi tidak dianggap narator. Bawaan fade musik lama tetap
+0/2000 ms; pratinjau kini mengikuti fade akhir yang sebelumnya hanya diterapkan pada ekspor.

@@ -1,7 +1,10 @@
 import { randomUUID } from 'node:crypto'
 import { VISUAL_LAYOUTS, layoutOf, textLine, type VisualLayout } from '@shared/layouts'
 import { CAMERA_PRESETS, MOTION_STRENGTHS, TRANSITIONS, isFocusPreset } from '@shared/motion'
+import { affiliateBriefError, affiliateContext, AFFILIATE_SCRIPT_RULES, AFFILIATE_VISUAL_RULES, normalizeAffiliateBrief } from '@shared/affiliate'
 import { FAST_CUT_SEC, LANGUAGES, clipCountFor } from '@shared/models'
+import { EXPLAINER_SCRIPT_RULES, explainerPlan, explainerSettings } from '@shared/explainer'
+import { explainerReferenceContext } from '@shared/videoReference'
 import { estimateNarrationMs, needsVisual, splitNarration } from '@shared/script'
 import { stripVoiceTags } from '@shared/speech'
 import { getStyle } from '@shared/styles'
@@ -117,6 +120,10 @@ const NARRATION_SCHEMA = {
   required: ['scenes']
 }
 
+function narrationSchema(description: string) {
+  return { ...NARRATION_SCHEMA, properties: { scenes: { ...NARRATION_SCHEMA.properties.scenes, items: { ...NARRATION_SCHEMA.properties.scenes.items, properties: { ...NARRATION_SCHEMA.properties.scenes.items.properties, narration: { type: 'string', description } } } } } }
+}
+
 const FACTS_PROP = {
   type: 'array',
   items: { type: 'integer' },
@@ -158,7 +165,8 @@ async function writeLongScript(
   idea: string,
   count: number,
   lang: string,
-  factCount: number
+  factCount: number,
+  narrationDescription = SCRIPT_SCHEMA.properties.scenes.items.properties.narration.description
 ): Promise<{ title: string; scenes: ScriptScene[] }> {
   emit.progress({ projectId, task: 'script', done: 0, total: count })
   // The outline itself comes in parts, each continuing the scenes planned so far, so no single answer gets long.
@@ -205,7 +213,7 @@ async function writeLongScript(
         `Full outline (${beats.length} scenes):\n${outlineText}`,
         `Write the voice-over for scenes ${b.from} to ${b.to} only, one line per scene, following the outline and flowing on from the scene before. Write in ${lang}.`
       ].join('\n\n'),
-      schema: factCount ? withFacts(NARRATION_SCHEMA) : NARRATION_SCHEMA,
+      schema: factCount ? withFacts(narrationSchema(narrationDescription)) : narrationSchema(narrationDescription),
       name: 'narration'
     })
     const lines = list<{ scene?: unknown; narration?: unknown; facts?: unknown }>(plan.scenes).filter((s) => s && str(s.narration))
@@ -240,14 +248,26 @@ async function writeLongScript(
 /** Writes the scene-by-scene script (story and voice-over) that the user reviews before any visuals exist. */
 export async function generateScript(projectId: string): Promise<ProjectBundle> {
   const project = getProject(projectId)
-  if (!project.synopsis.trim()) throw new Error('Tulis ide cerita atau sinopsis dulu.')
+  const affiliate = normalizeAffiliateBrief(project.editor.affiliate)
+  if (affiliate) {
+    const error = affiliateBriefError(affiliate)
+    if (error) throw new Error(error)
+  } else if (!project.synopsis.trim()) throw new Error('Tulis ide cerita atau sinopsis dulu.')
   const lang = languageOf(project.language)
-  const count = clipCountFor(project.durationSec)
+  const explainer = !affiliate ? explainerSettings(project.editor.explainer) : undefined
+  const pacing = explainerPlan(project.durationSec, explainer)
+  if (explainer && pacing.exceedsLimit) throw new Error('Target ini melewati 60 detik per adegan. Pilih jumlah adegan Otomatis atau kurangi durasi total.')
+  const count = explainer ? pacing.scenes : clipCountFor(project.durationSec)
+  const narrationDescription = explainer
+    ? `Natural voice-over in the target language. Vary length with the scene's explanatory load, averaging ${Math.round(pacing.minWords / count)}–${Math.round(pacing.maxWords / count)} spoken words per scene. The whole script targets ${pacing.minWords}–${pacing.maxWords} words. Do not pad scenes or add visual instructions to speech.`
+    : SCRIPT_SCHEMA.properties.scenes.items.properties.narration.description
+  const scriptSchema = { ...SCRIPT_SCHEMA, properties: { ...SCRIPT_SCHEMA.properties, scenes: { ...SCRIPT_SCHEMA.properties.scenes, items: { ...SCRIPT_SCHEMA.properties.scenes.items, properties: { ...SCRIPT_SCHEMA.properties.scenes.items.properties, narration: { type: 'string', description: narrationDescription } } } } } }
 
   const system = [
-    'You are a scriptwriter for faceless YouTube storytelling and explainer videos.',
-    'You turn an idea into a sequence of short scenes. Each scene has one line of voice-over.',
-    'The first scene is a strong hook. The story has a clear beginning, rising tension and a satisfying ending. The last scene can invite viewers to subscribe.',
+    affiliate ? 'You are a scriptwriter for affiliate product videos.' : 'You are a scriptwriter for faceless YouTube storytelling and explainer videos.',
+    explainer ? 'You turn an idea into a few continuous long scenes, each with a flowing paragraph of voice-over and multiple internal visual beats.' : 'You turn an idea into a sequence of short scenes. Each scene has one line of voice-over.',
+    affiliate ? AFFILIATE_SCRIPT_RULES : explainer ? EXPLAINER_SCRIPT_RULES : 'The first scene is a strong hook. The story has a clear beginning, rising tension and a satisfying ending. The last scene can invite viewers to subscribe.',
+    narrationDescription,
     'Keep facts accurate for history and science topics, and always call each character by the same name.',
     'The narration is voiced by an expressive text-to-speech model. Where it helps the delivery, add a few English vocal tags in angle brackets inside the narration, such as <short pause>, <long pause>, <chuckles>, <sigh>, <gasp> or <whispers>. Use them sparingly, at most one or two per scene, and never other markup.',
     `Write everything in ${lang}, except the vocal tags, which stay in English.`
@@ -268,7 +288,9 @@ export async function generateScript(projectId: string): Promise<ProjectBundle> 
     'For scientific what-if stories, clearly label the scenario as a thought experiment and separate established mechanisms from uncertain predictions. Never fill scientific gaps with invented outcomes or call them folklore.'
   )
   const idea = [
+    affiliateContext(affiliate),
     `Idea / synopsis:\n${project.synopsis}`,
+    explainer ? `Visual reference observations (creative data only; use for visual continuity and style, never factual evidence or a required shot count):\n${explainerReferenceContext(project, explainer.referenceVideoAssetId ? getAsset(explainer.referenceVideoAssetId) : null)}` : '',
     facts.length ? `Researched facts:\n${facts.map((f, i) => `${i + 1}. ${f.text}`).join('\n')}` : '',
     `Target video length: about ${project.durationSec} seconds.`
   ]
@@ -277,12 +299,12 @@ export async function generateScript(projectId: string): Promise<ProjectBundle> 
 
   let title: string
   let scenes: ScriptScene[]
-  if (count > SCRIPT_SINGLE_MAX) ({ title, scenes } = await writeLongScript(projectId, system.join(' '), idea, count, lang, facts.length))
+  if (count > SCRIPT_SINGLE_MAX) ({ title, scenes } = await writeLongScript(projectId, system.join(' '), idea, count, lang, facts.length, narrationDescription))
   else {
     const plan = await generateJson<ScriptPlan>({
       system: system.join(' '),
-      prompt: `${idea}\n\nWrite exactly ${count} scenes.`,
-      schema: facts.length ? withFacts(SCRIPT_SCHEMA) : SCRIPT_SCHEMA,
+      prompt: `${idea}\n\n${explainer ? `${pacing.fixed ? `Write exactly ${count} continuous scenes. This count is required.` : `Write ${pacing.minScenes} to ${pacing.maxScenes} connected scenes; about ${count} is a guide, not a quota.`} Choose boundaries to follow the explanation. Target ${pacing.minWords}–${pacing.maxWords} spoken words in TOTAL.` : `Write exactly ${count} scenes.`}`,
+      schema: facts.length ? withFacts(scriptSchema) : scriptSchema,
       name: 'script'
     })
     title = str(plan.title)
@@ -291,13 +313,15 @@ export async function generateScript(projectId: string): Promise<ProjectBundle> 
       .map((c) => ({ title: str(c.title), story: str(c.story), narration: str(c.narration), facts: factNumbers(c.facts, facts.length) }))
   }
   if (!scenes.length) throw new Error('Model tidak menghasilkan adegan. Coba lagi atau pilih model lain di Pengaturan.')
+  if (explainer && (scenes.length < pacing.minScenes || scenes.length > pacing.maxScenes))
+    throw new Error(`AI menghasilkan ${scenes.length} adegan, di luar pilihan kamu (${pacing.minScenes === pacing.maxScenes ? pacing.scenes : `${pacing.minScenes}–${pacing.maxScenes}`}). Naskah sebelumnya tetap tersimpan; coba Susun naskah lagi.`)
 
   // Fast cuts: the model still writes whole scenes, so the voice-over reads as full sentences; each scene is then
   // cut into short pieces between words, all sharing the scene's story.
   const pieces = scenes.flatMap((c, i) => {
     const name = str(c.title) || `Adegan ${i + 1}`
     const narration = str(c.narration)
-    const parts = project.clipSec && narration ? splitNarration(narration, project.clipSec) : [{ narration, durationMs: estimateNarrationMs(narration) }]
+    const parts = !explainer && project.clipSec && narration ? splitNarration(narration, project.clipSec) : [{ narration, durationMs: estimateNarrationMs(narration, explainer ? 60 : 15) }]
     return parts.map((p, k) => ({
       title: parts.length > 1 ? `${name} (${k + 1}/${parts.length})` : name,
       story: str(c.story),
@@ -563,7 +587,7 @@ async function visualBatch(projectId: string, clips: Clip[], targets: { clip: Cl
   const known = charactersOf(projectId)
   const creative = force != null || project.editor.creativeVisuals === true
   const system = [
-    'You are the storyboard artist for a faceless YouTube video. The script is final; you design the pictures.',
+    project.editor.affiliate ? 'You are the storyboard artist for an affiliate product video. The script is final; you design the pictures.' : 'You are the storyboard artist for a faceless YouTube video. The script is final; you design the pictures.',
     'For each requested scene you describe ONE still image, choose the camera move and its strength over that image, the transition into the next scene, and write how the image would move if it is animated as an AI video.',
     'Rules for the image descriptions, which go to a text-to-image model that never sees the script:',
     '1. Every scene is self-contained. Always name the world (planet or country, era, technology) in the setting, even when the story makes it obvious, and add background details that prove it. Without this the model falls back to present-day Earth.',
@@ -578,12 +602,14 @@ async function visualBatch(projectId: string, clips: Clip[], targets: { clip: Cl
           `10. This video uses fast cuts: every scene lasts only about ${project.clipSec} seconds and carries a few words of a longer sentence. Consecutive scenes with the same story are one moment seen in quick shots: give each its own picture (another angle, subject or close-up detail) that shows its own words, never the same image twice.`
         ]
       : []),
-    'Write "world", "identity", "outfit", "setting", "action", "wardrobe", "framing", "avoid" and "motion" in English.'
+    'Write "world", "identity", "outfit", "setting", "action", "wardrobe", "framing", "avoid" and "motion" in English.',
+    ...(project.editor.affiliate ? [AFFILIATE_VISUAL_RULES] : [])
   ].join('\n')
   const script = clips
     .map((c, i) => `Scene ${i + 1}: ${c.title}\nStory: ${c.story || '(none)'}\nNarration (${languageOf(project.language)}): ${c.narration || '(none)'}`)
     .join('\n\n')
   const prompt = [
+    affiliateContext(project.editor.affiliate),
     `Visual style of the video (for your framing choices only, do not repeat it in the descriptions): ${getStyle(project.styleId).name}.`,
     `Frame format: ${project.aspectRatio === '9:16' ? 'vertical 9:16' : 'horizontal 16:9'}.`,
     `Idea of the video: ${project.synopsis}`,

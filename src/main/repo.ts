@@ -20,6 +20,7 @@ import type {
   ThumbnailDesign
 } from '@shared/types'
 import { visualSourceOf } from '@shared/script'
+import { affiliateBriefError, normalizeAffiliateBrief } from '@shared/affiliate'
 import { toCameraFocus } from '@shared/motion'
 import { toClipShot } from '@shared/timeline'
 import { getDb } from './db'
@@ -184,6 +185,13 @@ export interface ProjectExtras {
 }
 
 export function createProject(input: NewProjectInput, extras: ProjectExtras = {}): Project {
+  const affiliate = normalizeAffiliateBrief(input.affiliate)
+  if (affiliate) {
+    affiliate.productAssetIds = []
+    delete affiliate.referenceVideoAssetId
+    const error = affiliateBriefError(affiliate)
+    if (error) throw new Error(error)
+  }
   const s = getSettings()
   const now = Date.now()
   const id = randomUUID()
@@ -196,17 +204,17 @@ export function createProject(input: NewProjectInput, extras: ProjectExtras = {}
     )
     .run(
       id,
-      'Proyek tanpa judul',
-      input.synopsis ?? '',
-      input.durationSec ?? 60,
+      affiliate ? `Affiliate · ${affiliate.productName}` : 'Proyek tanpa judul',
+      input.synopsis?.trim() || (affiliate ? `Video affiliate ${affiliate.productName}` : ''),
+      input.durationSec ?? (affiliate ? 30 : 60),
       input.language ?? s.defaultLanguage,
-      input.aspectRatio ?? '16:9',
-      input.styleId ?? 'stickman',
+      input.aspectRatio ?? (affiliate ? '9:16' : '16:9'),
+      input.styleId ?? (affiliate ? 'cinematic' : 'stickman'),
       tts,
       extras.ttsVoice ?? (tts === 'gemini' ? 'Charon' : ''),
       extras.imageModel ?? s.imageModel,
       extras.videoModel ?? s.videoModel,
-      JSON.stringify({ ...DEFAULT_EDITOR, ...extras.editor }),
+      JSON.stringify({ ...DEFAULT_EDITOR, ...extras.editor, ...(affiliate ? { affiliate } : {}) }),
       now,
       now
     )
@@ -424,7 +432,10 @@ export function duplicateProject(id: string): ProjectSummary {
       }
     const editor: EditorSettings = {
       ...e,
+      ...(e.explainer ? { explainer: { ...e.explainer, referenceVideoAssetId: mapId(e.explainer.referenceVideoAssetId ?? null) ?? undefined } } : {}),
+      ...(e.affiliate ? { affiliate: { ...e.affiliate, productAssetIds: e.affiliate.productAssetIds?.map((id) => mapId(id)!).filter(Boolean), referenceVideoAssetId: mapId(e.affiliate.referenceVideoAssetId ?? null) ?? undefined } } : {}),
       musicAssetId: mapId(e.musicAssetId),
+      soundEffects: e.soundEffects?.map((s) => ({ ...s, assetId: mapId(s.assetId) ?? s.assetId })),
       overlays: e.overlays.map((o) => (o.kind === 'image' ? { ...o, assetId: mapId(o.assetId) ?? o.assetId } : o)),
       ...(e.thumbnail ? { thumbnail: thumb(e.thumbnail) } : {}),
       ...(e.shortsThumbnail ? { shortsThumbnail: thumb(e.shortsThumbnail) } : {})
@@ -622,6 +633,23 @@ export function charactersOf(projectId: string): Character[] {
 
 export function clipsOf(projectId: string): Clip[] {
   return (getDb().prepare('SELECT * FROM clips WHERE project_id = ? ORDER BY sort').all(projectId) as Row[]).map(toClip)
+}
+
+/** Appending a reviewed reference plan preserves every existing clip, character and media link. */
+export function appendReferenceScenes(projectId: string, scenes: { title: string; story: string; narration: string; visualPrompt: string; videoPrompt: string; durationMs: number }[]): string[] {
+  const db = getDb()
+  const start = clipsOf(projectId).reduce((n, c) => Math.max(n, c.sort + 1), 0)
+  const ids = scenes.map(() => randomUUID())
+  const insert = db.prepare(`INSERT INTO clips (id, project_id, sort, title, story, narration, visual_prompt, visual_source, video_prompt, duration_ms, character_ids, transition)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '[]', 'cut')`)
+  scenes.forEach((s, i) => insert.run(ids[i], projectId, start + i, s.title, s.story, s.narration, s.visualPrompt, visualSourceOf(s), s.videoPrompt, s.durationMs))
+  db.prepare("UPDATE projects SET step=3, status='storyboard', updated_at=? WHERE id=?").run(Date.now(), projectId)
+  return ids
+}
+
+export function referenceFrameOf(clipId: string): Asset | null {
+  const row = getDb().prepare("SELECT * FROM assets WHERE clip_id=? AND kind='image' AND json_extract(meta_json, '$.referenceOpening')=1 ORDER BY created_at DESC LIMIT 1").get(clipId) as Row | undefined
+  return row ? toAsset(row) : null
 }
 
 const CLIP_COLS: Partial<Record<keyof Clip, string>> = {

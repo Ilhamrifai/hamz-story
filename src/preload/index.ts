@@ -15,6 +15,15 @@ const listen =
   }
 
 const api: StudioApi = {
+  affiliate: {
+    pickPhotos: call('affiliate:pickPhotos'),
+    importPhotos: call('affiliate:importPhotos'),
+    usePhoto: call('affiliate:usePhoto'),
+    pickReferenceVideo: call('affiliate:pickReferenceVideo'),
+    analyzeReference: call('affiliate:analyzeReference'),
+    cancelReference: call('affiliate:cancelReference'),
+    applyReference: call('affiliate:applyReference')
+  },
   projects: {
     list: call('projects:list'),
     create: call('projects:create'),
@@ -42,6 +51,10 @@ const api: StudioApi = {
     allPictures: call('story:allPictures'),
     creativeVisual: call('story:creativeVisual'),
     creativeVideo: call('story:creativeVideo'),
+    recommendVideos: call('story:recommendVideos'),
+    animationIdeas: call('story:animationIdeas'),
+    animationPlan: call('story:animationPlan'),
+    motionAdvice: call('story:motionAdvice'),
     musicPrompt: call('story:musicPrompt'),
     thumbnailIdeas: call('story:thumbnailIdeas'),
     hooks: call('story:hooks'),
@@ -53,6 +66,7 @@ const api: StudioApi = {
     clipImage: call('generate:clipImage'),
     shotImage: call('generate:shotImage'),
     clipVideo: call('generate:clipVideo'),
+    flowVideo: call('generate:flowVideo'),
     animation: call('generate:animation'),
     clipTts: call('generate:clipTts'),
     characterSheet: call('generate:characterSheet'),
@@ -67,6 +81,8 @@ const api: StudioApi = {
     estimate: call('generate:estimate')
   },
   clips: {
+    animationDraft: call('clips:animationDraft'),
+    saveAnimationDraft: call('clips:saveAnimationDraft'),
     split: call('clips:split'),
     detachVoice: call('clips:detachVoice'),
     copyVisual: call('clips:copyVisual'),
@@ -87,6 +103,7 @@ const api: StudioApi = {
     setActive: call('assets:setActive'),
     setWords: call('assets:setWords'),
     pickMusic: call('assets:pickMusic'),
+    pickSoundEffect: call('assets:pickSoundEffect'),
     pickImage: call('assets:pickImage'),
     importClip: call('assets:importClip'),
     dataUrl: call('assets:dataUrl'),

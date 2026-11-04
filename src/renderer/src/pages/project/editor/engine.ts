@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef } from 'react'
 import { create } from 'zustand'
 import { captionWordsOf, timelineChunks, type CaptionChunk } from '@shared/captions'
 import { transitionSecOf } from '@shared/motion'
+import { audioEnvelope, type AudioSpan } from '@shared/audioMix'
 import { clipCaptionWords, clipShots, usesShots, voiceSpan, type ShotSpan } from '@shared/timeline'
 import type { Asset, Clip, Overlay, TransitionId } from '@shared/types'
 import { useProject } from '../../../store/project'
@@ -41,6 +42,18 @@ export const useOverlayUi = create<{ selectedId: string | null; select(id: strin
   selectedId: null,
   select: (id) => set({ selectedId: id })
 }))
+
+export const useSoundEffectUi = create<{ selectedId: string | null; select(id: string | null): void }>((set) => ({
+  selectedId: null,
+  select: (id) => set({ selectedId: id })
+}))
+
+export interface PlaybackEffect {
+  id: string
+  asset: Asset
+  span: AudioSpan
+}
+const NO_EFFECTS: PlaybackEffect[] = []
 
 /**
  * A part of the timeline played in the preview only, on a loop, while a setting is being chosen: one clip
@@ -172,10 +185,34 @@ export function usePlaybackEngine(
   musicDb: number,
   duck: boolean,
   voiceDb = 0,
-  musicRange: { startSec: number; endSec: number; inSec: number } = { startSec: 0, endSec: Infinity, inSec: 0 }
+  musicRange: { startSec: number; endSec: number; inSec: number } = { startSec: 0, endSec: Infinity, inSec: 0 },
+  fades: { fadeInSec: number; fadeOutSec: number } = { fadeInSec: 0, fadeOutSec: 0 },
+  effects: PlaybackEffect[] = NO_EFFECTS
 ): void {
   const voices = useRef(new Map<string, HTMLAudioElement>())
   const musicEl = useRef<HTMLAudioElement | null>(null)
+  const effectEls = useRef(new Map<string, { url: string; audio: HTMLAudioElement }>())
+
+  useEffect(() => {
+    const map = effectEls.current
+    const keep = new Set(effects.map((e) => e.id))
+    for (const e of effects) {
+      const old = map.get(e.id)
+      if (old?.url === e.asset.url) continue
+      old?.audio.pause()
+      const audio = new Audio(e.asset.url)
+      audio.preload = 'auto'
+      map.set(e.id, { url: e.asset.url, audio })
+    }
+    for (const [id, entry] of map) if (!keep.has(id)) {
+      entry.audio.pause()
+      map.delete(id)
+    }
+  }, [effects])
+  useEffect(() => () => {
+    for (const entry of effectEls.current.values()) entry.audio.pause()
+    effectEls.current.clear()
+  }, [])
 
   useEffect(() => {
     const map = voices.current
@@ -215,7 +252,7 @@ export function usePlaybackEngine(
     let raf = 0
     let last = performance.now()
     const voiceGain = (it: TimelineItem): number => dbToGain(voiceDb + (it.clip.voiceGainDb ?? 0))
-    const loudest = Math.max(1, dbToGain(musicDb), ...items.filter((it) => it.audio).map(voiceGain))
+    const loudest = Math.max(1, dbToGain(musicDb), ...effects.map((e) => dbToGain(e.span.volumeDb)), ...items.filter((it) => it.audio).map(voiceGain))
     const sync = (t: number, playing: boolean): void => {
       let voiceActive = false
       items.forEach((it) => {
@@ -236,7 +273,7 @@ export function usePlaybackEngine(
       })
       const m = musicEl.current
       if (m) {
-        m.volume = Math.min(1, (dbToGain(musicDb) * (duck && voiceActive ? 0.35 : 1)) / loudest)
+        m.volume = Math.min(1, (dbToGain(musicDb) * audioEnvelope({ ...musicRange, ...fades }, t) * (duck && voiceActive ? 0.35 : 1)) / loudest)
         if (playing && t >= musicRange.startSec && t < musicRange.endSec) {
           const raw = musicRange.inSec + (t - musicRange.startSec)
           const target = m.duration ? raw % m.duration : raw
@@ -245,6 +282,18 @@ export function usePlaybackEngine(
             void m.play().catch(() => {})
           } else if (Math.abs(m.currentTime - target) > 0.4 && m.duration - Math.abs(m.currentTime - target) > 0.4) m.currentTime = target
         } else if (!m.paused) m.pause()
+      }
+      for (const e of effects) {
+        const a = effectEls.current.get(e.id)?.audio
+        if (!a) continue
+        a.volume = Math.min(1, dbToGain(e.span.volumeDb) * audioEnvelope(e.span, t) / loudest)
+        if (playing && t >= e.span.startSec && t < e.span.endSec) {
+          const target = e.span.inSec + t - e.span.startSec
+          if (a.paused) {
+            a.currentTime = target
+            void a.play().catch(() => {})
+          } else if (Math.abs(a.currentTime - target) > 0.15) a.currentTime = target
+        } else if (!a.paused) a.pause()
       }
     }
     const tick = (now: number): void => {
@@ -264,8 +313,9 @@ export function usePlaybackEngine(
       cancelAnimationFrame(raf)
       for (const a of voices.current.values()) a.pause()
       musicEl.current?.pause()
+      for (const entry of effectEls.current.values()) entry.audio.pause()
     }
-  }, [items, total, musicDb, duck, voiceDb, musicRange.startSec, musicRange.endSec, musicRange.inSec])
+  }, [items, total, musicDb, duck, voiceDb, musicRange.startSec, musicRange.endSec, musicRange.inSec, fades.fadeInSec, fades.fadeOutSec, effects])
 
   useEffect(() => () => usePlayback.setState({ playing: false }), [])
 }

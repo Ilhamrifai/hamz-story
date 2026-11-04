@@ -1,9 +1,14 @@
 import type { FlowVideoFile } from './flowKit'
+import type { MotionDraft } from './motionScene'
 import type { VisualLayout } from './layouts'
 import type { VideoCreativeMode } from './videoCreative'
+import type { MotionAdvice } from './motionAdvice'
+import type { VideoRecommendation } from './videoSelection'
+import type { ReferenceShotEdit } from './videoReference'
 import type { StyleRef } from './styles'
 import type {
   ApiProvider,
+  AnimationIdea,
   AspectRatio,
   AppSettings,
   Asset,
@@ -25,6 +30,7 @@ import type {
   ModelSource,
   MusicPrompt,
   NewProjectInput,
+  PickedProductPhoto,
   PicturesResult,
   ProjectBundle,
   ProjectSnapshot,
@@ -45,6 +51,15 @@ import type {
 
 /** The typed surface the preload script exposes as `window.api`. */
 export interface StudioApi {
+  affiliate: {
+    pickPhotos(): Promise<PickedProductPhoto[]>
+    importPhotos(projectId: string, ids: string[]): Promise<Asset[]>
+    usePhoto(clipId: string, assetId: string, shotId?: string | null): Promise<Asset>
+    pickReferenceVideo(projectId: string): Promise<Asset | null>
+    analyzeReference(projectId: string): Promise<Asset>
+    cancelReference(projectId: string): Promise<void>
+    applyReference(projectId: string, analysisId: string, shots: ReferenceShotEdit[]): Promise<ProjectBundle>
+  }
   projects: {
     list(): Promise<ProjectSummary[]>
     create(input: NewProjectInput): Promise<ProjectBundle>
@@ -88,6 +103,12 @@ export interface StudioApi {
     creativeVisual(clipId: string, layout: VisualLayout | 'auto'): Promise<ProjectBundle>
     /** Plans an editable motion prompt for one picture, without generating media. */
     creativeVideo(clipId: string, mode: VideoCreativeMode, shotId?: string | null): Promise<string>
+    /** Suggests a selective set of clips; does not generate videos or alter the project. */
+    recommendVideos(projectId: string, limit: number): Promise<VideoRecommendation[]>
+    /** Suggests editable animation concepts for one picture without creating media. */
+    animationIdeas(clipId: string, shotId?: string | null): Promise<AnimationIdea[]>
+    animationPlan(clipId: string, direction: string, shotId?: string | null): Promise<MotionDraft>
+    motionAdvice(clipId: string, shotId?: string | null): Promise<MotionAdvice>
     /** A background-music prompt that fits the finished script, for use in Suno or another music AI. */
     musicPrompt(projectId: string): Promise<MusicPrompt>
     /** Three thumbnail concepts (title text and picture prompt) from the script. */
@@ -106,15 +127,17 @@ export interface StudioApi {
     /** One of the clip's further pictures; its description is written first when it has none. */
     shotImage(clipId: string, shotId: string): Promise<Job>
     clipVideo(clipId: string): Promise<Job>
+    /** Explicit Flow generation for one picture, independent of the global video provider. */
+    flowVideo(clipId: string, shotId?: string | null): Promise<Job>
     /** Generates Canvas animation code with the active story LLM and renders a silent MP4 locally. */
-    animation(clipId: string, direction: string, shotId?: string | null): Promise<Job>
+    animation(clipId: string, direction: string, shotId?: string | null, draft?: MotionDraft): Promise<Job>
     clipTts(clipId: string): Promise<Job>
     characterSheet(characterId: string): Promise<Job>
     /** A thumbnail background (16:9, or 9:16 for Shorts) from a prompt, with these characters' sheets as references; the job's result is the picture. */
     thumbnail(projectId: string, prompt: string, characterIds: string[], aspect?: AspectRatio): Promise<Job>
     missingImages(projectId: string): Promise<Job[]>
-    /** An AI video for every clip that has an image but no video yet. */
-    missingVideos(projectId: string): Promise<Job[]>
+    /** AI videos for the selected clips (or all when omitted), skipping existing videos. */
+    missingVideos(projectId: string, clipIds?: string[]): Promise<Job[]>
     missingTts(projectId: string): Promise<Job[]>
     /** Voices scenes in one continuous take and cuts it per scene: those without a voice, or all of them. */
     narration(projectId: string, mode: 'missing' | 'all'): Promise<Job>
@@ -130,6 +153,8 @@ export interface StudioApi {
     estimate(kind: 'image' | 'video', modelId: string, aspect: AspectRatio, seconds?: number, resolution?: string | null): Promise<CreditEstimate | null>
   }
   clips: {
+    animationDraft(clipId: string, shotId?: string | null): Promise<MotionDraft | null>
+    saveAnimationDraft(clipId: string, draft: MotionDraft, shotId?: string | null): Promise<MotionDraft>
     /** Splits a clip at `atMs` into two clips (picture, voice and narration divided at the nearest pause). */
     split(clipId: string, atMs: number): Promise<ProjectBundle>
     /** Takes the voice off a clip. */
@@ -165,6 +190,7 @@ export interface StudioApi {
     /** Caption words of a voice clip, after the text was fixed by hand. */
     setWords(assetId: string, words: WordTiming[]): Promise<Asset>
     pickMusic(projectId: string): Promise<Asset | null>
+    pickSoundEffect(projectId: string): Promise<Asset | null>
     /** A logo or watermark image for an overlay. */
     pickImage(projectId: string): Promise<Asset | null>
     /** The user's own image or video file as the clip's visual (or as its further picture `shotId`); null when canceled. */

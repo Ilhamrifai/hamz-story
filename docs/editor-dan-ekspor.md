@@ -25,6 +25,7 @@ Klip   [ 01 ][ 02 ][ 03 ]...      bersambung tanpa celah (magnetis), panjang = c
 Caption  ▭▭ ▭▭ ▭▭                  dari kata narasi tiap klip (meta.words), mengikuti potongan suara
 Suara  [~~~][~~~ ][~~]            milik klipnya: bisa dipotong dan digeser di dalam klip, terpotong di akhir klip
 Musik  [==========]               satu file, posisi editor.musicStartMs..musicEndMs, mulai musicInMs di dalam lagu
+Efek   [pop]    [whoosh]          potongan audio mandiri; efek bertumpuk mendapat baris terpisah
 Overlay [logo.....] / [teks]      overlay yang waktunya bertumpuk otomatis pindah ke baris baru (overlayLanes)
 ```
 
@@ -37,6 +38,14 @@ Aturan edit (`renderer/src/pages/project/editor/Timeline.tsx`):
   bersama), tepi kanan memotong akhir (`voiceOutMs`), seret badan untuk memindahkan (`voiceStartMs`).
 - **Caption**: tepi atau badan menggeser waktu kata potongan itu; disimpan lewat `assets:setWords` saat dilepas.
 - **Musik dan overlay**: tepi untuk awal/akhir, badan untuk memindahkan.
+- **Efek suara**: impor MP3/WAV/M4A/OGG lewat Editor → Musik → Tambah efek suara, ditempatkan di playhead.
+  Satu file bisa dipakai lagi atau diduplikat tanpa impor ulang. Klik item membuka volume, waktu mulai di video,
+  titik masuk file, durasi, dan fade masuk/keluar. Tepi kiri ikut mengubah titik masuk file; tepi kanan dibatasi
+  sisa sumber, dan efek tidak diulang. Potong (`S`) dan Hapus (`Delete`) berlaku pada efek yang dipilih.
+- **Fade musik**: kontrol masuk/keluar dalam tab Musik mengikuti potongan musik di timeline. Bawaan proyek lama
+  tetap masuk langsung dan keluar selama 2 detik; pratinjau sekarang juga mengikuti fade akhir itu.
+  `shared/audioMix.ts` membatasi fade sesuai durasi dan menyediakan envelope linear serta filter FFmpeg bersama.
+  Fade yang saling bertumpuk dikalikan. Efek suara punya envelope yang sama, dengan volume sendiri.
 - Tepi menempel (snap) ke playhead dan sambungan klip dalam radius 8 px. Skala timeline dibekukan selama menyeret.
 - **Potong** (`S`/Ctrl+B): `clips:split` di `editing.ts` membelah klip di playhead. Titik potong digeser ke jeda
   antar kata terdekat; file suara dan teks narasi dibelah (`splitNarration`), dan bagian kedua memakai gambar/video
@@ -109,7 +118,9 @@ Aturan edit (`renderer/src/pages/project/editor/Timeline.tsx`):
    - caption + teks overlay lewat filter `ass` (libass) dengan `fontsdir` berisi font bawaan;
    - audio: setiap suara `atrim` (potongan) → fade pendek kalau terpotong akhir klip → `volume` → `adelay`
      (posisi), lalu `amix`; musik `-stream_loop -1` → `atrim` mulai di `musicIn` → panjang → `volume` → fade
-     out → `adelay`; turunkan musik saat narasi dengan `sidechaincompress`; `loudnorm` −14 LUFS (opsional).
+     masuk/keluar → `adelay`; turunkan musik saat narasi dengan `sidechaincompress`; `loudnorm` −14 LUFS (opsional).
+     Efek suara dirender terpisah dalam jendela 30 detik dan maksimal 8 input per proses, lalu dicampur setelah
+     ducking musik; efek tidak memicu ducking. Offset sumber dan fase fade tetap sama saat melewati batas jendela.
    - Efek suara narator (`EditorSettings.voiceFx`, `src/shared/voiceFx.ts` + `src/main/voiceFx.ts`): Natural, Jernih,
      Podcast, Dramatis. Setiap rekaman suara dirender sekali oleh FFmpeg (EQ, kompresor, `alimiter`) ke
      `projects/<id>/fx/<assetId>-<efek>-v<VOICE_FX_VERSION>.wav`. Ekspor memakai file itu sebagai input suara, dan

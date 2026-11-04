@@ -30,7 +30,8 @@ function InsertGap({ onInsert }: { onInsert: () => void }) {
 }
 
 function SceneCard({ clip, index, total, onInsert }: { clip: Clip; index: number; total: number; onInsert: () => void }) {
-  const { assets, updateClip, moveClip, removeClip } = useProject()
+  const { project, assets, updateClip, moveClip, removeClip } = useProject()
+  const estimateMs = (text: string): number => estimateNarrationMs(text, project?.editor.explainer ? 60 : 15)
   const image = clip.imageAssetId ? assets[clip.imageAssetId] : null
   const voice = clip.audioAssetId ? assets[clip.audioAssetId] : null
   const stale = !!clip.visualPrompt.trim() && needsVisual(clip)
@@ -39,7 +40,7 @@ function SceneCard({ clip, index, total, onInsert }: { clip: Clip; index: number
 
   // Until it is voiced, a scene's length follows its word count.
   const setNarration = (narration: string): void =>
-    updateClip(clip.id, clip.audioAssetId ? { narration } : { narration, durationMs: estimateNarrationMs(narration) })
+    updateClip(clip.id, clip.audioAssetId ? { narration } : { narration, durationMs: estimateMs(narration) })
 
   /** Puts a vocal tag at the cursor (or the end), with single spaces around it. */
   const insertTag = (tag: string): void => {
@@ -128,7 +129,7 @@ function SceneCard({ clip, index, total, onInsert }: { clip: Clip; index: number
           <span className="flex items-center gap-2 text-xs font-semibold text-ink-2">
             Narasi (VO)
             <span className="font-normal text-muted">
-              {words} kata · ± {Math.round(estimateNarrationMs(clip.narration) / 1000)} detik
+              {words} kata · ± {Math.round(estimateMs(clip.narration) / 1000)} detik
             </span>
           </span>
           <AutoTextarea

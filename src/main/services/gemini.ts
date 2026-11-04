@@ -5,6 +5,7 @@ import { getSecret, requireSecret } from '../secrets'
 import { getSettings, readCache, writeCache } from '../settings'
 import { isWav, pcmToWav } from './audio'
 import { extractJson } from './json'
+import type { VisionImage } from './vision'
 
 type KeyUse = 'text' | 'tts'
 
@@ -88,25 +89,27 @@ export async function listModels(kind: 'text' | 'tts'): Promise<ModelOption[]> {
 }
 
 /** Structured JSON output; falls back to schema-in-prompt for models without JSON mode (e.g. Gemma). */
-export async function generateJson(model: string, system: string, prompt: string, schema: object): Promise<unknown> {
+export async function generateJson(model: string, system: string, prompt: string, schema: object, images?: VisionImage[], signal?: AbortSignal): Promise<unknown> {
   const ai = client(keyFor('text'))
+  const contents = images?.length ? [{ text: prompt }, ...images.flatMap((i) => [{ text: i.label }, { inlineData: { mimeType: i.mimeType, data: i.data } }])] : prompt
   try {
     const res = await ai.models.generateContent({
       model,
-      contents: prompt,
-      config: { systemInstruction: system, responseMimeType: 'application/json', responseJsonSchema: schema }
+      contents,
+      config: { systemInstruction: system, responseMimeType: 'application/json', responseJsonSchema: schema, abortSignal: signal }
     })
     return JSON.parse(res.text ?? '')
   } catch (e) {
     const msg = (e as Error)?.message ?? ''
-    if (!/json|schema|mime|not supported|INVALID_ARGUMENT|Unexpected token|Expected/i.test(msg)) throw friendly(e)
+    if (signal?.aborted || !/json|schema|mime|not supported|INVALID_ARGUMENT|Unexpected token|Expected/i.test(msg)) throw friendly(e)
   }
   try {
     const res = await ai.models.generateContent({
       model,
-      contents: prompt,
+      contents,
       config: {
-        systemInstruction: `${system}\n\nReply with ONE JSON object only (no markdown, no commentary) that matches this JSON Schema:\n${JSON.stringify(schema)}`
+        systemInstruction: `${system}\n\nReply with ONE JSON object only (no markdown, no commentary) that matches this JSON Schema:\n${JSON.stringify(schema)}`,
+        abortSignal: signal
       }
     })
     return extractJson(res.text ?? '')

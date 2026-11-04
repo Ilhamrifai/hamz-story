@@ -1,6 +1,7 @@
 import type { KeyTestResult, ModelOption } from '@shared/types'
 import { getSecret } from '../secrets'
 import { extractJson } from './json'
+import type { VisionImage } from './vision'
 
 const BASE = 'https://api.anthropic.com/v1'
 const VERSION = '2023-06-01'
@@ -144,7 +145,7 @@ async function message(key: string, body: Record<string, unknown>, toolName: str
   } finally { clearTimeout(timer) }
 }
 
-export async function generateJson(model: string, request: { system: string; prompt: string; schema: object; name: string; signal?: AbortSignal; maxOutputTokens?: number }): Promise<unknown> {
+export async function generateJson(model: string, request: { system: string; prompt: string; schema: object; name: string; signal?: AbortSignal; maxOutputTokens?: number; images?: VisionImage[] }): Promise<unknown> {
   const key = keyFor()
   // Animation source needs more room than short JSON. Keep older models within their output limits.
   const outputCap = /^claude-3-(haiku|sonnet|opus)-/.test(model) ? 4096 : /^claude-3-5-/.test(model) ? 8192 : 16_384
@@ -154,7 +155,8 @@ export async function generateJson(model: string, request: { system: string; pro
   const toolName = /^[a-zA-Z0-9_-]{1,64}$/.test(request.name) ? request.name : 'structured_result'
   const system = `${request.system}\n\nReturn ONE JSON object matching this schema, with no markdown or commentary:\n${JSON.stringify(request.schema)}`
   for (const mode of ['schema', 'tool', 'plain'] as const) {
-    const body: Record<string, unknown> = { model, max_tokens: maxTokens, system, messages: [{ role: 'user', content: request.prompt }] }
+    const content = request.images?.length ? [{ type: 'text', text: request.prompt }, ...request.images.flatMap((i) => [{ type: 'text', text: i.label }, { type: 'image', source: { type: 'base64', media_type: i.mimeType, data: i.data } }])] : request.prompt
+    const body: Record<string, unknown> = { model, max_tokens: maxTokens, system, messages: [{ role: 'user', content }] }
     if (mode === 'schema') body.output_config = { format: { type: 'json_schema', schema: request.schema } }
     if (mode === 'tool') {
       body.tools = [{ name: toolName, description: 'Submit the requested structured result.', input_schema: request.schema }]

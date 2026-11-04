@@ -26,10 +26,14 @@ Electron 44 mengunduh programnya saat pertama dipakai. Kalau `node_modules/elect
 |---|---|
 | `npm run dev` | mode pengembangan dengan hot reload renderer (main/preload dibuild ulang saat berubah) |
 | `npm run typecheck` | TypeScript untuk main+preload+shared (`tsconfig.node.json`) dan renderer+shared (`tsconfig.web.json`) |
+| `node scripts/check-audio-mix.cjs` | regresi offline envelope pratinjau vs sampel FFmpeg, trim/sumber, overlap, Shorts dan render efek dalam kelompok/jendela; tanpa API |
+| `node scripts/check-audio-editor.cjs` | setelah build: dev harness Electron 1180×720 dengan dialog native tiruan, impor/geser/trim/split/hapus efek, persistensi, duplikasi dan ekspor MP4; data sementara |
+| `node scripts/check-affiliate.cjs` | regresi offline brief/prompt jualan, token picker dan file foto asli, batas/urutan referensi, pemasangan foto per gambar, rekomendasi gerak, durasi/target Flow dan perlindungan perubahan sumber; tanpa kredit |
 | `node scripts/check-video-creative.cjs` | regresi offline menu gerak video, target gambar, perlindungan edit, dan kegagalan AI/simpan (tanpa API/kredit) |
+| `node scripts/check-video-selection.cjs` | regresi offline rekomendasi klip, ID pilihan, duplikasi, hasil AI tidak valid, dan perlindungan klip yang sudah punya video |
 | `node scripts/check-research.cjs` | regresi offline pembacaan artikel, validasi kutipan, fallback, dan batas akses jaringan |
 | `node scripts/check-claude.cjs` | regresi offline autentikasi Anthropic, daftar model, JSON terstruktur, streaming, fallback, dan pembatalan |
-| `node scripts/check-animation.cjs` | regresi offline durasi animasi, deduplikasi job, hasil basi, pembatalan, dan pemasangan per gambar |
+| `node scripts/check-animation.cjs` | regresi offline rekomendasi ide tanpa render, durasi animasi, deduplikasi job, hasil basi, pembatalan, dan pemasangan per gambar |
 | `node scripts/check-animation.cjs --render` | ditambah render Electron/FFmpeg sungguhan, pemeriksaan MP4 landscape/portrait, frame bergerak, serta penghentian kode macet |
 | `node scripts/check-research.cjs --live` | ditambah pembacaan API publikasi dan halaman NOAA; tanpa panggilan AI atau data pengguna |
 | `npm run build` | build produksi ke `out/` |
@@ -156,6 +160,27 @@ selama ekspor berjalan.
 - DevTools renderer: tekan `Ctrl+Shift+I` di mode pengembangan.
 - Log proses utama muncul di terminal `npm run dev`.
 - Error dari IPC muncul sebagai toast; pesannya berasal dari `throw new Error('...')` di proses utama.
+
+## Pengujian video referensi
+
+`node scripts/check-explainer.cjs` memeriksa target total vs jumlah adegan, anggaran narasi,
+kompatibilitas naskah lama, pilihan wajib dua/tiga adegan, pengabaian cut cepat, serta cue perkiraan dan waktu kata aktual.
+`node scripts/check-motion-scene.cjs` memeriksa seek deterministik, kesamaan operasi gambar preview/render,
+pertumbuhan jalur menurut panjang, hierarki transform/mask, serta penolakan rencana tidak valid.
+`node scripts/check-animation.cjs` mencakup penyimpanan/edit draft cut-out, penolakan hasil basi dan
+render dari rencana tanpa panggilan AI kedua. Fixture gambar/naskah adalah data uji, bukan hasil model live.
+`node scripts/check-animation.cjs` juga memeriksa penerusan gaya/cue dan penolakan hasil saat gaya
+berubah di tengah permintaan. Uji UI penjelasan harus mencakup preset total durasi, penyimpanan jumlah
+adegan/gaya, referensi panjang, rekomendasi tanpa job, edit/autosave layer dan keyframe, render Canvas
+sungguhan, dan ekspor komposisi satu menit, dengan AI tiruan. Jangan tampilkan pemilih cut cepat pada
+profil explainer karena batas adegan mengikuti jumlah/alur yang dipilih.
+
+Pemeriksaan video referensi tanpa akun/kredit: `node scripts/check-video-reference.cjs` menjalankan
+FFmpeg sungguhan dengan video sintetis dan AI/repo tiruan (cut singkat, bukti frame, deduplikasi,
+pembatalan, brief berubah, penerapan pilihan). `node scripts/check-vision.cjs` memeriksa payload gambar
+dan fallback Gemini/Claude/OpenAI-compatible, termasuk permintaan teks lama. Uji UI tetap memakai
+`STUDIO_CAPTURE_PLAN` dengan `STUDIO_USER_DATA` sementara, dialog native/AI tiruan, screenshot serta
+assertion DOM pada jendela minimal 1180×720.
 
 ## Versi dan rilis
 

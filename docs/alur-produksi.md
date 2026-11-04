@@ -1,5 +1,38 @@
 # Alur produksi
 
+## Video affiliate
+
+Beranda menyediakan pilihan **Cerita / edukasi** dan **Video affiliate**. Mode affiliate memulai format 9:16,
+durasi 30 detik dan gaya sinematik; semua pilihan tetap bisa diubah. Brief berisi nama produk, manfaat/fitur,
+target pembeli, ajakan membeli, serta tampilan talent+produk, produk saja, atau talent memperagakan.
+Foto produk bisa ditambahkan langsung di beranda sebelum proyek dibuat atau di langkah Ide (maksimal tiga,
+PNG/JPG/WebP, 20 MB/foto). File asli disalin ke folder proyek; unggah lokal tidak membuat job AI.
+Urutan foto menentukan acuan utama. Referensi gambar mengikuti batas model: gambar adegan pertama,
+foto produk, lembar pemeran, lalu contoh gaya. Foto produk tidak masuk ke lembar karakter atau thumbnail.
+Di **Rekomendasi gerak**, foto asli juga bisa dipasang langsung pada gambar terpilih tanpa generasi ulang.
+
+Gaya jualan bawaan **Masalah → demo → solusi** dilengkapi alternatif demo langsung, rekomendasi santai,
+dan sorotan detail. Prompt tiap gaya bisa diedit sebelum membuat naskah; mengganti gaya mengisi ulang prompt.
+Dasar riset dan batas penerapannya ada di [riset gaya jualan affiliate](research/affiliate-sales-styles.md).
+Brief tersimpan di `project.editor.affiliate` (JSON proyek), juga bisa diedit di langkah Ide. Proyek lama
+tanpa field ini tetap memakai alur cerita biasa; tidak ada migrasi database baru.
+
+Penyusun naskah menerima brief sebagai data dan diarahkan ke pembuka → manfaat → demonstrasi → ajakan membeli,
+tanpa mengarang harga, diskon, hasil penggunaan atau testimoni. Penyusun visual mengikuti pilihan talent/produk;
+foto/video barang asli juga bisa diimpor per gambar melalui Storyboard agar detail produk tidak bergantung pada gambar AI.
+
+Tombol **Rekomendasi gerak** tersedia pada gambar utama dan gambar lanjutan. AI (`story:motionAdvice`) memberi dua
+pilihan beserta alasan berdasarkan naskah/deskripsi, bukan pemeriksaan piksel: gerak kamera lokal dan video Flow.
+Rekomendasi tidak mengubah proyek atau membuat video. Pengguna bisa mengubah preset/kekuatan lokal atau prompt
+Flow. **Terapkan gerak lokal** memakai aturan kamera bersama yang sudah digunakan pratinjau dan ekspor.
+**Buat video di Flow** (`generate:flowVideo`) menyimpan prompt dahulu lalu mengantrekan hanya gambar terpilih,
+tanpa mengganti penyedia global. Harga dan batas kredit mengikuti backend Flow yang sudah ada.
+Gambar lanjutan memakai durasi bagiannya sendiri dan hasilnya tidak mengganti gambar pertama. Perubahan sumber
+saat menunggu antrean menghentikan job sebelum submit; perubahan selama generasi membuat hasil tetap sebagai versi
+tanpa mengganti gambar terbaru. Periksa logo, tulisan, bentuk barang dan tangan pada hasil Flow sebelum digunakan.
+
+## Alur umum
+
 Satu proyek melewati empat langkah (`Project.step`): **1 Ide → 2 Naskah → 3 Storyboard → 4 Editor**, lalu ekspor.
 
 ```
@@ -17,6 +50,42 @@ Ide cerita ──LLM──► Naskah (adegan + narasi) ──LLM──► Rencan
 ```
 
 ## 1. Ide → naskah (`generateScript`, `src/main/story.ts`)
+
+Mode **Penjelasan objek · motion graphics** di langkah Ide menyediakan rekomendasi total 60, 90, atau
+120 detik, dengan jumlah adegan **2**, **3**, atau **Otomatis mengikuti alur**. Jumlah eksplisit wajib
+dipenuhi; jawaban AI yang berbeda ditolak sebelum mengganti naskah lama. Otomatis menargetkan sekitar
+30 detik per adegan, dengan rentang sesuai alur. Dua adegan membagi penjelasan menjadi dua bagian;
+tiga adegan mengalokasikan pembuka, mekanisme yang lebih panjang, dan hasil. Tiap adegan memiliki beberapa
+perkembangan visual internal, bukan cut untuk setiap kalimat. Anggaran total narasi 2,3–2,6 kata/detik
+tetap perkiraan, bukan jaminan durasi TTS. Mode explainer mengabaikan sisa pengaturan cut cepat pada
+proyek lama. Target yang melewati 60 detik rata-rata per adegan ditolak; pilih Otomatis atau kurangi durasi.
+
+Gaya **Ilustrasi cut-out / penampang**, **Catatan bergerak**, **Diagram cara kerja**, atau **Teks dan bentuk** menjadi arahan bersama untuk
+rekomendasi/kode animasi. Claude dapat dipilih melalui penyedia naskah biasa; tidak mengganti penyedia
+atau memakai kunci lain secara tersembunyi. Animasi Bang Story tetap Canvas 2D terisolasi, bukan engine
+Remotion ataupun fitur Claude Motion di web. Lihat [riset penjelasan objek](research/object-explainer-motion.md).
+
+Alur yang disarankan: naskah → suara narasi → pilih klip di Storyboard → **Video kreatif → Animasi kode
+→ Rekomendasi AI** → periksa ide → buat animasi. `animationCues` memberikan waktu kata caption yang
+sesuai naskah, atau rentang perkiraan per frasa bila suara belum ada/berubah. Kode diminta mengikuti
+rentang itu, mempertahankan objek, dan mengukur label dengan `measureText`. Perubahan gaya/bahasa selama
+permintaan menggagalkan pemasangan hasil lama. Periksa sinkronisasi serta diagram hasil AI; cue bukan
+jaminan bahwa model menempatkan semua gerakan tepat. Render tetap maksimal 60 detik per bagian, sedangkan
+proyek boleh terdiri dari banyak bagian dan berdurasi lebih dari satu menit.
+
+Pada gaya cut-out, lanjutkan dengan **Susun rencana layer** sebelum **Buat animasi**. AI menghasilkan
+`MotionScene` JSON (vektor rect/ellipse/path/text/group) yang divalidasi, bukan fungsi gambar bebas.
+Panel Storyboard menyediakan preview seek/play, posisi/skala/rotasi, pivot, parenting, opacity, reveal,
+keyframe dengan easing, ukuran/warna, titik jalur, mask dan susunan layer. Edit tersimpan otomatis;
+render menyalin draft tervalidasi dan tidak memanggil AI lagi. `drawMotionScene` di shared dipakai untuk
+preview dan dikirim sebagai kode renderer tepercaya ke sandbox MP4 yang sama. Ini cut-out vektor;
+impor layer PNG/SVG bebas dan rekonstruksi layer asli MP4 belum tersedia.
+
+Referensi explainer di **Ide → Penjelasan objek** menerima MP4 hingga 180 detik/200 MB, maksimal 24
+kandidat shot. Shot panjang mendapat lima frame bertimestamp; shot pendek tiga. Analisis dibagi
+maksimal delapan shot per permintaan (maksimal 40 gambar), mempertahankan pembatalan dan revisi sumber.
+Hasil yang masih cocok dengan topik/gaya/bahasa/format memandu naskah dan rencana layer. Referensi tidak
+menambahkan shot ke Storyboard atau menentukan jumlah adegan utama; suara tidak ditranskripsi.
 
 - Masukan: sinopsis, target durasi, bahasa.
 - Jumlah adegan: `clipCountFor(durasi)` = sekitar satu adegan per 5,5 detik (minimal 3).
@@ -151,7 +220,21 @@ seperlima bawah bingkai karena area itu dipakai caption. Label maksimal 3 buah, 
   kedalaman dan kamera yang terarah, lalu akhir yang terbaca. Durasi mengikuti bagian gambar terpilih.
   Ini tidak mencari atau mengunduh stok video. Pilihan **Animasi kode** di menu yang sama membuka pembuat MP4
   lokal untuk gambar utama/tambahan; membuka formulir tidak memulai panggilan AI atau render.
+  Di dalamnya, **Rekomendasi AI** (`story:animationIdeas`) menyusun tiga konsep Canvas berdasarkan naskah,
+  deskripsi visual, format, dan durasi bagian terpilih. Setiap ide punya judul, alasan, dan arahan siap pakai.
+  Menekan kartu ide mengisi arahan yang masih bisa kamu edit; **Buat animasi** tetap ditekan terpisah.
+  Meminta ide memakai kuota model penyusun cerita, tanpa membuat job video atau render. Hasil yang basi ditolak,
+  dan kegagalan rekomendasi tidak menimpa arahan yang sudah ditulis.
 
+- **Pilih klip jadi video** (`VideoClipPicker.tsx`): toolbar Storyboard membuka pemilihan tanpa langsung
+  membuat video. Kamu bisa menekan kartu klip atau memasukkan nomor, misalnya `11, 12, 15, 20`.
+  **Rekomendasi AI** (`story:recommendVideos`, `main/videoRecommendations.ts`) memakai model penyusun cerita
+  untuk memilih maksimal jumlah yang diminta berdasarkan naskah dan deskripsi visual, disertai alasan.
+  AI mengutamakan aksi, pembuka, penemuan, dan klimaks; penjelasan statis/peta/diagram cukup memakai gambar.
+  Rekomendasi hanya memilih klip, tidak memulai job atau mengubah prompt. Pilihannya masih bisa kamu ubah.
+  Estimasi kredit mengikuti klip terpilih dan durasi gambar pertama, bukan seluruh proyek. Tombol **Buat N video**
+  mengirim ID pilihan ke `generate:missingVideos`; semua ID diperiksa sebelum job pertama dimulai.
+  Gambar klip lain boleh belum siap. Klip tanpa gambar, sudah punya video, atau sedang diproses tidak bisa dipilih.
 - **Video AI** (`generateClipVideo`): gambar klip + `videoPrompt` (atau prompt cadangan). Setiap prompt video
   diakhiri `NO_MUSIC` ("Silent clip: no background music...") dan audio dimatikan lewat parameter kalau
   modelnya punya (`sound: off`, `generate_audio: false`). Durasi video = durasi terpendek model yang menutup
@@ -287,6 +370,27 @@ manual). Adegan yang kata-katanya berubah hanya dihitung dan tetap perlu rekam u
 
 LLM membuat `{ title, style, exclude, description, reason }` untuk dipakai di Suno, Udio, atau ElevenLabs Music.
 Hasilnya disimpan di `editor.musicPrompt`. File musik hasil AI itu lalu dipilih lewat tab Musik.
+
+## Video referensi affiliate
+
+Di **Ide → Video affiliate**, kartu **Video referensi** berada setelah foto produk. Unggah MP4 lokal
+hingga 90 detik/200 MB, isi brief, lalu klik **Analisis adegan**. Mengunggah hanya menyalin file lokal;
+analisis mengirim frame JPEG ke model penyusun cerita terpilih (harus mendukung gambar), memakai kuota
+model tersebut. Audio tidak dikirim dan tidak ditranskrip.
+
+`videoReference.ts` mendeteksi kandidat cut dengan FFmpeg, mempertahankan potongan di bawah satu detik,
+dan mengambil frame awal/tengah/akhir tiap adegan (maksimal 12 adegan). Waktu dan jalur frame berasal
+dari decoder, bukan jawaban model. Pengguna memeriksa bukti, mengedit prompt/narasi, memilih adegan,
+dan menambahkannya ke akhir Storyboard tanpa mengganti klip lama. Batas cut otomatis dapat meleset;
+belum ada editor batas cut manual. Perubahan brief/format membatalkan penerapan analisis lama.
+
+Di Storyboard, **Buat gambar dengan produk kamu** memakai frame pembuka sebagai acuan komposisi,
+diikuti foto produk asli; perlu model gambar dengan minimal dua referensi. Frame contoh tidak menjadi
+gambar final secara otomatis. Setelah hasil gambar diperiksa, **Rekomendasi gerak → Flow** menyediakan
+aksi pembuatan video terpisah. Upload, analisis, dan penerapan adegan tidak membuat job gambar/video.
+Flow menerima gambar awal dan arahan gerak; belum ada transfer gerak video atau integrasi Kling Motion
+Control. Hasil generatif tidak dijamin identik. Durasi awal mengikuti cut referensi; pembuatan narasi
+berikutnya masih memakai aturan sinkronisasi narasi biasa dan dapat mengubah durasi klip.
 
 ## Menambah atau mengubah prompt
 

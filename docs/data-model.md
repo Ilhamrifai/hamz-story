@@ -3,7 +3,23 @@
 Tipe TypeScript-nya ada di `src/shared/types.ts`; skema SQLite di `src/main/db/index.ts`; akses database di
 `src/main/repo.ts`. Kolom database memakai `snake_case`, properti TypeScript memakai `camelCase`.
 
+Brief mode affiliate ada di `Project.editor.affiliate` (`AffiliateBrief`, opsional), tersimpan dalam `editor_json`.
+Field ini mengikuti snapshot dan duplikasi proyek; preset channel tidak membawa brief produk. Proyek lama tanpa
+brief tetap memakai mode cerita. Tidak ada kolom atau migrasi tambahan untuk fitur ini.
+`salesStyle` memilih template, `salesPrompt` menyimpan arahan yang bisa diedit (maksimal 2.000 karakter),
+dan `productAssetIds` menunjuk maksimal tiga aset gambar dalam proyek yang sama. Duplikasi dan turunan
+Shorts memetakan ulang ID foto ke aset proyek tujuan. Brief lama mendapatkan template bawaan saat dinormalisasi.
+`NewProjectInput.affiliatePhotoIds` hanya token sementara dari dialog native (kedaluwarsa dua jam), bukan path;
+main memvalidasi lalu menyalin file asli ke aset proyek. Token tidak disimpan dalam brief.
+
 ## Tabel
+
+`Project.editor.soundEffects` menyimpan item `SoundEffect[]` dalam `editor_json`, tanpa migrasi atau kolom klip.
+Setiap item punya `id`, `assetId`, `startMs`, `inMs`, `durationMs`, `volumeDb`, `fadeInMs`, `fadeOutMs`.
+File impor memakai aset `kind: audio`, `provider: local`, `meta.soundEffect: true`, tanpa `clipId`;
+satu aset boleh dipakai beberapa item. Duplikasi proyek memetakan ulang aset, dan Shorts menyalin bagian
+efek yang bertumpuk dengan adegan terpilih beserta offset sumbernya.
+`musicFadeInMs`/`musicFadeOutMs` opsional memakai bawaan 0/2000 ms dan ikut preset channel.
 
 | Tabel | Isi |
 |---|---|
@@ -143,6 +159,40 @@ salinannya; ID aset baru di sini harus ikut dipetakan di sana.
 
 Aset `kind = 'thumbnail'` adalah versi thumbnail yang disimpan (JPG 1280×720, atau 1080×1920 untuk Shorts, di
 `thumbnails/`), dengan desainnya di `meta.design`. Di proyek 16:9, versi tegak adalah milik Shorts (`thumbnailVersions`). Gambar latar yang dibuat atau diimpor untuk thumbnail adalah aset `image` tanpa `clipId`/`characterId`.
+
+## Penjelasan objek
+
+`editor.explainer?: { style: 'notebook' | 'diagram' | 'minimal' | 'cutout', scenes?: 2 | 3 | 'auto', referenceVideoAssetId?: string }` mengaktifkan perencanaan penjelasan
+objek dan gaya motion graphics. `durationSec` tetap target seluruh video; `clipSec=null` mempertahankan
+batas adegan yang dibuat AI. Pengaturan disimpan dalam `editor_json`, tidak membutuhkan migrasi atau
+kolom klip. Duplikasi proyek dan Shorts mempertahankan pengaturan ini. Proyek lama tanpa properti ini
+tetap memakai jumlah adegan dan prompt naskah sebelumnya.
+
+Profil explainer lama tanpa `scenes` memakai otomatis; proyek yang baru mengaktifkan profil memulai gaya
+cut-out dengan tiga adegan. ID referensi dipetakan ulang saat duplikasi/Shorts; file referensi dan bukti
+frame ikut disalin. Analisis referensi explainer memakai `meta.explainerReference=true` dan bentuk
+`meta.referenceAnalysis` yang sama dengan referensi affiliate.
+
+Draft animasi vektor disimpan per target di `animations/<sha256([clipId,shotId])>.json`: scene JSON,
+arahan dan revisi konteks. Tidak ada kolom klip/migrasi baru. File diganti secara atomik. `MotionScene`
+memiliki sistem koordinat, durasi, warna, layer, transform, mask, keyframe dan jalur; id/angka/warna,
+urutan waktu, ukuran serta siklus parenting divalidasi sebelum disimpan atau dirender. Maksimal 48 layer
+dan 28 KB JSON. Spesifikasi hasil `videos/<id>.animation.json` juga menyimpan scene agar versi render
+tetap memiliki rencana asalnya. Klip yang naskah/durasi/gaya/visualnya berubah memerlukan rencana baru.
+
+## Video referensi affiliate
+
+Video referensi affiliate memakai `editor.affiliate.referenceVideoAssetId` (opsional). Aset video lokal
+memiliki `meta.affiliateReference=true`; file dan bukti frame disimpan di `references/<uuid>/`.
+`meta.referenceAnalysis` berisi versi, ID analisis, penyedia/model, revisi brief, dan daftar shot dengan
+waktu/frame bukti serta prompt. Tidak perlu migrasi karena properti disimpan dalam JSON yang sudah ada.
+Duplikasi dan Shorts memetakan ulang ID video/foto produk; bukti frame ikut disalin.
+
+Setiap shot yang diterapkan membuat aset gambar terkait klip dengan `meta.shot=true`,
+`meta.referenceOpening=true`, ID analisis/shot, rentang sumber, dan jalur video sumber. Aset ini menjadi
+acuan gambar, tidak langsung ditautkan ke `clip.imageAssetId`. Metadata juga mencegah shot yang sama
+ditambahkan ulang dari analisis yang sama. `appendReferenceScenes` harus dipanggil dalam transaksi
+bersama penyimpanan aset bukti. Tidak ada kolom klip atau migrasi baru.
 
 ## Pengaturan aplikasi (`AppSettings`, tabel `settings`)
 

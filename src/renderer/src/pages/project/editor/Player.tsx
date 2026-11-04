@@ -402,8 +402,8 @@ export function Player({
     if (!el) return
     const ro = new ResizeObserver(() => {
       const availW = el.clientWidth - 40
-      const availH = el.clientHeight - 40 - 56
-      const w = Math.max(200, Math.min(availW, availH * ratio))
+      const availH = el.clientHeight - 40 - 56 - 12
+      const w = Math.max(1, Math.min(availW, availH * ratio))
       setBox({ w, h: w / ratio })
     })
     ro.observe(el)
@@ -441,7 +441,8 @@ export function Player({
   return (
     <section ref={stage} className="flex min-h-0 flex-col items-center justify-center gap-3 bg-[#EFEAE2] p-5">
       <div
-        className="relative overflow-hidden rounded-xl border-[1.5px] border-ink bg-ink"
+        className="relative shrink-0 overflow-hidden rounded-xl border-[1.5px] border-ink bg-ink"
+        data-testid="editor-preview-frame"
         style={{ width: box.w, height: box.h }}
         onClick={audition ? stopAudition : toggle}
       >
@@ -489,7 +490,7 @@ export function Player({
           </span>
         )}
       </div>
-      <div className="flex items-center gap-2.5" style={{ width: box.w }}>
+      <div className="flex w-full max-w-[640px] shrink-0 items-center justify-center gap-2.5" data-testid="editor-playback-controls">
         <IconButton label="Klip sebelumnya" className="border-transparent bg-transparent" onClick={() => jump(-1)}>
           <SkipBack className="size-5" />
         </IconButton>
@@ -501,18 +502,17 @@ export function Player({
             if (!playing && t >= total - 0.05) seek(0)
             toggle()
           }}
-          className="flex size-12 items-center justify-center rounded-full border-[1.5px] border-ink bg-ink text-paper hover:bg-ink-2"
+          className="flex size-12 shrink-0 items-center justify-center rounded-full border-[1.5px] border-ink bg-ink text-paper hover:bg-ink-2"
         >
           {playing ? <Pause className="size-5" fill="currentColor" /> : <Play className="ml-0.5 size-5" fill="currentColor" />}
         </button>
         <IconButton label="Klip berikutnya" className="border-transparent bg-transparent" onClick={() => jump(1)}>
           <SkipForward className="size-5" />
         </IconButton>
-        <span className="font-mono text-sm">
+        <span className="whitespace-nowrap font-mono text-sm">
           {timecode(t)} <span className="text-muted">/ {timecode(total)}</span>
         </span>
-        <span className="flex-1" />
-        <span className="text-xs text-ink-2">Spasi untuk putar atau jeda</span>
+        <span className="ml-auto hidden text-xs text-ink-2 2xl:inline">Spasi untuk putar atau jeda</span>
       </div>
     </section>
   )

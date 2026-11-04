@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto'
-import { copyFileSync, existsSync, mkdirSync } from 'node:fs'
+import { copyFileSync, cpSync, existsSync, mkdirSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { stripVoiceTags } from '@shared/speech'
+import { soundEffectsForRanges } from '@shared/audioMix'
 import type { Asset, EditorSettings, ShortsPlan } from '@shared/types'
 import { getDb } from './db'
 import { assetAbsPath } from './paths'
@@ -68,6 +69,8 @@ const CAPTION_KEYS: (keyof EditorSettings)[] = [
   'captionHighlight',
   'captionBg',
   'musicVolumeDb',
+  'musicFadeInMs',
+  'musicFadeOutMs',
   'duckMusic',
   'voiceVolumeDb',
   'voiceFx'
@@ -108,11 +111,16 @@ export function createShorts(projectId: string, clipIds: string[], title: string
       mkdirSync(dirname(to), { recursive: true })
       copyFileSync(from, to)
     }
+    // Analysis evidence is stored beside the source, including frames without their own asset row.
+    if ((a.meta.affiliateReference === true || a.meta.explainerReference === true) && /^references\/[\w-]+\/source\.mp4$/.test(a.localPath) && existsSync(dirname(from))) {
+      cpSync(dirname(from), dirname(to), { recursive: true })
+    }
     copied.set(a.id, id)
     return id
   }
 
   const editor: Partial<EditorSettings> = Object.fromEntries(CAPTION_KEYS.filter((k) => src.project.editor[k] !== undefined).map((k) => [k, src.project.editor[k]]))
+  if (src.project.editor.explainer) editor.explainer = src.project.editor.explainer
   db.transaction(() => {
     db.prepare(
       `INSERT INTO projects (id, title, synopsis, duration_sec, language, aspect_ratio, style_id, tts_provider, tts_voice,
@@ -186,6 +194,28 @@ export function createShorts(projectId: string, clipIds: string[], title: string
     })
 
     const music = copy(byId.get(src.project.editor.musicAssetId ?? ''), null, null)
+    let sourceStart = 0
+    const ranges = src.clips.flatMap((c) => {
+      const fromMs = sourceStart
+      sourceStart += c.durationMs
+      return clipIds.includes(c.id) ? [{ fromMs, toMs: sourceStart }] : []
+    })
+    editor.soundEffects = soundEffectsForRanges(src.project.editor.soundEffects ?? [], Object.fromEntries(byId), ranges).flatMap((e) => {
+      const assetId = copy(byId.get(e.assetId), null, null)
+      return assetId ? [{ ...e, id: randomUUID(), assetId }] : []
+    })
+    if (src.project.editor.explainer) editor.explainer = {
+      ...src.project.editor.explainer,
+      referenceVideoAssetId: copy(byId.get(src.project.editor.explainer.referenceVideoAssetId ?? ''), null, null) ?? undefined
+    }
+    if (src.project.editor.affiliate) editor.affiliate = {
+      ...src.project.editor.affiliate,
+      referenceVideoAssetId: copy(byId.get(src.project.editor.affiliate.referenceVideoAssetId ?? ''), null, null) ?? undefined,
+      productAssetIds: src.project.editor.affiliate.productAssetIds?.flatMap((id) => {
+        const copiedId = copy(byId.get(id), null, null)
+        return copiedId ? [copiedId] : []
+      })
+    }
     db.prepare('UPDATE projects SET cover_asset_id = ?, editor_json = ? WHERE id = ?').run(
       cover,
       JSON.stringify({ ...editor, musicAssetId: music, overlays: [] }),

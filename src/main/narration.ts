@@ -82,7 +82,7 @@ function parts(clips: Clip[], provider: Project['ttsProvider']): Clip[][] {
   let cur: Clip[] = []
   let size = 0
   for (const c of clips) {
-    const s = provider === 'elevenlabs' ? c.narration.length : estimateNarrationMs(c.narration) / 1000
+    const s = provider === 'elevenlabs' ? c.narration.length : estimateNarrationMs(c.narration, 60) / 1000
     const limit = provider === 'elevenlabs' ? ELEVEN_PART_CHARS : GEMINI_PART_SEC
     if (cur.length && size + s > limit) {
       out.push(cur)

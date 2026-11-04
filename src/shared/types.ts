@@ -99,7 +99,22 @@ export interface ThumbnailPhoto {
   locked?: boolean
 }
 
+export interface SoundEffect {
+  id: string
+  assetId: string
+  startMs: number
+  inMs: number
+  durationMs: number
+  volumeDb: number
+  fadeInMs?: number
+  fadeOutMs?: number
+}
+
 export interface EditorSettings {
+  /** Optional object-explainer planning and motion art direction; old projects keep their existing pacing. */
+  explainer?: ExplainerSettings
+  /** Present only for affiliate projects; stored with the other project settings in editor_json. */
+  affiliate?: AffiliateBrief
   captionStyle: CaptionStyleId
   captionPosition: CaptionPosition
   captionSize: CaptionSize
@@ -117,6 +132,11 @@ export interface EditorSettings {
   sceneLabels?: boolean
   musicAssetId: string | null
   musicVolumeDb: number
+  /** Unset preserves the original export fades: no intro, two-second outro. */
+  musicFadeInMs?: number
+  musicFadeOutMs?: number
+  /** Independent, non-looping audio items stored in editor_json. */
+  soundEffects?: SoundEffect[]
   duckMusic: boolean
   /** Logos, watermarks and text placed over the video. */
   overlays: Overlay[]
@@ -480,6 +500,9 @@ export interface ProjectSnapshot {
 }
 
 export interface NewProjectInput {
+  affiliate?: AffiliateBrief
+  /** Temporary IDs returned by the product photo picker; converted to project assets on creation. */
+  affiliatePhotoIds?: string[]
   synopsis?: string
   durationSec?: number
   language?: string
@@ -490,10 +513,34 @@ export interface NewProjectInput {
   presetId?: string
 }
 
+export interface AffiliateBrief {
+  productName: string
+  benefits: string
+  audience: string
+  cta: string
+  presentation: 'both' | 'product' | 'talent'
+  salesStyle?: 'problem-demo' | 'demo' | 'friendly' | 'detail'
+  salesPrompt?: string
+  productAssetIds?: string[]
+  referenceVideoAssetId?: string
+}
+
+export interface ExplainerSettings {
+  style: 'notebook' | 'diagram' | 'minimal' | 'cutout'
+  scenes?: 'auto' | 2 | 3
+  referenceVideoAssetId?: string
+}
+
+export interface PickedProductPhoto {
+  id: string
+  name: string
+  preview: string
+}
+
 /** The editor settings a channel keeps the same in every video (caption look and sound levels). */
 export type PresetEditor = Pick<
   EditorSettings,
-  'captionStyle' | 'captionPosition' | 'captionSize' | 'captionScale' | 'captionFont' | 'captionColor' | 'captionHighlight' | 'captionBg' | 'musicVolumeDb' | 'duckMusic' | 'voiceVolumeDb' | 'voiceFx'
+  'captionStyle' | 'captionPosition' | 'captionSize' | 'captionScale' | 'captionFont' | 'captionColor' | 'captionHighlight' | 'captionBg' | 'musicVolumeDb' | 'musicFadeInMs' | 'musicFadeOutMs' | 'duckMusic' | 'voiceVolumeDb' | 'voiceFx'
 >
 
 /** A channel's look and voice, saved from a project and reused for new ones (stored in app settings). */
@@ -607,7 +654,7 @@ export interface WhisperStatus {
 export interface TaskProgress {
   projectId: string
   /** Batched script/visual plans and local thumbnail cutout progress. */
-  task: 'script' | 'visuals' | 'pictures' | 'thumbnailCutout' | 'research'
+  task: 'script' | 'visuals' | 'pictures' | 'thumbnailCutout' | 'research' | 'videoReference'
   message?: string
   done: number
   total: number
@@ -669,6 +716,12 @@ export interface ExportOptions {
   /** Also write <name>-upload.txt next to the video: title, description with chapters, tags, AI disclosure. */
   uploadKit: boolean
   folder: string
+}
+
+export interface AnimationIdea {
+  title: string
+  reason: string
+  direction: string
 }
 
 export interface ClipPatchEvent {

@@ -149,6 +149,8 @@ export const LANGUAGES: { code: string; label: string; english: string }[] = [
 export const DURATIONS: { sec: number; label: string }[] = [
   { sec: 30, label: '30 detik' },
   { sec: 60, label: '1 menit' },
+  { sec: 90, label: '1,5 menit' },
+  { sec: 120, label: '2 menit' },
   { sec: 180, label: '3 menit' },
   { sec: 300, label: '5 menit' },
   { sec: 600, label: '10 menit' }

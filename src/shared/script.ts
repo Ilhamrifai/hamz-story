@@ -9,9 +9,9 @@ export const VOICE_PAD_MS = 400
  * Scene length before a voice exists: about 2.6 spoken words per second plus a breath. Once the narration
  * is voiced, the clip follows the real audio length instead.
  */
-export function estimateNarrationMs(narration: string): number {
+export function estimateNarrationMs(narration: string, maxSeconds = 15): number {
   const words = spokenWords(narration).length
-  return Math.round(Math.min(15, Math.max(3, words / 2.6 + 0.6 + tagPauseSec(narration))) * 1000)
+  return Math.round(Math.min(maxSeconds, Math.max(3, words / 2.6 + 0.6 + tagPauseSec(narration))) * 1000)
 }
 
 /**

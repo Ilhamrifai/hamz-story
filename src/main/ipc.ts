@@ -5,6 +5,7 @@ import { app, BrowserWindow, clipboard, dialog, ipcMain, shell } from 'electron'
 import { VISUAL_LAYOUTS, type VisualLayout } from '@shared/layouts'
 import type {
   ApiProvider,
+  Asset,
   AppSettings,
   AspectRatio,
   ExportOptions,
@@ -33,6 +34,7 @@ import {
   generateClipImage,
   generateClipTts,
   generateClipVideo,
+  generateFlowVideo,
   generateMissingImages,
   generateShotImage,
   generateMissingVideos,
@@ -40,7 +42,8 @@ import {
   generateThumbnailImage,
   IMPORT_EXTENSIONS,
   importClipMedia,
-  setActiveAsset
+  setActiveAsset,
+  useAffiliateProductPhoto
 } from './generation'
 import { cancelJob } from './jobs'
 import { generateNarration, syncCaptions, syncNarrationText } from './narration'
@@ -51,6 +54,8 @@ import { assetAbsPath, dataDir } from './paths'
 import { copyVisual, detachVoice, removeShotVideo, setShots, splitClip } from './editing'
 import { creativePicture, planAllPictures, planPictures } from './pictures'
 import { writeCreativeVideo } from './videoCreative'
+import { recommendVideoClips } from './videoRecommendations'
+import { recommendMotion } from './motionAdvice'
 import { gflowStatus, openGflowFlow, openGflowLogin } from './services/gflow'
 import { installSkill } from './services/flowSkill'
 import { emit } from './events'
@@ -63,6 +68,7 @@ import {
   insertAsset,
   listProjects,
   removeProject,
+  patchEditor,
   saveSnapshot,
   updateAssetMeta
 } from './repo'
@@ -79,7 +85,9 @@ import { generateFactCheck, generateHooks, generateScript, generateVisuals, gene
 import { assetDataUrl, importThumbnailBackground, saveThumbnail } from './thumbnail'
 import { removeThumbnailBackground } from './thumbnailCutout'
 import { isIsolatedRenderer } from './isolatedRenderer'
-import { generateAnimation } from './animation'
+import { generateAnimation, recommendAnimationIdeas, planAnimationScene, getAnimationDraft, saveAnimationDraft } from './animation'
+import { importProductPhotos, rememberProductPhotos, validateProductPhotoIds } from './affiliatePhotos'
+import { analyzeReferenceVideo, applyReferenceShots, cancelReferenceAnalysis, importReferenceVideo } from './videoReference'
 
 
 type Handler = (...args: any[]) => unknown
@@ -117,7 +125,37 @@ function defaultExportFolder(): string {
 
 export function registerIpc(): void {
   handle('projects:list', () => listProjects())
-  handle('projects:create', async (input: NewProjectInput) => getBundle((input.presetId ? await createFromPreset(input) : createProject(input)).id))
+  handle('projects:create', async (input: NewProjectInput) => {
+    const ids = validateProductPhotoIds(input.affiliatePhotoIds ?? [])
+    if (ids.length && !input.affiliate) throw new Error('Pilih mode affiliate untuk memakai foto produk.')
+    const project = input.presetId ? await createFromPreset(input) : createProject(input)
+    try {
+      if (ids.length) {
+        const assets = await importProductPhotos(project.id, ids)
+        patchEditor(project.id, { affiliate: { ...project.editor.affiliate!, productAssetIds: assets.map((a) => a.id) } })
+      }
+      return getBundle(project.id)
+    } catch (e) {
+      removeProject(project.id)
+      throw e
+    }
+  })
+  handle('affiliate:pickPhotos', async () => {
+    const result = await dialog.showOpenDialog(BrowserWindow.getFocusedWindow()!, {
+      title: 'Pilih foto produk (maksimal 3)', filters: [{ name: 'Foto produk', extensions: ['png', 'jpg', 'jpeg', 'webp'] }], properties: ['openFile', 'multiSelections']
+    })
+    return result.canceled ? [] : rememberProductPhotos(result.filePaths)
+  })
+  handle('affiliate:importPhotos', importProductPhotos)
+  handle('affiliate:usePhoto', useAffiliateProductPhoto)
+  handle('affiliate:pickReferenceVideo', async (projectId: string) => {
+    getProject(projectId)
+    const result = await dialog.showOpenDialog(BrowserWindow.getFocusedWindow()!, { title: 'Pilih video referensi', filters: [{ name: 'Video MP4', extensions: ['mp4'] }], properties: ['openFile'] })
+    return result.canceled || !result.filePaths[0] ? null : importReferenceVideo(projectId, result.filePaths[0])
+  })
+  handle('affiliate:analyzeReference', analyzeReferenceVideo)
+  handle('affiliate:cancelReference', cancelReferenceAnalysis)
+  handle('affiliate:applyReference', applyReferenceShots)
   handle('presets:list', () => listPresets())
   handle('voiceFx:prepare', (projectId: string) => prepareVoiceFx(projectId))
   handle('shorts:suggest', (projectId: string) => suggestShorts(projectId))
@@ -184,17 +222,24 @@ export function registerIpc(): void {
   )
 
   handle('story:creativeVideo', writeCreativeVideo)
+  handle('story:recommendVideos', recommendVideoClips)
+  handle('story:animationIdeas', recommendAnimationIdeas)
+  handle('story:animationPlan', planAnimationScene)
+  handle('clips:animationDraft', getAnimationDraft)
+  handle('clips:saveAnimationDraft', saveAnimationDraft)
+  handle('story:motionAdvice', recommendMotion)
 
   handle('generate:clipImage', (clipId: string, aspect?: AspectRatio) =>
     generateClipImage(clipId, aspect === '16:9' || aspect === '9:16' ? aspect : undefined)
   )
   handle('generate:shotImage', (clipId: string, shotId: string) => generateShotImage(clipId, String(shotId)))
   handle('generate:clipVideo', (clipId: string) => generateClipVideo(clipId))
+  handle('generate:flowVideo', generateFlowVideo)
   handle('generate:animation', generateAnimation)
   handle('generate:clipTts', (clipId: string) => generateClipTts(clipId))
   handle('generate:characterSheet', (characterId: string) => generateCharacterSheet(characterId))
   handle('generate:missingImages', (projectId: string) => generateMissingImages(projectId))
-  handle('generate:missingVideos', (projectId: string) => generateMissingVideos(projectId))
+  handle('generate:missingVideos', (projectId: string, clipIds?: string[]) => generateMissingVideos(projectId, clipIds))
   handle('generate:missingTts', (projectId: string) => generateMissingTts(projectId))
   handle('generate:narration', (projectId: string, mode: 'missing' | 'all') => generateNarration(projectId, mode === 'all' ? 'all' : 'missing'))
   handle('generate:syncCaptions', (projectId: string, mode?: 'stale' | 'all') => syncCaptions(projectId, mode === 'all' ? 'all' : 'stale'))
@@ -239,30 +284,35 @@ export function registerIpc(): void {
     emit.asset(fresh)
     return fresh
   })
-  handle('assets:pickMusic', async (projectId: string) => {
+  const pickAudio = async (projectId: string, effect: boolean): Promise<Asset | null> => {
+    getProject(projectId)
     const win = BrowserWindow.getFocusedWindow()
     const res = await dialog.showOpenDialog(win!, {
-      title: 'Pilih musik latar',
+      title: effect ? 'Pilih efek suara' : 'Pilih musik latar',
       filters: [{ name: 'Audio', extensions: ['mp3', 'wav', 'm4a', 'ogg'] }],
       properties: ['openFile']
     })
     if (res.canceled || !res.filePaths[0]) return null
     getProject(projectId)
     const src = res.filePaths[0]
-    const rel = `music/${randomUUID()}${extname(src).toLowerCase()}`
+    const rel = `${effect ? 'sound-effects' : 'music'}/${randomUUID()}${extname(src).toLowerCase()}`
     const abs = assetAbsPath(projectId, rel)
     mkdirSync(dirname(abs), { recursive: true })
     copyFileSync(src, abs)
     const durationMs = await probeDurationMs(abs).catch(() => null)
+    if (effect && (!durationMs || durationMs <= 0)) throw new Error('Durasi efek suara tidak terbaca. Coba file MP3 atau WAV lain.')
     return insertAsset({
       projectId,
-      kind: 'music',
+      kind: effect ? 'audio' : 'music',
       provider: 'local',
       prompt: src.split(/[\\/]/).pop() ?? 'musik',
       localPath: rel,
-      durationMs
+      durationMs,
+      ...(effect ? { meta: { soundEffect: true } } : {})
     })
-  })
+  }
+  handle('assets:pickMusic', (projectId: string) => pickAudio(projectId, false))
+  handle('assets:pickSoundEffect', (projectId: string) => pickAudio(projectId, true))
 
   handle('assets:importClip', async (clipId: string, kind: 'image' | 'video', shotId?: string) => {
     const video = kind === 'video'

@@ -46,6 +46,50 @@ async function main() {
   const sharedFile = path.join(work, 'shared-animation.cjs')
   await esbuild.build({ entryPoints: [path.join(repo, 'src/shared/animation.ts')], outfile: sharedFile, bundle: true, platform: 'node', format: 'cjs' })
   const { hasAnimationVisual, animationPoster } = require(sharedFile)
+  const idea = { title: 'Partikel garam', reason: 'Gerakan partikel memperjelas penjelasan.', direction: 'Perlihatkan partikel menyebar di dalam air, lalu tahan hasilnya.' }
+  await check('animation ideas use the selected picture duration without jobs, rendering or writes', async () => {
+    const originalGenerate = global.__animationGenerate
+    currentClip.visualPrompt = 'Primary picture'
+    currentClip.shots = [{ id: 'shot2', prompt: 'A glass of water', imageAssetId: null, videoAssetId: null, motionType: 'camera' }]
+    const before = JSON.stringify(currentClip)
+    global.__animationGenerate = async options => {
+      const context = JSON.parse(options.prompt)
+      assert.equal(options.name, 'animation_ideas')
+      assert.equal(context.visualDescription, 'A glass of water')
+      assert.equal(context.durationSeconds, 2)
+      assert.match(options.system, /Indonesian/)
+      assert.match(options.system, /Never invent measurements/)
+      return { ideas: [idea] }
+    }
+    assert.deepEqual(await core.recommendAnimationIdeas('clip', 'shot2'), [idea])
+    assert.equal(JSON.stringify(currentClip), before)
+    assert.equal(currentJob, null); assert.equal(renders, 0); assert.equal(assets.length, 0); assert.equal(attachments.length, 0)
+    global.__animationGenerate = originalGenerate; reset()
+  })
+  await check('animation ideas reject invalid targets and ignore empty, duplicate and oversized ideas', async () => {
+    const originalGenerate = global.__animationGenerate
+    let calls = 0
+    global.__animationGenerate = async () => { calls++; return { ideas: [null, {}, { ...idea, direction: ' ' }, { ...idea, direction: 'x'.repeat(2001) }, idea, idea] } }
+    await assert.rejects(core.recommendAnimationIdeas('', null))
+    await assert.rejects(core.recommendAnimationIdeas('clip', 'missing'))
+    currentClip.durationMs = 61000
+    await assert.rejects(core.recommendAnimationIdeas('clip'))
+    assert.equal(calls, 0); reset()
+    assert.deepEqual(await core.recommendAnimationIdeas('clip'), [idea])
+    global.__animationGenerate = async () => ({ ideas: [] })
+    await assert.rejects(core.recommendAnimationIdeas('clip'), /belum memberikan ide/)
+    global.__animationGenerate = originalGenerate; reset()
+  })
+  await check('failed or stale animation recommendations never replace media', async () => {
+    const originalGenerate = global.__animationGenerate
+    global.__animationGenerate = async () => { currentClip.narration += ' Updated'; return { ideas: [idea] } }
+    await assert.rejects(core.recommendAnimationIdeas('clip'), /berubah/)
+    assert.equal(currentJob, null); assert.equal(renders, 0); assert.equal(attachments.length, 0); reset()
+    global.__animationGenerate = async () => { throw Error('AI unavailable') }
+    await assert.rejects(core.recommendAnimationIdeas('clip'), /AI unavailable/)
+    assert.equal(attachments.length, 0)
+    global.__animationGenerate = originalGenerate; reset()
+  })
   await check('bad code, invalid targets and unsupported durations fail before rendering', async () => {
     for (const code of [null, {}, { code: '' }, { code: 'x'.repeat(40001) }]) assert.throws(() => core.animationCode(code))
     assert.equal(core.animationCode({ title: 'Test', code: '```js\nctx.fillRect(0,0,w,h);\n```' }).code, 'ctx.fillRect(0,0,w,h);')
@@ -107,6 +151,24 @@ async function main() {
     assert.equal(attachments.length, 1)
     global.__animationGenerate = originalGenerate; reset()
   })
+  await check('explainer art direction and actual narration timing reach code; style edits reject stale work', async () => {
+    const originalGenerate = global.__animationGenerate
+    currentProject.editor = { explainer: { style: 'notebook' } }
+    currentClip.audioAssetId = 'audio'
+    currentAudio = { prompt: clip.narration, durationMs: 4000, meta: { words: [{ text:'Garam',start:0,end:0.5 },{ text:'larut',start:1,end:1.5 },{ text:'dalam',start:2,end:2.4 },{ text:'air.',start:3,end:3.6 }] } }
+    global.__animationGenerate = async options => {
+      assert.match(options.system, /Original editorial notebook/)
+      assert.match(options.system, /ctx.measureText/)
+      const request = JSON.parse(options.prompt)
+      assert.equal(request.narrationCues.timing, 'caption-words')
+      assert.equal(request.narrationCues.cues[0].end, 3.6)
+      currentProject.editor.explainer.style = 'diagram'
+      return originalGenerate(options)
+    }
+    core.generateAnimation('clip', ''); await assert.rejects(task(ctx()), /berubah/)
+    assert.equal(renders, 0); assert.equal(attachments.length, 0)
+    global.__animationGenerate = originalGenerate; reset()
+  })
   await check('cancellation and failed media verification leave the original clip untouched', async () => {
     const context = ctx(); core.generateAnimation('clip', '');
     const controller = new AbortController(); context.signal = controller.signal; controller.abort()
@@ -114,6 +176,46 @@ async function main() {
     const originalProbe = global.__animationProbeSize; global.__animationProbeSize = async () => null
     core.generateAnimation('clip', ''); await assert.rejects(task(ctx()), /tidak sesuai/)
     assert.equal(attachments.length, 0); global.__animationProbeSize = originalProbe; reset()
+  })
+  await check('cut-out plans persist validated layer data and render without another AI request', async () => {
+    reset(); currentProject.editor={explainer:{style:'cutout',scenes:3}}
+    const originalGenerate=global.__animationGenerate
+    let calls=0
+    global.__animationGenerate=async options=>{
+      calls++;assert.equal(options.name,'motion_scene')
+      const context=JSON.parse(options.prompt)
+      assert.equal(context.duration,4);assert(context.narrationCues.cues.length)
+      return require('./fixtures/cutout-scene.cjs')(4,1000,562.5)
+    }
+    assert.throws(()=>core.generateAnimation('clip',''),/rencana layer/)
+    const draft=await core.planAnimationScene('clip','Penampang')
+    assert.equal(core.getAnimationDraft('clip').scene.layers.length,11)
+    assert.equal(core.getAnimationDraft('clip').stale,false)
+    const edited=structuredClone(draft);edited.scene.layers[0].transform.x=30
+    core.saveAnimationDraft('clip',edited)
+    assert.equal(core.getAnimationDraft('clip').scene.layers[0].transform.x,30)
+    core.generateAnimation('clip','Penampang',null,edited);await task(ctx())
+    assert.equal(calls,1);assert.equal(attachments.length,1)
+    const spec=JSON.parse(fs.readFileSync(global.__animationPath('project',assets[0].meta.animation.codePath),'utf8'))
+    assert.equal(spec.scene.layers[0].transform.x,30);assert(spec.code.includes('drawMotionScene'))
+    global.__animationGenerate=originalGenerate;reset()
+  })
+  await check('cut-out plans refuse stale sources, bad hierarchy and mismatched dimensions before writes', async () => {
+    currentProject.editor={explainer:{style:'cutout'}}
+    const originalGenerate=global.__animationGenerate
+    global.__animationGenerate=async()=>require('./fixtures/cutout-scene.cjs')(4,1000,562.5)
+    const draft=await core.planAnimationScene('clip','')
+    const invalid=structuredClone(draft);invalid.scene.layers[0].parentId='tree'
+    assert.throws(()=>core.saveAnimationDraft('clip',invalid))
+    invalid.scene=structuredClone(draft.scene);invalid.scene.height=1000
+    assert.throws(()=>core.saveAnimationDraft('clip',invalid),/Format atau durasi/)
+    currentClip.narration+=' Edited'
+    assert.equal(core.getAnimationDraft('clip').stale,true)
+    assert.throws(()=>core.generateAnimation('clip','',null,draft),/berubah/)
+    assert.equal(currentJob,null);assert.equal(attachments.length,0)
+    global.__animationGenerate=async()=>{currentClip.narration+=' Again';return require('./fixtures/cutout-scene.cjs')(4,1000,562.5)}
+    await assert.rejects(core.planAnimationScene('clip',''),/berubah/)
+    global.__animationGenerate=originalGenerate;reset()
   })
   if (process.argv.includes('--render')) {
     const rendererBundle = path.join(work, 'renderer.cjs')

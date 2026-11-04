@@ -24,6 +24,8 @@ const EDITOR_KEYS: (keyof PresetEditor)[] = [
   'captionHighlight',
   'captionBg',
   'musicVolumeDb',
+  'musicFadeInMs',
+  'musicFadeOutMs',
   'duckMusic',
   'voiceVolumeDb',
   'voiceFx'

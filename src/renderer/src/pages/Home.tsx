@@ -2,12 +2,15 @@ import { useEffect, useMemo, useState } from 'react'
 import { AlertTriangle, ArrowRight, Copy, FolderOpen, MoreHorizontal, Plus, Search, SlidersHorizontal, Trash2 } from 'lucide-react'
 import { DURATIONS, LANGUAGES, llmKeyOf, llmName } from '@shared/models'
 import { getStyle } from '@shared/styles'
-import type { ApiProvider, AppSettings, AspectRatio, ChannelPreset, KeyStatus, ProjectStatus, ProjectSummary, TtsProvider } from '@shared/types'
+import { affiliateBriefError, emptyAffiliateBrief, MAX_PRODUCT_PHOTOS } from '@shared/affiliate'
+import type { ApiProvider, AppSettings, AspectRatio, ChannelPreset, KeyStatus, PickedProductPhoto, ProjectStatus, ProjectSummary, TtsProvider } from '@shared/types'
 import { Logo } from '../components/Logo'
+import { AffiliateBriefFields } from '../components/AffiliateBriefFields'
+import { ProductPhotoPicker } from '../components/ProductPhotoPicker'
 import { Select, type SelectOption } from '../components/Select'
 import { StyleSwatch } from '../components/StyleArt'
 import { StyleMenu } from '../components/StyleMenu'
-import { Badge, Button, Chip, IconButton, Menu, confirmDialog, cx } from '../components/ui'
+import { Badge, Button, Chip, IconButton, Menu, Segmented, confirmDialog, cx } from '../components/ui'
 import { errorText, mmss, relativeTime } from '../lib/format'
 import { TTS_NAMES, ttsReadiness, usableTts } from '../lib/keys'
 import { useApp } from '../store/app'
@@ -51,6 +54,10 @@ export function Home() {
   const [filter, setFilter] = useState<(typeof FILTERS)[number]['id']>('all')
   const [query, setQuery] = useState('')
   const [synopsis, setSynopsis] = useState('')
+  const [kind, setKind] = useState<'story' | 'affiliate'>('story')
+  const [affiliate, setAffiliate] = useState(emptyAffiliateBrief)
+  const [productPhotos, setProductPhotos] = useState<PickedProductPhoto[]>([])
+  const [storyFormat, setStoryFormat] = useState({ durationSec: 60, aspectRatio: '16:9' as AspectRatio, styleId: 'stickman' })
   const [durationSec, setDurationSec] = useState(60)
   const [language, setLanguage] = useState('id')
   const [aspectRatio, setAspectRatio] = useState<AspectRatio>('16:9')
@@ -59,6 +66,21 @@ export function Home() {
   const [creating, setCreating] = useState(false)
   const [presets, setPresets] = useState<ChannelPreset[]>([])
   const [presetId, setPresetId] = useState('')
+
+  const pickKind = (value: 'story' | 'affiliate'): void => {
+    if (value === kind) return
+    if (value === 'affiliate') {
+      setStoryFormat({ durationSec, aspectRatio, styleId })
+      setDurationSec(30)
+      setAspectRatio('9:16')
+      setStyleId('cinematic')
+    } else {
+      setDurationSec(storyFormat.durationSec)
+      setAspectRatio(storyFormat.aspectRatio)
+      setStyleId(storyFormat.styleId)
+    }
+    setKind(value)
+  }
 
   /** A preset fills the composer at once, so the user sees (and can still change) what it sets. */
   const pickPreset = (id: string): void => {
@@ -143,9 +165,14 @@ export function Home() {
   }, [projects, filter, query])
 
   const start = async (): Promise<void> => {
+    if (creating) return
+    if (kind === 'affiliate') {
+      const error = affiliateBriefError(affiliate)
+      if (error) { toast('error', error); return }
+    }
     setCreating(true)
     try {
-      const b = await window.api.projects.create({ synopsis, durationSec, language, aspectRatio, styleId, ttsProvider: tts, presetId: presetId || undefined })
+      const b = await window.api.projects.create({ synopsis, durationSec, language, aspectRatio, styleId, ttsProvider: tts, presetId: presetId || undefined, ...(kind === 'affiliate' ? { affiliate, affiliatePhotoIds: productPhotos.map((p) => p.id) } : {}) })
       go({ name: 'project', id: b.project.id })
     } catch (e) {
       toast('error', errorText(e))
@@ -213,19 +240,28 @@ export function Home() {
           <div>
             <h1 className="font-display text-[46px] font-bold leading-[1.08] tracking-[-0.025em]">Mau bikin video apa hari ini?</h1>
             <p className="mt-3 text-[17px] text-ink-2">
-              Tulis idenya. AI menyusun klip, naskah, dan suaranya, lalu kamu tinggal merapikan di editor.
+              {kind === 'affiliate' ? 'Kenalkan produkmu. AI menyusun pembuka, manfaat, demonstrasi, dan ajakan membeli.' : 'Tulis idenya. AI menyusun klip, naskah, dan suaranya, lalu kamu tinggal merapikan di editor.'}
             </p>
           </div>
           <div className="flex flex-col gap-3 rounded-[18px] border-[1.5px] border-ink bg-surface py-5 pl-6 pr-5 shadow-ink-lg">
+            <Segmented value={kind} onChange={pickKind} options={[{ id: 'story', label: 'Cerita / edukasi' }, { id: 'affiliate', label: 'Video affiliate' }]} className="self-start" />
+            {kind === 'affiliate' && <>
+              <ProductPhotoPicker photos={productPhotos} disabled={creating} onAdd={async () => {
+                const picked = await window.api.affiliate.pickPhotos()
+                setProductPhotos((current) => [...current, ...picked].slice(0, MAX_PRODUCT_PHOTOS))
+              }} onRemove={(id) => setProductPhotos((current) => current.filter((p) => p.id !== id))} onPrimary={(id) => setProductPhotos((current) => [...current.filter((p) => p.id === id), ...current.filter((p) => p.id !== id)])} />
+              <AffiliateBriefFields value={affiliate} onChange={setAffiliate} />
+            </>}
             <label htmlFor="ide" className="text-[13px] font-semibold text-ink-2">
-              Ide cerita atau sinopsis
+              {kind === 'affiliate' ? 'Arahan tambahan (opsional)' : 'Ide cerita atau sinopsis'}
             </label>
             <textarea
               id="ide"
-              rows={3}
+              rows={kind === 'affiliate' ? 2 : 3}
+              maxLength={4000}
               value={synopsis}
               onChange={(e) => setSynopsis(e.target.value)}
-              placeholder="Contoh: Gajah Mada bersumpah tidak akan menikmati palapa sebelum Nusantara bersatu. Para menteri menertawakannya, tapi dia membuktikannya…"
+              placeholder={kind === 'affiliate' ? 'Contoh: gaya santai, buka dengan masalah membawa botol yang merepotkan, fokus ke bentuk dan cara pakainya.' : 'Contoh: Gajah Mada bersumpah tidak akan menikmati palapa sebelum Nusantara bersatu. Para menteri menertawakannya, tapi dia membuktikannya…'}
               className="resize-none bg-transparent text-lg leading-relaxed outline-none placeholder:text-muted/70"
             />
             <div className="flex flex-wrap items-center gap-2 border-t border-dashed border-line pt-3.5">
@@ -284,7 +320,7 @@ export function Home() {
               </Button>
             </div>
           </div>
-          <div className="flex flex-wrap items-center gap-2 text-[13px] text-ink-2">
+          {kind === 'story' && <div className="flex flex-wrap items-center gap-2 text-[13px] text-ink-2">
             <span>Coba ide ini:</span>
             {SUGGESTIONS.map((s) => (
               <button
@@ -296,7 +332,7 @@ export function Home() {
                 {s}
               </button>
             ))}
-          </div>
+          </div>}
         </div>
 
         <section className="mx-auto flex max-w-[1280px] flex-col gap-[18px] px-12 pb-12 pt-11">

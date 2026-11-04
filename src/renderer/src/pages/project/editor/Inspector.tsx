@@ -33,6 +33,8 @@ import { UNKNOWN_AUDIO_MS, useAudition, useCaptionUi, useTimeline } from './engi
 import { OverlayPanel } from './OverlayPanel'
 import { TransitionPanel } from './TransitionPanel'
 import { AnimationMaker } from '../AnimationMaker'
+import { FadeControl, SoundEffectsPanel } from './SoundEffectsPanel'
+import { useSoundEffectUi } from './engine'
 
 /** 'transisi' has no button on the rail; it opens from the round buttons between clips on the timeline. */
 export type InspectorTab = 'klip' | 'suara' | 'caption' | 'overlay' | 'musik' | 'transisi'
@@ -846,9 +848,10 @@ function MusicPromptSection() {
   )
 }
 
-function MusicTab() {
+function MusicTab({ total }: { total: number }) {
   const { project, assets, updateEditor } = useProject()
   const { toast } = useApp()
+  const musicControls = useRef<HTMLDivElement>(null)
   if (!project) return null
   const e = project.editor
   const music = e.musicAssetId ? assets[e.musicAssetId] : null
@@ -865,6 +868,15 @@ function MusicTab() {
   }
   return (
     <>
+      <div className="flex items-center justify-between border-b border-line px-[18px] py-3">
+        <span className="text-sm font-semibold">Musik & efek suara</span>
+        <button type="button" className="text-xs text-accent" onClick={() => {
+          useSoundEffectUi.getState().select(null)
+          musicControls.current?.scrollIntoView({ block: 'start' })
+        }}>Pilih musik</button>
+      </div>
+      <SoundEffectsPanel total={total} />
+      <div ref={musicControls} />
       <MusicPromptSection />
       <Section title="Musik latar">
         {music ? (
@@ -912,6 +924,9 @@ function MusicTab() {
             </div>
             <Switch on={e.duckMusic} onChange={(v) => updateEditor({ duckMusic: v })} label="Kecilkan musik saat narasi" />
           </div>
+          <FadeControl label="Fade masuk musik" value={e.musicFadeInMs ?? 0} onChange={(musicFadeInMs) => updateEditor({ musicFadeInMs })} />
+          <FadeControl label="Fade keluar musik" value={e.musicFadeOutMs ?? 2000} onChange={(musicFadeOutMs) => updateEditor({ musicFadeOutMs })} />
+          <p className="text-xs leading-relaxed text-muted">Fade mengikuti awal dan akhir potongan musik di timeline. Durasi fade otomatis dibatasi jika potongannya lebih pendek.</p>
         </Section>
       )}
     </>
@@ -1007,7 +1022,7 @@ export function Inspector({
       {tab === 'suara' && (clip ? <VoiceTab clip={clip} index={index} /> : <p className="p-5 text-sm text-muted">Pilih suara klip di timeline.</p>)}
       {tab === 'caption' && <CaptionTab />}
       {tab === 'overlay' && <OverlayPanel total={total} />}
-      {tab === 'musik' && <MusicTab />}
+      {tab === 'musik' && <MusicTab total={total} />}
       {tab === 'transisi' && <TransitionView id={transitionId} />}
     </aside>
   )
