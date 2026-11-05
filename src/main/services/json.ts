@@ -1,3 +1,8 @@
+/** Callers that can split work may recover without treating billing or transport errors as truncation. */
+export class OutputLimitError extends Error {
+  readonly code = 'LLM_OUTPUT_LIMIT'
+}
+
 /** Pulls a JSON object out of a model reply that may contain think tags, code fences or prose. */
 export function extractJson(text: string): unknown {
   let t = text.replace(/<think>[\s\S]*?<\/think>/gi, '').trim()

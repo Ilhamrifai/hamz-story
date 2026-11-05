@@ -1,6 +1,6 @@
 import type { KeyTestResult, ModelOption } from '@shared/types'
 import { getSecret } from '../secrets'
-import { extractJson } from './json'
+import { extractJson, OutputLimitError } from './json'
 import type { VisionImage } from './vision'
 
 const BASE = 'https://api.anthropic.com/v1'
@@ -169,7 +169,7 @@ export async function generateJson(model: string, request: { system: string; pro
       if (mode !== 'plain' && error instanceof AnthropicError && error.status === 400 && /output_config|json_schema|schema|tool_choice|tools|structured|unsupported|not supported|extra inputs/i.test(error.detail)) continue
       throw error
     }
-    if (reply.reason === 'max_tokens') throw new Error(`Jawaban Claude terpotong pada batas ${maxTokens.toLocaleString('id-ID')} token untuk satu respons. Ini bukan pesan saldo habis. Sederhanakan arahan atau pilih model lain.`)
+    if (reply.reason === 'max_tokens') throw new OutputLimitError(`Jawaban Claude terpotong pada batas ${maxTokens.toLocaleString('id-ID')} token untuk satu respons. Ini bukan pesan saldo habis. Sederhanakan arahan atau pilih model lain.`)
     if (reply.reason === 'refusal') throw new Error('Claude menolak permintaan ini. Sesuaikan ide lalu coba lagi.')
     if (!['end_turn', 'tool_use', 'stop_sequence'].includes(reply.reason ?? '')) throw new Error('Claude belum menyelesaikan jawaban. Coba lagi.')
     if (mode === 'tool' && reply.tool && typeof reply.tool === 'object' && !Array.isArray(reply.tool)) return reply.tool

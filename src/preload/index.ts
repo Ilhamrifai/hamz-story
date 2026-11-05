@@ -22,7 +22,8 @@ const api: StudioApi = {
     pickReferenceVideo: call('affiliate:pickReferenceVideo'),
     analyzeReference: call('affiliate:analyzeReference'),
     cancelReference: call('affiliate:cancelReference'),
-    applyReference: call('affiliate:applyReference')
+    applyReference: call('affiliate:applyReference'),
+    saveReferenceGuide: call('affiliate:saveReferenceGuide')
   },
   projects: {
     list: call('projects:list'),
@@ -83,6 +84,7 @@ const api: StudioApi = {
   clips: {
     animationDraft: call('clips:animationDraft'),
     saveAnimationDraft: call('clips:saveAnimationDraft'),
+    adaptAnimationDraft: call('clips:adaptAnimationDraft'),
     split: call('clips:split'),
     detachVoice: call('clips:detachVoice'),
     copyVisual: call('clips:copyVisual'),
@@ -100,6 +102,7 @@ const api: StudioApi = {
     importVideos: call('flow:importVideos')
   },
   assets: {
+    removeVersion: call('assets:removeVersion'),
     setActive: call('assets:setActive'),
     setWords: call('assets:setWords'),
     pickMusic: call('assets:pickMusic'),

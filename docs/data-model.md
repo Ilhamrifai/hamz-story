@@ -34,6 +34,9 @@ efek yang bertumpuk dengan adegan terpilih beserta offset sumbernya.
 
 Relasi `project_id` memakai `ON DELETE CASCADE`. Tidak ada foreign key antara klip dan aset; klip menunjuk aset
 lewat `image_asset_id`, `video_asset_id`, `audio_asset_id`. Aset lama tetap tersimpan sebagai riwayat versi.
+`Asset.meta.hiddenFromVersions` menandai versi media utama yang dihapus dari pemilih Storyboard. Baris dan
+berkas tetap tersedia untuk referensi yang sudah ada; kandidat versi/Shorts mengabaikan tanda tersebut.
+Penghapusan memperbarui metadata, media aktif dan sampul secara transaksional, tanpa migrasi tambahan.
 
 ## Migrasi
 

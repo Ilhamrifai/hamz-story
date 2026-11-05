@@ -4,7 +4,7 @@ import { copyFileSync, existsSync, mkdirSync, readFileSync, statSync } from 'nod
 import { dirname, extname } from 'node:path'
 import ffmpegStatic from 'ffmpeg-static'
 import { affiliateBriefError, affiliateContext } from '@shared/affiliate'
-import { referenceBriefRevision, referenceLimits, referenceRanges, type ReferenceShot, type ReferenceShotEdit, type VideoReferenceAnalysis } from '@shared/videoReference'
+import { referenceBriefRevision, referenceLimits, referenceRanges, type ReferenceGuideEdit, type ReferenceShot, type ReferenceShotEdit, type VideoReferenceAnalysis } from '@shared/videoReference'
 import type { Asset, Project, ProjectBundle } from '@shared/types'
 import { emit } from './events'
 import { assetAbsPath, binPath } from './paths'
@@ -176,6 +176,33 @@ export function analyzeReferenceVideo(projectId: string): Promise<Asset> {
 }
 
 export function cancelReferenceAnalysis(projectId: string): void { running.get(projectId)?.controller.abort() }
+
+/** Save only creative guide edits; timestamps, extracted frames and original observations remain evidence. */
+export function saveReferenceGuide(projectId: string, input: ReferenceGuideEdit): Asset {
+  const { project, source } = sourceOf(projectId)
+  if (project.editor.affiliate || !project.editor.explainer) throw new Error('Arahan animasi tersedia di mode Penjelasan objek.')
+  if (running.has(projectId)) throw new Error('Tunggu analisis selesai sebelum menyimpan arahan.')
+  const analysis = analysisOf(source)
+  if (!analysis || !input || input.analysisId !== analysis.id || input.editVersion !== (analysis.editVersion ?? 0)
+    || analysis.revision !== referenceBriefRevision(project)) throw new Error('Analisis atau arahan sudah berubah. Buka ulang panel referensi untuk versi terbaru.')
+  if (!Array.isArray(input.shots) || input.shots.length !== analysis.shots.length || new Set(input.shots.map((s) => s?.id)).size !== input.shots.length
+    || !Array.isArray(input.selectedShotIds) || !input.selectedShotIds.length || new Set(input.selectedShotIds).size !== input.selectedShotIds.length
+    || input.selectedShotIds.some((id) => !analysis.shots.some((s) => s.id === id))) throw new Error('Pilih minimal satu adegan referensi dan periksa arahan yang disimpan.')
+  const shots = analysis.shots.map((shot) => {
+    const edit = input.shots.find((s) => s?.id === shot.id)
+    if (!edit || typeof edit.title !== 'string' || !edit.title.trim() || edit.title.length > 120
+      || typeof edit.imagePrompt !== 'string' || !edit.imagePrompt.trim() || edit.imagePrompt.length > 2400
+      || typeof edit.videoPrompt !== 'string' || !edit.videoPrompt.trim() || edit.videoPrompt.length > 2400)
+      throw new Error('Judul, komposisi pembuka, dan gerakan harus terisi dalam batas panjangnya.')
+    return { ...shot, title: edit.title.trim(), imagePrompt: edit.imagePrompt.trim(), videoPrompt: edit.videoPrompt.trim(), narration: '' }
+  })
+  const selectedShotIds = analysis.shots.filter((s) => input.selectedShotIds.includes(s.id)).map((s) => s.id)
+  if (JSON.stringify(shots) === JSON.stringify(analysis.shots) && JSON.stringify(selectedShotIds) === JSON.stringify(analysis.selectedShotIds ?? analysis.shots.map((s) => s.id))) return source
+  updateAssetMeta(source.id, { ...source.meta, referenceAnalysis: { ...analysis, editVersion: (analysis.editVersion ?? 0) + 1, selectedShotIds, shots } })
+  const saved = getAsset(source.id)!
+  emit.asset(saved)
+  return saved
+}
 
 export function applyReferenceShots(projectId: string, analysisId: string, edits: ReferenceShotEdit[]): ProjectBundle {
   const { project, source } = sourceOf(projectId)

@@ -84,10 +84,11 @@ import * as openaiImage from './services/openaiImage'
 import { generateFactCheck, generateHooks, generateScript, generateVisuals, generateMusicPrompt, generateThumbnailIdeas } from './story'
 import { assetDataUrl, importThumbnailBackground, saveThumbnail } from './thumbnail'
 import { removeThumbnailBackground } from './thumbnailCutout'
+import { removeMediaVersion } from './mediaVersions'
 import { isIsolatedRenderer } from './isolatedRenderer'
-import { generateAnimation, recommendAnimationIdeas, planAnimationScene, getAnimationDraft, saveAnimationDraft } from './animation'
+import { generateAnimation, recommendAnimationIdeas, planAnimationScene, getAnimationDraft, saveAnimationDraft, adaptAnimationDraft } from './animation'
 import { importProductPhotos, rememberProductPhotos, validateProductPhotoIds } from './affiliatePhotos'
-import { analyzeReferenceVideo, applyReferenceShots, cancelReferenceAnalysis, importReferenceVideo } from './videoReference'
+import { analyzeReferenceVideo, applyReferenceShots, cancelReferenceAnalysis, importReferenceVideo, saveReferenceGuide } from './videoReference'
 
 
 type Handler = (...args: any[]) => unknown
@@ -156,6 +157,7 @@ export function registerIpc(): void {
   handle('affiliate:analyzeReference', analyzeReferenceVideo)
   handle('affiliate:cancelReference', cancelReferenceAnalysis)
   handle('affiliate:applyReference', applyReferenceShots)
+  handle('affiliate:saveReferenceGuide', saveReferenceGuide)
   handle('presets:list', () => listPresets())
   handle('voiceFx:prepare', (projectId: string) => prepareVoiceFx(projectId))
   handle('shorts:suggest', (projectId: string) => suggestShorts(projectId))
@@ -214,6 +216,7 @@ export function registerIpc(): void {
     return importThumbnailBackground(projectId, res.filePaths[0])
   })
   handle('assets:removeBackground', (assetId: string) => removeThumbnailBackground(String(assetId)))
+  handle('assets:removeVersion', removeMediaVersion)
   handle('story:visuals', (projectId: string, mode: 'missing' | 'all') => generateVisuals(projectId, mode === 'all' ? 'all' : 'missing'))
   handle('story:pictures', (clipId: string, keepFirst: boolean) => planPictures(clipId, keepFirst === true))
   handle('story:allPictures', (projectId: string, keepFirst: boolean) => planAllPictures(projectId, keepFirst === true))
@@ -227,6 +230,7 @@ export function registerIpc(): void {
   handle('story:animationPlan', planAnimationScene)
   handle('clips:animationDraft', getAnimationDraft)
   handle('clips:saveAnimationDraft', saveAnimationDraft)
+  handle('clips:adaptAnimationDraft', adaptAnimationDraft)
   handle('story:motionAdvice', recommendMotion)
 
   handle('generate:clipImage', (clipId: string, aspect?: AspectRatio) =>

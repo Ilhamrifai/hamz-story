@@ -1,5 +1,7 @@
-import { useEffect, useRef, useState } from 'react'
-import { drawMotionScene, MOTION_PROPERTIES, readMotionScene, type MotionDraft, type MotionLayer, type MotionProperty } from '@shared/motionScene'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { drawMotionScene, MOTION_PROPERTIES, readMotionScene, retimeMotionScene, type MotionDraft, type MotionLayer, type MotionProperty } from '@shared/motionScene'
+import { repairMotionFraming } from '@shared/motionLayout'
+import type { TaskProgress } from '@shared/types'
 import { Button, Field, inputCls } from '../../components/ui'
 import { Select } from '../../components/Select'
 import { errorText } from '../../lib/format'
@@ -14,23 +16,28 @@ export function MotionScenePanel({ clipId, shotId, source, direction, disabled, 
 }) {
   const [draft, setDraft] = useState<MotionDraft | null>(null)
   const [planning, setPlanning] = useState(false)
+  const [adapting, setAdapting] = useState(false)
+  const [progress, setProgress] = useState<TaskProgress | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [saved, setSaved] = useState('')
   const [selected, setSelected] = useState('')
   const [property, setProperty] = useState<MotionProperty>('x')
   const [time, setTime] = useState(0)
   const [playing, setPlaying] = useState(false)
+  const [framingUndo, setFramingUndo] = useState<MotionDraft | null>(null)
   const canvas = useRef<HTMLCanvasElement>(null)
   const version = useRef(0)
   const dirty = useRef(false)
   const elapsed = useElapsed(planning)
   const scene = draft?.scene
+  const framing = useMemo(() => scene ? repairMotionFraming(scene) : null, [scene])
   const layer = scene?.layers.find((l) => l.id === selected) ?? scene?.layers[0]
-  const locked = disabled || planning || !!draft?.stale
+  const locked = disabled || planning || adapting || !!draft?.stale
+  const repairLocked = disabled || planning || adapting || (!!draft?.stale && !draft.canAdapt)
 
   useEffect(() => {
     const token = ++version.current
-    dirty.current = false; setPlanning(false); setPlaying(false); setDraft(null); onDraft(null); setSaved(''); setError(null)
+    dirty.current = false; setPlanning(false); setAdapting(false); setProgress(null); setPlaying(false); setFramingUndo(null); setDraft(null); onDraft(null); setSaved(''); setError(null)
     void window.api.clips.animationDraft(clipId, shotId).then((value) => {
       if (version.current !== token) return
       setDraft(value); onDraft(value?.stale ? null : value)
@@ -38,6 +45,10 @@ export function MotionScenePanel({ clipId, shotId, source, direction, disabled, 
     }).catch((e) => { if (version.current === token) setError(errorText(e)) })
     return () => { version.current++ }
   }, [clipId, shotId, source])
+
+  useEffect(() => window.api.on.progress((value) => {
+    if (value.task === 'animationPlan' && value.clipId === clipId && value.shotId === shotId) setProgress(value)
+  }), [clipId, shotId])
 
   useEffect(() => {
     if (!draft || draft.stale || !dirty.current) return
@@ -72,9 +83,9 @@ export function MotionScenePanel({ clipId, shotId, source, direction, disabled, 
   }, [playing, scene])
 
   const plan = async (): Promise<void> => {
-    if (planning || disabled) return
+    if (planning || adapting || disabled) return
     const token = ++version.current
-    setPlanning(true); setError(null); setPlaying(false); onDraft(null)
+    setPlanning(true); setProgress(null); setError(null); setPlaying(false); setFramingUndo(null); onDraft(null)
     try {
       await useProject.getState().flush()
       if (useProject.getState().saveState === 'error' || !await flushShots(clipId)) throw new Error('Simpan perubahan klip dulu, lalu susun rencana lagi.')
@@ -89,8 +100,24 @@ export function MotionScenePanel({ clipId, shotId, source, direction, disabled, 
     try {
       const next = structuredClone(draft)
       change(next); next.scene = readMotionScene(next.scene)
-      dirty.current = true; setDraft(next); onDraft(next); setError(null)
+      dirty.current = true; setDraft(next); onDraft(next); setError(null); setFramingUndo(null)
     } catch (e) { setError(errorText(e)) }
+  }
+  const adapt = async (repairFraming: boolean): Promise<void> => {
+    if (!draft || repairLocked) return
+    const previous = draft, token = ++version.current
+    setAdapting(true); setError(null); setPlaying(false); onDraft(null)
+    try {
+      await useProject.getState().flush()
+      if (useProject.getState().saveState === 'error' || !await flushShots(clipId)) throw new Error('Simpan perubahan klip dulu, lalu coba lagi.')
+      if (version.current !== token) return
+      if (typeof window.api.clips.adaptAnimationDraft !== 'function') throw new Error('Tutup dan buka ulang Bang Story untuk memuat perbaikan penyesuaian durasi.')
+      const value = await window.api.clips.adaptAnimationDraft(clipId, previous.revision, shotId, repairFraming)
+      if (version.current !== token) return
+      dirty.current = false; setDraft(value); onDraft(value); setSaved('Rencana disesuaikan dan tersimpan'); setTime(0)
+      setFramingUndo(repairFraming ? { ...value, scene: retimeMotionScene(previous.scene, value.scene.duration) } : null)
+    } catch (e) { if (version.current === token) setError(errorText(e)) }
+    finally { if (version.current === token) setAdapting(false) }
   }
   const patchLayer = (change: (next: MotionLayer) => void): void => edit((next) => {
     const target = next.scene.layers.find((l) => l.id === layer?.id)
@@ -100,10 +127,22 @@ export function MotionScenePanel({ clipId, shotId, source, direction, disabled, 
     <Field label={label}><input aria-label={label} type="number" className={inputCls} value={Math.round(value * 1000) / 1000} min={min} max={max} step={step} disabled={locked} onChange={(e) => { if (e.target.value !== '') update(Number(e.target.value)) }} /></Field>
 
   return <section className="flex min-w-0 flex-col gap-3 rounded-xl border border-line p-3" aria-label="Layer dan keyframe animasi">
-    <div className="flex flex-wrap items-center justify-between gap-2"><span className="text-sm font-semibold">Layer dan keyframe</span><Button size="sm" disabled={disabled} loading={planning} onClick={() => void plan()}>{planning ? `Menyusun layer · ${elapsed || '0:00'}` : draft ? 'Susun ulang dengan AI' : 'Susun rencana layer'}</Button></div>
-    <p className="text-xs text-muted">AI menyiapkan ilustrasi vektor terpisah, gerak kamera dan jalur. Tinjau atau ubah rencananya sebelum render. Penyusunan memakai kuota AI; pratinjau berjalan lokal tanpa suara.</p>
-    {draft?.stale && <p role="alert" className="text-xs text-sun-ink">Naskah, gaya, durasi, atau visual berubah. Susun ulang rencana agar cocok dengan klip terbaru.</p>}
+    <div className="flex flex-wrap items-center justify-between gap-2"><span className="text-sm font-semibold">Layer dan keyframe</span><Button size="sm" disabled={disabled || adapting} loading={planning} onClick={() => void plan()}>{planning ? `Menyusun layer · ${elapsed || '0:00'}` : draft ? 'Susun ulang dengan AI' : 'Susun rencana layer'}</Button></div>
+    <p className="text-xs text-muted">AI menyusun desain visual, lalu ilustrasi dan gerak per tahap. Satu bagian dapat berisi detail wajah, pakaian, warna, dan kurva. Setiap tahap memakai kuota AI dan tersimpan agar bisa dilanjutkan. Tinjau pratinjau sebelum render.</p>
+    {planning && <div role="status" aria-label="Progres rencana layer" className="flex flex-col gap-1 text-xs text-muted">
+      <span>{progress?.message ?? 'Menyiapkan rencana layer…'}</span>
+      {progress && progress.total > 0 && <progress aria-label="Layer selesai" className="h-1.5 w-full accent-accent" value={progress.done} max={progress.total} />}
+    </div>}
+    {draft?.stale && (draft.canAdapt ? <div role="status" className="flex flex-wrap items-center gap-2 text-xs text-sun-ink">
+      <p>Durasi atau sumber media berubah. Rencana ini bisa dipakai lagi tanpa AI; waktu keyframe disesuaikan secara proporsional. Tinjau geraknya setelah penyesuaian.</p>
+      {!framing?.groupIds.length && <Button size="sm" disabled={repairLocked} loading={adapting} onClick={() => void adapt(false)}>Sesuaikan durasi</Button>}
+    </div> : <p role="alert" className="text-xs text-sun-ink">Naskah, gaya, format, visual, atau referensi berubah. Klik Susun ulang dengan AI untuk memperbarui rencana.</p>)}
     {scene && <>
+      {!!framing?.groupIds.length && <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-sun-soft p-2.5" role="status" aria-label="Perbaikan framing animasi">
+        <p className="min-w-0 flex-1 text-xs text-sun-ink">Pivot grup menggeser sebagian ilustrasi keluar layar. {draft?.stale && draft.canAdapt ? 'Rapikan framing sekaligus sesuaikan durasinya tanpa AI, lalu tinjau geraknya sebelum membuat animasi lagi.' : 'Rapikan framing, tinjau geraknya, lalu buat animasi lagi untuk memperbarui video.'}</p>
+        <Button size="sm" disabled={repairLocked} loading={adapting} onClick={() => { if (draft?.stale) { void adapt(true); return }; const before = draft; edit((next) => { next.scene = framing.scene }); setFramingUndo(before); setPlaying(false) }}>Rapikan framing</Button>
+      </div>}
+      {framingUndo && <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted"><span>Framing dirapikan secara lokal tanpa memakai kuota AI.</span><Button size="sm" disabled={locked} onClick={() => { edit((next) => { next.scene = framingUndo.scene }); setPlaying(false) }}>Urungkan framing</Button></div>}
       <div className="flex justify-center rounded-lg bg-sand p-2"><canvas ref={canvas} width={scene.width > scene.height ? 640 : 360} height={scene.width > scene.height ? 360 : 640} aria-label="Pratinjau layer animasi" className="max-h-64 max-w-full object-contain" /></div>
       <div className="flex items-center gap-2"><Button size="sm" onClick={() => { if (time >= scene.duration) setTime(0); setPlaying(!playing) }}>{playing ? 'Jeda' : 'Putar'}</Button><input aria-label="Waktu pratinjau animasi" type="range" min={0} max={scene.duration} step={0.033333} value={time} className="min-w-0 flex-1" onChange={(e) => { setPlaying(false); setTime(Number(e.target.value)) }} /><span className="text-xs tabular-nums">{time.toFixed(1)} / {scene.duration.toFixed(1)} dtk</span></div>
       <Select label="Layer yang diedit" value={layer?.id ?? ''} onChange={setSelected} options={scene.layers.map((l) => ({ value: l.id, label: l.name || l.id }))} />
@@ -137,6 +176,7 @@ export function MotionScenePanel({ clipId, shotId, source, direction, disabled, 
           <Button size="sm" onClick={() => patchLayer((l) => { l.mask = l.mask ? null : { x: 0, y: 0, width: scene.width, height: scene.height * 0.78 } })}>{layer.mask ? 'Lepas mask penampang' : 'Tambah mask penampang'}</Button>
           {layer.mask && (['x', 'y', 'width', 'height'] as const).map((p) => <div key={p}>{numeric(`Mask ${p}`, layer.mask![p], (n) => patchLayer((l) => { l.mask![p] = n }), p === 'width' || p === 'height' ? 0 : -6000)}</div>)}
           {layer.shape.kind === 'path' && <Field label="Titik jalur (JSON)"><textarea aria-label="Titik jalur" key={`points-${layer.id}`} className={inputCls} rows={3} defaultValue={JSON.stringify(layer.shape.points)} onBlur={(e) => { try { const points = JSON.parse(e.target.value); patchLayer((l) => { l.shape.points = points }) } catch { setError('Titik jalur harus berupa JSON [{"x":0,"y":0},…].') } }} /></Field>}
+          {layer.shape.kind === 'drawing' && <Field label="Detail ilustrasi (JSON)" className="col-span-2"><textarea aria-label="Detail ilustrasi" key={`elements-${layer.id}`} className={`${inputCls} resize-y py-2 text-xs`} rows={5} defaultValue={JSON.stringify(layer.shape.elements, null, 2)} onBlur={(e) => { try { const elements = JSON.parse(e.target.value); patchLayer((l) => { l.shape.elements = elements }) } catch { setError('Detail ilustrasi harus berupa daftar bentuk dan kurva yang valid.') } }} /></Field>}
           <Button size="sm" onClick={() => edit((next) => { const index = next.scene.layers.findIndex((l) => l.id === layer.id); if (index > 0) { const [item] = next.scene.layers.splice(index, 1); next.scene.layers.splice(index - 1, 0, item) } })}>Geser ke belakang</Button>
           <Button size="sm" onClick={() => edit((next) => { const index = next.scene.layers.findIndex((l) => l.id === layer.id); if (index < next.scene.layers.length - 1) { const [item] = next.scene.layers.splice(index, 1); next.scene.layers.splice(index + 1, 0, item) } })}>Geser ke depan</Button>
         </div></details>
@@ -144,5 +184,6 @@ export function MotionScenePanel({ clipId, shotId, source, direction, disabled, 
       <span className="text-[11px] text-muted">{saved}</span>
     </>}
     {error && <p role="alert" className="text-xs text-bad-ink">{error}</p>}
+    {error && !!progress?.total && <p className="text-xs text-muted">Tahap yang selesai tersimpan. Klik susun lagi dengan arahan, klip, dan model yang sama untuk melanjutkan.</p>}
   </section>
 }

@@ -88,6 +88,23 @@ Prompt meminta kode ringkas di bawah 18.000 karakter; durasi tidak menambah kode
 `max_tokens` berarti batas panjang satu jawaban, bukan saldo atau kuota akun. Jawaban terpotong tidak
 diulang otomatis karena panggilan yang gagal menghasilkan video tetap dapat dikenai biaya penyedia.
 
+Khusus rencana layer cut-out, `motionPlanner.ts` membagi kerja menjadi kerangka lalu detail maksimal tiga
+layer per respons, masing-masing meminta hingga 8.192 token (tetap mengikuti batas model lama).
+`OutputLimitError` dari Claude boleh mengecilkan kelompok detail sampai satu layer; kegagalan satu
+layer berhenti. Autentikasi/kuota/jaringan tidak memicu percobaan kelompok tambahan. Tahap valid tersimpan
+atomik dan bisa dilanjutkan dengan konteks, arahan serta model yang sama. Beberapa tahap berarti beberapa
+panggilan berbayar, termasuk jawaban terpotong. Render dari draft lengkap tidak memanggil AI kembali.
+Kerangka sekarang menyertakan `visualDesign`, termasuk proporsi dan detail karakter dari referensi, tanpa
+panggilan analisis tambahan. Layer majemuk dapat memuat beberapa bentuk/kurva berwarna sehingga detail
+statis tidak menghabiskan satu layer animasi per fitur. Batas data per layer naik dari 1.050 ke 4.500 karakter;
+keluaran lebih detail bisa memakai lebih banyak token. Jumlah layer tetap maksimal 24 pada planner.
+
+Referensi video explainer yang aktif diteruskan sebagai gambar JPEG nyata beserta arahan tersimpan, juga
+pada rekomendasi dan kode Canvas bebas. Rekomendasi/kerangka/kode menerima hingga sembilan frame dari tiga
+shot terpilih; detail layer hingga tiga frame. Model aktif harus mendukung masukan gambar dan pemrosesan
+gambar mengikuti tarifnya pada tiap tahap. Menyimpan pilihan/prompt referensi tidak memanggil AI. Analisis
+belum tersedia atau tidak cocok dengan brief, dan bukti frame hilang, ditolak sebelum panggilan model.
+
 `services/animationRender.ts` menggambar frame pada waktu eksplisit, mengirim PNG melalui pipe FFmpeg,
 dan menyimpan H.264 MP4 1080p/30 fps tanpa audio. Encoder GPU diuji dahulu, lalu CPU sebagai cadangan.
 Durasi mengikuti `plannedShots` dan kata narasi yang dipangkas, 0,3–60 detik per bagian. Kode dan spesifikasi

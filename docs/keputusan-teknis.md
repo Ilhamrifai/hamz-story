@@ -229,3 +229,76 @@ Ekspor memproses efek dalam jendela 30 detik, maksimal 8 input per proses; trim 
 agar efek yang melintasi batas tetap kontinu. Campuran float tidak dinormalisasi per kelompok. Track efek
 dicampur sesudah ducking musik, sehingga suara transisi tidak dianggap narator. Bawaan fade musik lama tetap
 0/2000 ms; pratinjau kini mengikuti fade akhir yang sebelumnya hanya diterapkan pada ekspor.
+
+### Rencana layer dibagi per tahap dan dapat dilanjutkan
+
+Seluruh geometri/keyframe dalam satu respons pernah melampaui batas 16.384 token Claude. Planner kini
+meminta kerangka komposisi/palet/hierarki dulu, kemudian maksimal tiga layer per respons. Maksimal 24 layer
+dengan data ringkas menjaga scene akhir di bawah batas validator bersama; draft lama tetap dapat diedit.
+Parent dan siklus divalidasi sebelum meminta detail. Hanya error batas keluaran yang mengecilkan kelompok
+detail; kegagalan akun, jaringan, atau validasi berhenti tanpa retry berbayar tambahan dari planner.
+
+Checkpoint terpisah dari draft lengkap memakai hash konteks, arahan, dan penyedia/model. Setiap tahap
+disimpan atomik; percobaan berikutnya melanjutkan layer yang belum selesai, termasuk setelah aplikasi
+dibuka ulang. Perubahan sumber/model diperiksa sebelum/sesudah setiap panggilan. Klik ganda untuk target
+dan konteks yang sama berbagi satu promise di proses utama. Draft lengkap diganti hanya sesudah seluruh
+scene valid; render dan pratinjau tetap memakai fungsi gambar bersama yang sama.
+
+### Pivot grup yang tidak diimbangi posisi menggeser seluruh ilustrasi
+
+Draft portrait pernah memakai kamera `(x,y)=(0,0)`, pivot `(500,860)`, kemudian grup kapal mengulang kesalahan
+yang sama. Renderer sudah mengikuti transform yang benar; mengubah urutannya akan merusak animasi valid.
+`shared/motionLayout.ts` mengukur batas gambar lewat `drawMotionScene` pada enam waktu. Kandidat perbaikan
+hanya grup berposisi nol dengan pivot besar: posisi dan nilai keyframe translasi ditambah pivot, sementara
+geometri, waktu, rotasi dan skala dipertahankan. Kandidat harus menaikkan keterlihatan dengan jelas; entrance
+translasi besar di awal dikecualikan. Ini heuristik batas geometri, bukan pemeriksaan artistik atau piksel.
+
+Planner memberi konvensi koordinat dan menerapkan perbaikan pada rencana baru. Draft lama tetap dimuat apa
+adanya sampai pengguna menekan Rapikan framing, dengan undo dan autosave. MP4 yang sudah dirender harus
+dibuat ulang dari draft; kode render dan ekspor tetap memakai aturan transform bersama yang lama.
+
+### Perubahan suara boleh menyesuaikan waktu draft tanpa memanggil AI
+
+Narasi yang dibuat setelah animasi mengubah durasi dari 18.292 menjadi 21.148 ms. Status stale sebelumnya
+mengunci semua edit, sehingga Rapikan framing tidak dapat dipakai. `getAnimationDraft` kini juga mengembalikan
+`canAdapt`: bandingkan bidang narasi, gaya, format, visual, urutan/prompt shot dan referensi pada revisi lama
+dan terkini. ID aset suara/video, trim dan waktu boleh berbeda. Revisi array lama tetap didukung.
+
+IPC `clips:adaptAnimationDraft` mengharuskan revisi draft yang masih sama, memeriksa kompatibilitas lagi di main,
+menyesuaikan waktu lewat `retimeMotionScene` di `shared/motionScene.ts`, lalu opsional merapikan framing dan menyimpan atomik
+dengan revisi terkini. Fungsi bersama mempertahankan proporsi waktu keyframe, geometri, nilai dan easing.
+Ini bukan sinkronisasi dengan kata narator. Save/render biasa tetap menolak revisi basi; perubahan isi,
+format atau gaya tidak boleh diadopsi melalui jalur ini. Undo framing mengembalikan posisi sambil mempertahankan
+waktu baru. Penyesuaian ini tidak memanggil AI dan tidak mengubah aset suara maupun MP4 yang sedang aktif.
+
+### Referensi animasi harus membawa frame dan arahan yang tersimpan
+
+Analisis MP4 sebelumnya hanya menjadi ringkasan teks untuk planner; rekomendasi dan Canvas bebas tidak
+menerimanya. Panel explainer juga belum menyimpan pilihan shot atau edit prompt. Kini `saveReferenceGuide`
+memeriksa sumber/brief/analysisId/editVersion sebelum memperbarui hanya bidang arahan dan seleksi, tanpa
+mengganti observasi, waktu atau frame. Panduan teks menyertakan komposisi pembuka dan versi agar perubahan
+tetap membatalkan draft/checkpoint walaupun deskripsi panjang perlu diringkas ke JSON maksimal 12.000 karakter.
+
+`animationReference.ts` memuat JPEG lokal dari folder video terpilih, memeriksa containment setelah realpath,
+ukuran dan signature, lalu mengirim hingga sembilan frame untuk ide/kerangka/kode dan tiga untuk detail.
+Frame hilang atau analisis basi menghentikan jalur AI sebelum memanggil penyedia. Render layer memakai
+draft valid tanpa membuka frame lagi. Sampling bersama di `shared/videoReference.ts` menjaga thumbnail dan
+batas masukan model konsisten. Bukti visual tetap merupakan acuan gaya/gerak dengan subjek dari narasi;
+MP4 tidak menyediakan layer atau keyframe aslinya.
+
+### Detail ilustrasi tidak boleh dibatasi menjadi satu primitif per layer
+
+Walaupun frame referensi sudah terkirim, batas 950 karakter dalam prompt/1.050 karakter pada validasi detail,
+16 titik jalur dan satu fill per layer menghasilkan presenter tanpa wajah dan prop poligonal sederhana.
+`MotionShape.kind='drawing'` kini menyimpan hingga 32 elemen rect/ellipse/path berwarna, dengan command jalur
+M/L/C/Q/Z bernilai numerik yang dibatasi. Tidak menerima SVG/XML, kode atau URL. Transform, opacity dan mask
+berlaku pada seluruh bagian; gerak terpisah memakai layer anak. Reveal panjang jalur tetap khusus `path`
+berbasis titik. Fungsi gambar bersama menggambar kurva/detail yang sama pada Canvas dan sandbox MP4.
+
+Scene dibatasi 120.000 karakter, 384 elemen dan 2.000 command kurva total; layer planner maksimal 4.500
+karakter sehingga 24 layer masih muat. Renderer menerima sampai 160.000 karakter untuk fungsi gambar
+bersama + data. Kode bebas dari model tetap dibatasi 40.000 karakter. Pemeriksa framing mencatat control
+points untuk batas konservatif kurva. Draft lama tanpa elements tetap valid. Hash checkpoint dinaikkan agar
+rencana sederhana lama tidak dilanjutkan dengan kontrak baru. Kerangka menetapkan visualDesign yang
+diwariskan semua batch; referensi memandu proporsi/palet/detail di atas preset generik. Ini memperluas
+kemampuan menggambar, bukan validasi bahwa hasil model live mirip referensi.

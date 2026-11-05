@@ -74,18 +74,68 @@ jaminan bahwa model menempatkan semua gerakan tepat. Render tetap maksimal 60 de
 proyek boleh terdiri dari banyak bagian dan berdurasi lebih dari satu menit.
 
 Pada gaya cut-out, lanjutkan dengan **Susun rencana layer** sebelum **Buat animasi**. AI menghasilkan
-`MotionScene` JSON (vektor rect/ellipse/path/text/group) yang divalidasi, bukan fungsi gambar bebas.
+`MotionScene` JSON (vektor rect/ellipse/path/text/group/drawing) yang divalidasi, bukan fungsi gambar bebas.
+`drawing` menggabungkan detail berwarna dan kurva dalam satu bagian animasi: misalnya wajah, rambut dan
+ekspresi dalam layer kepala, atau panel, jendela dan bayangan dalam layer kapal. Bagian bergerak tetap
+dipisah lewat parenting/keyframe. Semua ilustrasi ini dibuat dari kode; tidak memanggil layanan gambar.
+Penyusunan dimulai dari desain visual/palet/parenting (maksimal 24 layer), lalu detail maksimal tiga layer per
+permintaan agar satu jawaban tidak terlalu panjang. Progres menampilkan jumlah layer selesai. Kerangka
+dan kelompok yang valid tersimpan lokal; setelah gagal, klik susun lagi dengan arahan, konteks klip,
+dan penyedia/model yang sama untuk melanjutkan. Perubahan konteks memulai kerangka baru. Setiap tahap
+memakai kuota penyusun cerita. Draft lengkap sebelumnya baru diganti setelah seluruh rencana valid.
 Panel Storyboard menyediakan preview seek/play, posisi/skala/rotasi, pivot, parenting, opacity, reveal,
 keyframe dengan easing, ukuran/warna, titik jalur, mask dan susunan layer. Edit tersimpan otomatis;
+detail ilustrasi majemuk tersedia sebagai JSON di **Geometri, mask dan susunan**.
 render menyalin draft tervalidasi dan tidak memanggil AI lagi. `drawMotionScene` di shared dipakai untuk
 preview dan dikirim sebagai kode renderer tepercaya ke sandbox MP4 yang sama. Ini cut-out vektor;
 impor layer PNG/SVG bebas dan rekonstruksi layer asli MP4 belum tersedia.
 
+Desain awal mencatat proporsi karakter, fitur wajah, ketebalan garis, warna dan bayangan dari frame acuan,
+lalu diteruskan ke setiap kelompok geometri. Referensi menjadi prioritas visual atas warna preset generik.
+Draft lama tetap dapat dibuka dan dirender apa adanya; **Susun ulang dengan AI** diperlukan untuk meminta
+ilustrasi detail baru. Kemampuan menggambar yang lebih luas tidak menjamin model meniru referensi dengan tepat.
+
+Pada pratinjau Storyboard, tombol **Versi** membuka semua versi gambar/video utama dengan ikon hapus per
+versi. Penghapusan perlu konfirmasi. Jika yang dihapus sedang aktif, versi sebelumnya pada jenis/format
+yang sama dipakai; bila tidak ada, tautan media dikosongkan (video kembali ke gerak kamera). Versi yang
+dihapus tidak muncul lagi setelah reload. Ini menghapus pilihan dari riwayat; berkas sumber tetap disimpan
+karena dapat dipakai klip salinan atau thumbnail. Tidak ada penghapusan berkas rekursif. Gambar tambahan
+dan bukti referensi tetap dikelola pada slot/panelnya masing-masing.
+
+Grup menempatkan pivot pada posisi `x/y` di koordinat induk. Pivot `(500,860)` dengan posisi `(0,0)`
+menggeser semua anak ke kiri atas; ukuran grup tidak otomatis memusatkannya. Planner menjelaskan konvensi
+ini dan memeriksa kasus pivot grup yang salah lewat beberapa waktu gambar. Perbaikan hanya diterapkan bila
+keterlihatan ilustrasi membaik jelas. Untuk draft lama, **Rapikan framing** di panel layer memperbaiki posisi
+dan track translasi lokal, menyediakan **Urungkan framing**, lalu autosave. Tinjau dengan Putar, kemudian
+**Buat animasi** untuk memperbarui MP4. Perapian dan render draft tidak memakai panggilan AI tambahan.
+Pemeriksaan framing ini bukan penilaian mutu desain; ilustrasi vektor sederhana tetap membutuhkan tinjauan.
+
+Pembuatan narasi dapat mengubah durasi setelah rencana layer selesai. Jika naskah, gaya, format, deskripsi
+visual, urutan/prompt gambar dan referensi tetap sama, draft ditawarkan untuk penyesuaian lokal lewat
+**Sesuaikan durasi**, atau sekaligus lewat **Rapikan framing** bila pivot juga bermasalah. Semua waktu
+keyframe dikalikan rasio durasi baru/lama; nilai gerak dan easing dipertahankan. Ini penyesuaian proporsional,
+bukan penyelarasan per kata. Periksa playback sebelum render. Perubahan isi naskah tetap membutuhkan rencana
+baru. Undo framing mempertahankan durasi yang sudah disesuaikan agar draft tetap bisa dirender.
+
 Referensi explainer di **Ide → Penjelasan objek** menerima MP4 hingga 180 detik/200 MB, maksimal 24
 kandidat shot. Shot panjang mendapat lima frame bertimestamp; shot pendek tiga. Analisis dibagi
 maksimal delapan shot per permintaan (maksimal 40 gambar), mempertahankan pembatalan dan revisi sumber.
-Hasil yang masih cocok dengan topik/gaya/bahasa/format memandu naskah dan rencana layer. Referensi tidak
-menambahkan shot ke Storyboard atau menentukan jumlah adegan utama; suara tidak ditranskripsi.
+Di **Periksa adegan**, pilih shot acuan dan edit komposisi pembuka/gerak, lalu **Simpan arahan animasi**.
+Pilihan dan prompt disimpan pada aset referensi dengan nomor revisi; menutup panel juga mencoba menyimpan
+perubahan. **Urungkan perubahan** memulihkan arahan tersimpan. Timestamps, frame dan observasi asli tetap utuh.
+Tombol Simpan tetap bisa dipakai saat arahan belum diubah; penyimpanan yang sama hanya memberi konfirmasi,
+tanpa menaikkan revisi, membatalkan draft atau memanggil AI.
+Hasil yang masih cocok dengan topik/gaya/bahasa/format memandu naskah, rekomendasi animasi, rencana layer dan
+kode Canvas. AI menerima paling banyak sembilan frame dari tiga shot pilihan yang tersebar sepanjang
+referensi; setiap kelompok detail layer menerima paling banyak tiga frame. Status **Acuan visual animasi**
+menampilkan pilihan aktif dan contoh gambarnya. Tanpa referensi, konteks tetap berupa teks.
+
+Perubahan arahan/pilihan atau analisis baru membuat draft/checkpoint lama perlu disusun ulang. Gunakan
+**Storyboard → Animasi kode → Susun ulang dengan AI**, periksa pratinjau, lalu **Buat animasi**. Render draft
+tidak membaca frame atau memanggil AI lagi. Referensi yang belum dianalisis, brief basi atau frame hilang
+menghentikan permintaan dengan petunjuk analisis ulang. Referensi tidak menambahkan shot ke Storyboard atau
+menentukan jumlah adegan utama; suara tidak ditranskripsi. Frame memandu rekonstruksi gaya, bukan memulihkan
+layer/keyframe asli atau menjamin hasil identik dengan video sumber.
 
 - Masukan: sinopsis, target durasi, bahasa.
 - Jumlah adegan: `clipCountFor(durasi)` = sekitar satu adegan per 5,5 detik (minimal 3).

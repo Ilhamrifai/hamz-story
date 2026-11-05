@@ -11,11 +11,16 @@ let checks = 0
 async function check(name, run) { await run(); checks++; console.log('PASS ' + name) }
 const clip = { id: 'clip', projectId: 'project', title: 'Garam laut', story: 'Air dan garam', narration: 'Garam larut dalam air.', durationMs: 4000, shots: [], imageAssetId: null, videoAssetId: null, audioAssetId: null, motionType: 'camera' }
 const project = { id: 'project', aspectRatio: '16:9', language: 'id', styleId: 'stickman' }
-let currentClip, currentProject, currentJob, currentAudio, task, renders, attachments, assets
-function reset() { currentClip = structuredClone(clip); currentProject = structuredClone(project); currentJob = null; currentAudio = null; task = null; renders = 0; attachments = []; assets = [] }
+let currentClip, currentProject, currentJob, currentAudio, currentReference, task, renders, attachments, assets
+let progress = []
+global.__animationModel = { provider: 'anthropic', model: 'claude-fixture' }
+global.__animationProgress = value => progress.push(value)
+global.__animationOutputLimit = class OutputLimitError extends Error { code = 'LLM_OUTPUT_LIMIT' }
+const motionPlan = require('./fixtures/motion-plan.cjs')
+function reset() { currentClip = structuredClone(clip); currentProject = structuredClone(project); currentJob = null; currentAudio = null; currentReference = null; task = null; renders = 0; attachments = []; assets = []; progress = [] }
 reset()
 global.__animationRepo = {
-  getClip: () => currentClip, getProject: () => currentProject, getAsset: () => currentAudio,
+  getClip: () => currentClip, getProject: () => currentProject, getAsset: id => currentReference?.id === id ? currentReference : currentAudio,
   activeJobFor: () => currentJob,
   insertJob: value => currentJob = { id: 'job', ...value, status: 'queued' },
   insertAsset: value => { const asset = { id: 'asset', ...value }; assets.push(asset); return asset },
@@ -36,9 +41,10 @@ async function main() {
     stub(/src[\\/]main[\\/]repo\.ts$/, 'export const {activeJobFor,getAsset,getClip,getProject,insertAsset,insertJob,touchProject}=globalThis.__animationRepo')
     stub(/src[\\/]main[\\/]jobs\.ts$/, 'export const {runJob}=globalThis.__animationJobs')
     stub(/src[\\/]main[\\/]generation\.ts$/, 'export const {attachToClip,attachToShot}=globalThis.__animationAttach')
-    stub(/src[\\/]main[\\/]events\.ts$/, 'export const emit={job:()=>{},asset:()=>{}}')
+    stub(/src[\\/]main[\\/]events\.ts$/, 'export const emit={job:()=>{},asset:()=>{},progress:v=>globalThis.__animationProgress(v)}')
     stub(/src[\\/]main[\\/]paths\.ts$/, 'export const assetAbsPath=(...args)=>globalThis.__animationPath(...args)')
-    stub(/src[\\/]main[\\/]services[\\/]llm\.ts$/, "export const activeLlm=()=>({provider:'anthropic',model:'claude-fixture'});export const generateJson=(o)=>globalThis.__animationGenerate(o)")
+    stub(/src[\\/]main[\\/]services[\\/]llm\.ts$/, "export const activeLlm=()=>({...globalThis.__animationModel});export const generateJson=(o)=>globalThis.__animationGenerate(o)")
+    stub(/src[\\/]main[\\/]services[\\/]json\.ts$/, 'export const OutputLimitError=globalThis.__animationOutputLimit')
     stub(/src[\\/]main[\\/]services[\\/]animationRender\.ts$/, 'export const renderAnimation=o=>globalThis.__animationRender(o)')
     stub(/src[\\/]main[\\/]services[\\/]audio\.ts$/, 'export const probeSize=(...args)=>globalThis.__animationProbeSize(...args);export const probeDurationMs=(...args)=>globalThis.__animationProbeDuration(...args)')
   } }] })
@@ -182,10 +188,10 @@ async function main() {
     const originalGenerate=global.__animationGenerate
     let calls=0
     global.__animationGenerate=async options=>{
-      calls++;assert.equal(options.name,'motion_scene')
+      calls++;assert.match(options.name,/^motion_scene_(outline|layers)$/)
       const context=JSON.parse(options.prompt)
       assert.equal(context.duration,4);assert(context.narrationCues.cues.length)
-      return require('./fixtures/cutout-scene.cjs')(4,1000,562.5)
+      return motionPlan(options)
     }
     assert.throws(()=>core.generateAnimation('clip',''),/rencana layer/)
     const draft=await core.planAnimationScene('clip','Penampang')
@@ -195,7 +201,7 @@ async function main() {
     core.saveAnimationDraft('clip',edited)
     assert.equal(core.getAnimationDraft('clip').scene.layers[0].transform.x,30)
     core.generateAnimation('clip','Penampang',null,edited);await task(ctx())
-    assert.equal(calls,1);assert.equal(attachments.length,1)
+    assert.equal(calls,5);assert.equal(attachments.length,1)
     const spec=JSON.parse(fs.readFileSync(global.__animationPath('project',assets[0].meta.animation.codePath),'utf8'))
     assert.equal(spec.scene.layers[0].transform.x,30);assert(spec.code.includes('drawMotionScene'))
     global.__animationGenerate=originalGenerate;reset()
@@ -203,7 +209,7 @@ async function main() {
   await check('cut-out plans refuse stale sources, bad hierarchy and mismatched dimensions before writes', async () => {
     currentProject.editor={explainer:{style:'cutout'}}
     const originalGenerate=global.__animationGenerate
-    global.__animationGenerate=async()=>require('./fixtures/cutout-scene.cjs')(4,1000,562.5)
+    global.__animationGenerate=async options=>motionPlan(options)
     const draft=await core.planAnimationScene('clip','')
     const invalid=structuredClone(draft);invalid.scene.layers[0].parentId='tree'
     assert.throws(()=>core.saveAnimationDraft('clip',invalid))
@@ -213,9 +219,258 @@ async function main() {
     assert.equal(core.getAnimationDraft('clip').stale,true)
     assert.throws(()=>core.generateAnimation('clip','',null,draft),/berubah/)
     assert.equal(currentJob,null);assert.equal(attachments.length,0)
-    global.__animationGenerate=async()=>{currentClip.narration+=' Again';return require('./fixtures/cutout-scene.cjs')(4,1000,562.5)}
+    global.__animationGenerate=async options=>{currentClip.narration+=' Again';return motionPlan(options)}
     await assert.rejects(core.planAnimationScene('clip',''),/berubah/)
     global.__animationGenerate=originalGenerate;reset()
+  })
+  await check('voice/media changes can adapt a stale draft locally, retime keys and render without another AI call', async () => {
+    reset(); currentProject.editor = { explainer: { style: 'cutout' } }
+    const original = global.__animationGenerate, originalProbe = global.__animationProbeDuration
+    global.__animationGenerate = async request => motionPlan(request)
+    const draft = await core.planAnimationScene('clip', 'Preserved design')
+    currentClip.durationMs = 6000; currentClip.audioAssetId = 'new-voice'; currentClip.videoPrompt = 'Updated camera direction'
+    currentAudio = { prompt: clip.narration, durationMs: 5600, meta: { words: [{ text: clip.narration, start: 0, end: 5.6 }] } }
+    const stale = core.getAnimationDraft('clip')
+    assert.equal(stale.stale, true); assert.equal(stale.canAdapt, true)
+    assert.throws(() => core.saveAnimationDraft('clip', draft), /berubah/)
+    assert.throws(() => core.generateAnimation('clip', draft.direction, null, draft), /berubah/)
+    global.__animationGenerate = async () => { throw Error('Unexpected paid AI call') }
+    const adapted = core.adaptAnimationDraft('clip', draft.revision, null, true)
+    assert.equal(adapted.scene.duration, 6)
+    assert.equal(adapted.scene.layers[0].tracks[0].keys.at(-1).time, 6)
+    assert.equal(adapted.scene.layers[0].tracks[0].keys.at(-1).value, draft.scene.layers[0].tracks[0].keys.at(-1).value)
+    assert.equal(core.getAnimationDraft('clip').stale, false)
+    global.__animationProbeDuration = async () => 6000
+    core.generateAnimation('clip', adapted.direction, null, adapted); await task(ctx())
+    assert.equal(attachments.length, 1); assert.equal(renders, 1)
+    global.__animationGenerate = original; global.__animationProbeDuration = originalProbe; reset()
+  })
+  await check('local adaptation refuses changed meaning, style, format and invalid revision without replacing the draft', async () => {
+    reset(); currentProject.editor = { explainer: { style: 'cutout' } }
+    const original = global.__animationGenerate
+    global.__animationGenerate = async request => motionPlan(request)
+    const draft = await core.planAnimationScene('clip', 'Keep semantic guards')
+    const oldClip = structuredClone(currentClip), oldProject = structuredClone(currentProject)
+    for (const change of [
+      () => { currentClip.narration += ' New claim' }, () => { currentClip.story += ' New event' },
+      () => { currentClip.visualPrompt = 'New subject' }, () => { currentClip.title = 'New title' },
+      () => { currentProject.aspectRatio = '9:16' }, () => { currentProject.language = 'en' },
+      () => { currentProject.styleId = 'different' }, () => { currentProject.editor.explainer.style = 'diagram' }
+    ]) {
+      currentClip = structuredClone(oldClip); currentProject = structuredClone(oldProject); change()
+      assert.equal(core.getAnimationDraft('clip').canAdapt, false)
+      assert.throws(() => core.adaptAnimationDraft('clip', draft.revision, null, true), /berubah/)
+      assert.deepEqual(core.getAnimationDraft('clip').scene, draft.scene)
+    }
+    currentClip = oldClip; currentProject = oldProject
+    assert.throws(() => core.adaptAnimationDraft('clip', 'other revision'), /Draft sudah berubah/)
+    assert.throws(() => core.adaptAnimationDraft('clip', draft.revision, null, 'yes'), /tidak valid/)
+    global.__animationGenerate = original; reset()
+  })
+  await check('selected-picture drafts adapt only to that span and keep shot prompts protected', async () => {
+    reset(); currentProject.editor = { explainer: { style: 'cutout' } }
+    currentClip.shots = [{ id: 'shot2', prompt: 'A glass of water', imageAssetId: null, videoAssetId: null, motionType: 'camera' }]
+    const original = global.__animationGenerate
+    global.__animationGenerate = async request => motionPlan(request)
+    const draft = await core.planAnimationScene('clip', 'Selected picture', 'shot2')
+    assert.equal(draft.scene.duration, 2)
+    currentClip.durationMs = 6000
+    const adapted = core.adaptAnimationDraft('clip', draft.revision, 'shot2')
+    assert.equal(adapted.scene.duration, 3); assert.equal(core.getAnimationDraft('clip', 'shot2').stale, false)
+    currentClip.shots[0].prompt = 'A different subject'
+    assert.equal(core.getAnimationDraft('clip', 'shot2').canAdapt, false)
+    assert.throws(() => core.adaptAnimationDraft('clip', adapted.revision, 'shot2'), /berubah/)
+    global.__animationGenerate = original; reset()
+  })
+  const preparePlan = () => {
+    reset(); currentProject.editor = { explainer: { style: 'cutout', scenes: 2 } }; currentClip.durationMs = 60000
+    // Every case has its own checkpoint identity, while keeping failed drafts for inspection.
+    currentClip.narration += ' Case ' + checks
+  }
+  await check('60-second planning uses bounded calls, preserves cross-batch parenting and reports target progress', async () => {
+    preparePlan(); const original = global.__animationGenerate; const calls = []
+    global.__animationGenerate = async request => { calls.push(request); return motionPlan(request) }
+    const draft = await core.planAnimationScene('clip', 'Satu objek, proses berkesinambungan')
+    assert.equal(draft.scene.duration, 60); assert.equal(draft.scene.layers.length, 11)
+    assert.equal(calls.length, 5)
+    for (const request of calls.slice(1)) {
+      const context = JSON.parse(request.prompt)
+      assert(context.requestedLayers.length <= 3); assert.equal(request.maxOutputTokens, 8192)
+      assert.equal(context.duration, 60); assert.equal(context.narrationCues.cues.length > 0, true)
+    }
+    assert.equal(draft.scene.layers.find(l => l.id === 'leaves').parentId, 'tree')
+    assert(progress.every(p => p.task === 'animationPlan' && p.projectId === 'project' && p.clipId === 'clip' && p.shotId === null))
+    assert.equal(progress.at(-1).done, 11); assert.equal(progress.at(-1).total, 11)
+    assert.equal(fs.readdirSync(path.join(work, 'project/animations')).some(p => p.endsWith('.planning.json')), false)
+    global.__animationGenerate = original; reset()
+  })
+  await check('output exhaustion reduces only the failed batch; singleton exhaustion stops and preserves progress', async () => {
+    preparePlan(); const original = global.__animationGenerate; const completed = []; let failedBatch = false
+    global.__animationGenerate = async request => {
+      const context = JSON.parse(request.prompt)
+      if (request.name === 'motion_scene_layers') {
+        if (context.requestedLayers.length > 1) { assert.equal(failedBatch, false); failedBatch = true; throw new global.__animationOutputLimit('terpotong') }
+        completed.push(context.requestedLayers[0].id)
+      }
+      return motionPlan(request)
+    }
+    const draft = await core.planAnimationScene('clip', 'Recover truncated batch')
+    assert.equal(completed.length, 11); assert.equal(new Set(completed).size, 11); assert.equal(draft.scene.layers.length, 11)
+    const calls = []
+    global.__animationGenerate = async request => {
+      calls.push(request)
+      if (request.name === 'motion_scene_layers') throw new global.__animationOutputLimit('terpotong')
+      return motionPlan(request)
+    }
+    await assert.rejects(core.planAnimationScene('clip', 'Singleton exhaustion'), /terpotong/)
+    assert.equal(calls.length, 3); assert.equal(JSON.parse(calls.at(-1).prompt).requestedLayers.length, 1)
+    global.__animationGenerate = original; reset()
+  })
+  await check('retry resumes saved layers after failure and keeps the previous complete draft intact', async () => {
+    preparePlan(); const original = global.__animationGenerate
+    global.__animationGenerate = async request => motionPlan(request)
+    const oldDraft = await core.planAnimationScene('clip', 'Complete original')
+    let calls = 0
+    global.__animationGenerate = async request => {
+      calls++
+      if (calls === 3) throw Error('Quota unavailable')
+      return motionPlan(request)
+    }
+    await assert.rejects(core.planAnimationScene('clip', 'Replacement'), /Quota unavailable/)
+    assert.equal(calls, 3); assert.deepEqual(core.getAnimationDraft('clip').scene, oldDraft.scene)
+    assert.equal(core.getAnimationDraft('clip').direction, 'Complete original')
+    const resumed = []
+    global.__animationGenerate = async request => { resumed.push(request); return motionPlan(request) }
+    const next = await core.planAnimationScene('clip', 'Replacement')
+    assert.equal(resumed.length, 3); assert(resumed.every(r => r.name === 'motion_scene_layers'))
+    assert.equal(JSON.parse(resumed[0].prompt).requestedLayers[0].id, 'stem')
+    assert.equal(next.direction, 'Replacement'); assert.equal(next.scene.layers.length, 11)
+    global.__animationGenerate = original; reset()
+  })
+  await check('direction, model and source changes invalidate checkpoints; mid-call edits stop further requests', async () => {
+    preparePlan(); const original = global.__animationGenerate
+    for (const change of [() => 'Changed direction', () => { global.__animationModel.model = 'claude-other'; return 'Plan' }, () => { currentClip.narration += ' Changed'; return 'Plan' }]) {
+      let calls = 0
+      global.__animationGenerate = async request => { calls++; if (calls === 3) throw Error('Stopped'); return motionPlan(request) }
+      await assert.rejects(core.planAnimationScene('clip', 'Plan'), /Stopped/)
+      const direction = change(); const nextCalls = []
+      global.__animationGenerate = async request => { nextCalls.push(request); return motionPlan(request) }
+      await core.planAnimationScene('clip', direction)
+      assert.equal(nextCalls[0].name, 'motion_scene_outline')
+    }
+    let calls = 0
+    global.__animationGenerate = async request => {
+      calls++; if (calls === 2) global.__animationModel.model = 'claude-newer'
+      return motionPlan(request)
+    }
+    await assert.rejects(core.planAnimationScene('clip', 'Model edit'), /model berubah/)
+    assert.equal(calls, 2)
+    global.__animationModel.model = 'claude-fixture'; global.__animationGenerate = original; reset()
+  })
+  await check('invalid outline, IDs and hierarchy stop at the failing stage without paid retries', async () => {
+    preparePlan(); const original = global.__animationGenerate
+    for (const mode of ['cycle', 'color', 'missing', 'parent', 'duplicate']) {
+      let calls = 0
+      global.__animationGenerate = async request => {
+        calls++; const result = motionPlan(request)
+        if (request.name === 'motion_scene_outline') {
+          if (mode === 'cycle') result.layers[0].parentId = 'tree'
+          if (mode === 'color') result.palette[0] = '#12345'
+        } else {
+          if (mode === 'missing') result.layers.pop()
+          if (mode === 'parent') result.layers[1].parentId = null
+          if (mode === 'duplicate') result.layers[1].id = result.layers[0].id
+        }
+        return result
+      }
+      await assert.rejects(core.planAnimationScene('clip', mode))
+      assert.equal(calls, mode === 'cycle' || mode === 'color' ? 1 : 2)
+    }
+    global.__animationGenerate = original; reset()
+  })
+  await check('concurrent requests for the same target share AI work and conflicting directions are rejected', async () => {
+    preparePlan(); const original = global.__animationGenerate; let release; let calls = 0
+    const pending = new Promise(resolve => { release = resolve })
+    global.__animationGenerate = async request => { calls++; if (calls === 1) await pending; return motionPlan(request) }
+    const first = core.planAnimationScene('clip', 'Shared plan'), second = core.planAnimationScene('clip', 'Shared plan')
+    await assert.rejects(core.planAnimationScene('clip', 'Different plan'), /masih disusun/)
+    assert.equal(calls, 1); release()
+    assert.deepEqual(await first, await second); assert.equal(calls, 5)
+    global.__animationGenerate = original; reset()
+  })
+  await check('compound illustrated parts pass staged planning, preserve a shared design and render without a second AI call',async()=>{
+    reset();currentProject.editor={explainer:{style:'cutout',scenes:3}}
+    const original=global.__animationGenerate,sceneFactory=require('./fixtures/illustrated-scene.cjs');let calls=0
+    global.__animationGenerate=async request=>{calls++;const c=JSON.parse(request.prompt);if(request.name==='motion_scene_layers'){assert(c.outline.visualDesign);assert.match(request.system,/shape.kind='drawing'/);assert.match(request.system,/4200/)}return motionPlan(request,sceneFactory)}
+    const d=await core.planAnimationScene('clip','Compound illustration test')
+    assert.equal(calls,4);assert.equal(d.scene.layers.find(l=>l.id==='head').shape.elements.length,16)
+    assert(JSON.stringify(d.scene.layers.find(l=>l.id==='head')).length>1050)
+    assert.deepEqual(core.getAnimationDraft('clip').scene,d.scene)
+    core.generateAnimation('clip',d.direction,null,d);await task(ctx());assert.equal(calls,4);assert.equal(attachments.length,1)
+    global.__animationGenerate=original;reset()
+  })
+  const referenceSharedFile = path.join(work, 'shared-reference.cjs')
+  await esbuild.build({ entryPoints: [path.join(repo, 'src/shared/videoReference.ts')], outfile: referenceSharedFile, bundle: true, platform: 'node', format: 'cjs' })
+  const { referenceBriefRevision } = require(referenceSharedFile)
+  const referenceFolder = global.__animationPath('project', 'references/fixture/run')
+  fs.mkdirSync(referenceFolder, { recursive: true })
+  const jpeg = path.join(referenceFolder, 'frame.jpg')
+  execFileSync(require('ffmpeg-static'), ['-v','error','-y','-f','lavfi','-i','color=green:s=240x320','-frames:v','1',jpeg], { windowsHide: true })
+  function prepareReference(style='cutout') {
+    reset(); currentProject.editor={explainer:{style,scenes:3,referenceVideoAssetId:'reference'}}
+    currentReference={id:'reference',projectId:'project',localPath:'references/fixture/source.mp4',meta:{referenceAnalysis:{
+      id:'analysis',version:1,revision:referenceBriefRevision(currentProject),editVersion:1,selectedShotIds:['S1','S3','S5'],
+      shots:Array.from({length:5},(_,i)=>({id:'S'+(i+1),title:'Guide '+i,description:'Original observation',imagePrompt:'Saved composition '+i,videoPrompt:'Saved motion '+i,narration:'',uncertainty:'',frames:[0,500,1000].map(atMs=>({atMs,path:'references/fixture/run/frame.jpg'}))}))
+    }}}
+  }
+  const assertReference = (request, expectedCount) => {
+    assert.equal(request.images.length,expectedCount);assert(request.images.every(i=>i.mimeType==='image/jpeg'&&i.data.length>0))
+    const guide=JSON.parse(JSON.parse(request.prompt).referenceStyleAndMotion)
+    assert.deepEqual(guide.shots.map(s=>s.id),['S1','S3','S5']);assert.equal(guide.shots[1].opening,'Saved composition 2');assert.equal(guide.shots[2].motion,'Saved motion 4')
+    assert.match(request.system,/reference frames/)
+  }
+  await check('saved reference prompts and actual frames reach ideas, outlines and detail batches; local render needs neither AI nor frames',async()=>{
+    prepareReference();const original=global.__animationGenerate;const calls=[]
+    global.__animationGenerate=async request=>{calls.push(request);assertReference(request,request.name==='motion_scene_layers'?3:9);return request.name==='animation_ideas'?{ideas:[idea]}:motionPlan(request)}
+    await core.recommendAnimationIdeas('clip')
+    const draft=await core.planAnimationScene('clip','Reference aware')
+    assert.deepEqual(calls.map(c=>c.name),['animation_ideas','motion_scene_outline',...Array(4).fill('motion_scene_layers')])
+    global.__animationGenerate=async()=>{throw Error('Unexpected paid request')}
+    fs.renameSync(jpeg,jpeg+'.hidden')
+    try {core.generateAnimation('clip',draft.direction,null,draft);await task(ctx());assert.equal(attachments.length,1)}finally{fs.renameSync(jpeg+'.hidden',jpeg)}
+    global.__animationGenerate=original;reset()
+  })
+  await check('free-form animation uses frame evidence too; stale analysis blocks all AI entry points before any call',async()=>{
+    prepareReference('diagram');const original=global.__animationGenerate;let calls=0
+    global.__animationGenerate=async request=>{calls++;assert.equal(request.name,'canvas_animation');assertReference(request,9);return original(request)}
+    core.generateAnimation('clip','Reference free-form');await task(ctx());assert.equal(calls,1)
+    prepareReference();delete currentReference.meta.referenceAnalysis
+    await assert.rejects(core.recommendAnimationIdeas('clip'),/belum dianalisis/)
+    await assert.rejects(core.planAnimationScene('clip','Invalid reference'),/belum dianalisis/)
+    currentProject.editor.explainer.style='diagram'
+    core.generateAnimation('clip','');await assert.rejects(task(ctx()),/belum dianalisis/)
+    assert.equal(calls,1);assert.equal(renders,0)
+    global.__animationGenerate=original;reset()
+  })
+  await check('guide edits invalidate drafts, checkpoints and requests in flight without adopting stale visuals',async()=>{
+    prepareReference();const original=global.__animationGenerate
+    global.__animationGenerate=async request=>motionPlan(request)
+    const draft=await core.planAnimationScene('clip','Reference revision guard')
+    currentReference.meta.referenceAnalysis.editVersion++
+    assert.equal(core.getAnimationDraft('clip').stale,true);assert.equal(core.getAnimationDraft('clip').canAdapt,false)
+    assert.throws(()=>core.generateAnimation('clip',draft.direction,null,draft),/berubah/)
+    assert.throws(()=>core.adaptAnimationDraft('clip',draft.revision),/berubah/)
+    global.__animationGenerate=async request=>{currentReference.meta.referenceAnalysis.editVersion++;return {ideas:[idea]}}
+    await assert.rejects(core.recommendAnimationIdeas('clip'),/berubah/)
+    let calls=0
+    global.__animationGenerate=async request=>{calls++;if(calls===3)throw Error('Fixture stop');return motionPlan(request)}
+    await assert.rejects(core.planAnimationScene('clip','Reference checkpoint'),/Fixture stop/)
+    currentReference.meta.referenceAnalysis.editVersion++
+    const newCalls=[];global.__animationGenerate=async request=>{newCalls.push(request);return motionPlan(request)}
+    await core.planAnimationScene('clip','Reference checkpoint');assert.equal(newCalls[0].name,'motion_scene_outline');assert.equal(newCalls.length,5)
+    global.__animationGenerate=async request=>{currentReference.meta.referenceAnalysis.editVersion++;return motionPlan(request)}
+    await assert.rejects(core.planAnimationScene('clip','Changed during planning'),/berubah/)
+    global.__animationGenerate=original;reset()
   })
   if (process.argv.includes('--render')) {
     const rendererBundle = path.join(work, 'renderer.cjs')

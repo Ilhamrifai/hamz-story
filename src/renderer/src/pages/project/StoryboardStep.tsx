@@ -57,6 +57,7 @@ import { MotionAdvisor } from './MotionAdvisor'
 import { referenceTime } from '@shared/videoReference'
 import { FlowKitMenu } from './FlowKit'
 import { VideoClipPicker } from './VideoClipPicker'
+import { MediaVersions } from './MediaVersions'
 
 function slug(s: string): string {
   return (
@@ -360,8 +361,7 @@ function ClipPanel({ clip, index, total }: { clip: Clip; index: number; total: n
   // for downloading or for a copy of the project in that format, not for this video.
   const other = project.aspectRatio === '16:9' ? '9:16' : '16:9'
   // Further pictures of the clip have their own slots (ClipShots), not versions of its own picture.
-  const clipImages = Object.values(assets).filter((a) => a.clipId === clip.id && a.kind === 'image' && !a.meta.shot)
-  const versions = clipImages.filter((a) => (a.meta.aspect ?? project.aspectRatio) === project.aspectRatio).sort((a, b) => a.createdAt - b.createdAt)
+  const clipImages = Object.values(assets).filter((a) => a.clipId === clip.id && a.kind === 'image' && !a.meta.shot && !a.meta.hiddenFromVersions)
   const otherVersions = clipImages.filter((a) => a.meta.aspect === other).sort((a, b) => b.createdAt - a.createdAt)
   const fileBase = `${slug(project.title)}-klip-${clipNumber(index)}`
   const start = clips.slice(0, index).reduce((n, c) => n + c.durationMs, 0)
@@ -478,27 +478,7 @@ function ClipPanel({ clip, index, total }: { clip: Clip; index: number; total: n
               </Button>
             </div>
           )}
-          {versions.length > 1 && (
-            <div className="absolute bottom-2.5 left-2.5 flex items-center gap-1.5 rounded-[10px] border border-ink bg-surface/95 p-1.5">
-              {versions.slice(-5).map((v, i, arr) => (
-                <button
-                  key={v.id}
-                  type="button"
-                  aria-label={`Pakai versi ${versions.length - arr.length + i + 1}`}
-                  onClick={() => void window.api.assets.setActive(clip.id, v.id)}
-                  className={cx(
-                    'h-[26px] w-[44px] overflow-hidden rounded-[5px]',
-                    v.id === clip.imageAssetId ? 'border-2 border-accent' : 'border border-line-2 opacity-80 hover:opacity-100'
-                  )}
-                >
-                  <img src={v.url} alt="" className="size-full object-cover" />
-                </button>
-              ))}
-              <span className="px-1 text-xs font-semibold">
-                Versi {versions.findIndex((v) => v.id === clip.imageAssetId) + 1}
-              </span>
-            </div>
-          )}
+          <MediaVersions clip={clip} />
         </div>
       </div>
 

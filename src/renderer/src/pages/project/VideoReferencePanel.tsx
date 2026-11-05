@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Check, Copy, Film, Sparkles, Square, Upload, X } from 'lucide-react'
 import { affiliateBriefError } from '@shared/affiliate'
-import { referenceLimits, referenceBriefRevision, referenceTime, type ReferenceShotEdit, type VideoReferenceAnalysis } from '@shared/videoReference'
+import { referenceLimits, referenceBriefRevision, referenceTime, selectedReferenceShots, type ReferenceShotEdit, type VideoReferenceAnalysis } from '@shared/videoReference'
 import { Button, Field, IconButton, Modal, cx, inputCls } from '../../components/ui'
 import { errorText } from '../../lib/format'
 import { useElapsed, useVisualsProgress } from '../../lib/progress'
@@ -16,7 +16,7 @@ function frameUrl(projectId: string, path: string): string {
 export function VideoReferencePanel({ disabled = false, onBusyChange }: { disabled?: boolean; onBusyChange?: (busy: boolean) => void }) {
   const { project, assets, clips } = useProject()
   const { toast } = useApp()
-  const [busy, setBusy] = useState<'pick' | 'analyze' | 'apply' | null>(null)
+  const [busy, setBusy] = useState<'pick' | 'analyze' | 'apply' | 'save' | null>(null)
   const [open, setOpen] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [selected, setSelected] = useState<string[]>([])
@@ -32,11 +32,14 @@ export function VideoReferencePanel({ disabled = false, onBusyChange }: { disabl
   const analysis = raw?.version === 1 && Array.isArray(raw.shots) && raw.shots.length ? raw : null
   const stale = !!analysis && !!project && referenceBriefRevision(project) !== analysis.revision
   const used = new Set(Object.values(assets).filter((a) => a.clipId && clips.some((c) => c.id === a.clipId) && a.meta.referenceAnalysisId === analysis?.id).map((a) => a.meta.referenceShotId))
+  const guideDirty = explainer && !!analysis && !!edits[analysis.shots[0].id] && (
+    JSON.stringify(analysis.shots.filter((s) => selected.includes(s.id)).map((s) => s.id)) !== JSON.stringify(selectedReferenceShots(analysis).map((s) => s.id))
+    || analysis.shots.some((s) => ['title', 'imagePrompt', 'videoPrompt'].some((key) => edits[s.id]?.[key as keyof ReferenceShotEdit] !== s[key as keyof ReferenceShotEdit])))
 
   useEffect(() => {
-    setSelected(analysis?.shots.filter((s) => !used.has(s.id)).map((s) => s.id) ?? [])
+    setSelected(analysis ? (explainer ? selectedReferenceShots(analysis) : analysis.shots.filter((s) => !used.has(s.id))).map((s) => s.id) : [])
     setEdits(Object.fromEntries(analysis?.shots.map((s) => [s.id, { id: s.id, title: s.title, imagePrompt: s.imagePrompt, videoPrompt: s.videoPrompt, narration: s.narration }]) ?? []))
-  }, [analysis?.id, project?.id])
+  }, [analysis?.id, analysis?.editVersion, project?.id])
   useEffect(() => () => { if (analyzing.current) void window.api.affiliate.cancelReference(analyzing.current).catch(() => {}) }, [])
 
   if (!project || (!project.editor.affiliate && !project.editor.explainer)) return null
@@ -98,6 +101,23 @@ export function VideoReferencePanel({ disabled = false, onBusyChange }: { disabl
     } catch (e) { setError(errorText(e)) } finally { finish() }
   }
   const patch = (id: string, field: keyof Omit<ReferenceShotEdit, 'id'>, value: string): void => setEdits((all) => ({ ...all, [id]: { ...all[id], [field]: value } }))
+  const saveGuide = async (closeAfter = false): Promise<void> => {
+    if (!analysis || !selected.length || stale || !start('save')) return
+    try {
+      await flush()
+      const saved = await window.api.affiliate.saveReferenceGuide(project.id, { analysisId: analysis.id, editVersion: analysis.editVersion ?? 0,
+        selectedShotIds: selected, shots: analysis.shots.map((s) => edits[s.id]) })
+      if (useProject.getState().project?.id !== project.id) return
+      useProject.getState().addAsset(saved)
+      toast('success', 'Arahan referensi tersimpan. Buka Storyboard → Animasi kode untuk menyusun layer.')
+      if (closeAfter) setOpen(false)
+    } catch (e) { setError(errorText(e)) } finally { finish() }
+  }
+  const close = (): void => {
+    if (busy) return
+    if (guideDirty && !stale) void saveGuide(true)
+    else setOpen(false)
+  }
   const checked = selected.filter((id) => !used.has(id))
   const copy = async (): Promise<void> => {
     try {
@@ -125,7 +145,7 @@ export function VideoReferencePanel({ disabled = false, onBusyChange }: { disabl
     {stale && <p role="alert" className="text-xs text-sun-ink">Brief atau format berubah. Analisis ulang untuk memakai produk dan arahan terbaru.</p>}
     <p className="text-xs leading-relaxed text-muted">Analisis mengirim frame ke model penyusun cerita yang kamu pilih dan memakai kuotanya. Model harus bisa membaca gambar. {explainer ? "Suara tidak dianalisis. Hasil analisis otomatis memandu naskah dan rencana layer; layer dan keyframe asli tidak dipulihkan dari MP4." : "Suara video tidak dianalisis; narasi baru mengikuti brief produk."} Hasil tidak dijamin identik.</p>
     {error && <p role="alert" className="text-xs text-bad-ink">{error}</p>}
-    <Modal open={open} onClose={() => { if (busy !== 'apply') setOpen(false) }} title="Periksa adegan referensi" subtitle={explainer ? "Periksa bukti frame dan gerak. Hasil analisis memandu gaya animasi saat kamu menyusun naskah dan layer." : "Pilih adegan, periksa pembukanya, lalu edit prompt untuk produk kamu. Adegan ditambahkan ke Storyboard."} width={980}>
+    <Modal open={open} onClose={close} title="Periksa adegan referensi" subtitle={explainer ? "Pilih acuan dan edit arahannya. Contoh frame serta prompt tersimpan dipakai saat AI menyusun ide dan animasi." : "Pilih adegan, periksa pembukanya, lalu edit prompt untuk produk kamu. Adegan ditambahkan ke Storyboard."} width={980}>
       <div className="scroll-thin flex min-h-0 flex-col gap-4 overflow-y-auto pr-1">
         <p className="text-xs text-ink-2">Batas adegan berasal dari kandidat cut otomatis. Periksa terutama potongan singkat, gerakan cepat, dan transisi halus. Narasi baru dapat mengubah durasi setelah dibuat suara.</p>
         {analysis?.shots.map((shot, i) => {
@@ -139,21 +159,28 @@ export function VideoReferencePanel({ disabled = false, onBusyChange }: { disabl
             <div className="grid grid-cols-3 gap-2">{shot.frames.map((f, j) => <figure key={f.path} className="min-w-0"><img src={frameUrl(project.id, f.path)} alt={`Bukti adegan ${i + 1} frame ${j + 1}`} className="h-28 w-full rounded-md bg-sand object-contain" /><figcaption className="mt-1 text-center text-[11px] text-muted">{j === 0 ? 'Pembuka · ' : ''}{referenceTime(f.atMs)}</figcaption></figure>)}</div>
             <p className="text-xs leading-relaxed text-ink-2">{shot.description}</p>
             {shot.uncertainty && <p className="text-xs text-muted">Belum pasti: {shot.uncertainty}</p>}
-            <fieldset disabled={isUsed || !!busy || stale || explainer} className="flex min-w-0 flex-col gap-2">
+            <fieldset disabled={isUsed || !!busy || stale} className="flex min-w-0 flex-col gap-2">
               <Field label="Judul adegan"><input aria-label={`Judul referensi ${i + 1}`} className={inputCls} maxLength={120} value={edit.title} onChange={(e) => patch(shot.id, 'title', e.target.value)} /></Field>
               <Field label={explainer ? "Komposisi pembuka" : "Prompt gambar awal dengan produk kamu"}><textarea aria-label={`Prompt gambar referensi ${i + 1}`} className={`${inputCls} h-auto py-2 text-xs`} rows={3} maxLength={2400} value={edit.imagePrompt} onChange={(e) => patch(shot.id, 'imagePrompt', e.target.value)} /></Field>
               <Field label="Prompt gerakan video"><textarea aria-label={`Prompt gerakan referensi ${i + 1}`} className={`${inputCls} h-auto py-2 text-xs`} rows={3} maxLength={2400} value={edit.videoPrompt} onChange={(e) => patch(shot.id, 'videoPrompt', e.target.value)} /></Field>
-              <Field label="Narasi baru (opsional)"><textarea aria-label={`Narasi referensi ${i + 1}`} className={`${inputCls} h-auto py-2 text-xs`} rows={2} maxLength={1000} value={edit.narration} onChange={(e) => patch(shot.id, 'narration', e.target.value)} /></Field>
+              {!explainer && <Field label="Narasi baru (opsional)"><textarea aria-label={`Narasi referensi ${i + 1}`} className={`${inputCls} h-auto py-2 text-xs`} rows={2} maxLength={1000} value={edit.narration} onChange={(e) => patch(shot.id, 'narration', e.target.value)} /></Field>}
             </fieldset>
           </article>
         })}
       </div>
       <div className="flex shrink-0 flex-wrap items-center gap-2 border-t border-line pt-3">
-        <span className="mr-auto text-xs text-muted">{explainer ? 'Referensi memandu gaya; jumlah adegan mengikuti rencana penjelasan.' : `${checked.length} adegan dipilih · tidak membuat video otomatis`}</span>
+        <span className="mr-auto text-xs text-muted">{explainer ? `${selected.length} adegan acuan · ${guideDirty ? 'Perubahan belum tersimpan' : 'Arahan tersimpan'}. Jumlah adegan video mengikuti rencana penjelasan.` : `${checked.length} adegan dipilih · tidak membuat video otomatis`}</span>
         {error && <p role="alert" className="w-full text-xs text-bad-ink">{error}</p>}
         {stale && <p role="alert" className="w-full text-xs text-sun-ink">Brief berubah. Tutup panel ini dan analisis ulang.</p>}
+        {explainer && !selected.length && <p role="alert" className="w-full text-xs text-sun-ink">Pilih minimal satu adegan acuan, atau urungkan perubahan.</p>}
+        {guideDirty && <Button size="sm" disabled={!!busy} onClick={() => {
+          setSelected(selectedReferenceShots(analysis!).map((s) => s.id))
+          setEdits(Object.fromEntries(analysis!.shots.map((s) => [s.id, { id: s.id, title: s.title, imagePrompt: s.imagePrompt, videoPrompt: s.videoPrompt, narration: s.narration }])))
+          setError(null)
+        }}>Urungkan perubahan</Button>}
         <Button size="sm" icon={<Copy className="size-4" />} disabled={!selected.length || !!busy} onClick={() => void copy()}>Salin prompt</Button>
-        <Button size="sm" disabled={busy === 'apply'} onClick={() => setOpen(false)}>Tutup</Button>
+        <Button size="sm" disabled={!!busy} onClick={close}>Tutup</Button>
+        {explainer && <Button size="sm" variant="primary" loading={busy === 'save'} disabled={!selected.length || !!busy || stale} onClick={() => void saveGuide()}>Simpan arahan animasi</Button>}
         {!explainer && <Button size="sm" variant="primary" loading={busy === 'apply'} disabled={!checked.length || !!busy || stale} onClick={() => void apply()}>Tambahkan ke Storyboard</Button>}
       </div>
     </Modal>

@@ -111,7 +111,7 @@ async function main() {
     }
     calls = []
     handler = () => stream(textEvents('max_tokens'))
-    await assert.rejects(claude.generateJson('claude-fixture', { ...req, maxOutputTokens: 16384 }), e => /16.384/.test(e.message) && /bukan pesan saldo habis/.test(e.message) && !/durasi video lebih pendek/.test(e.message))
+    await assert.rejects(claude.generateJson('claude-fixture', { ...req, maxOutputTokens: 16384 }), e => e.code === 'LLM_OUTPUT_LIMIT' && /16.384/.test(e.message) && /bukan pesan saldo habis/.test(e.message) && !/durasi video lebih pendek/.test(e.message))
     assert.equal(calls.length, 1)
   })
   await check('auth, quota and missing-model errors do not retry or expose credentials', async () => {

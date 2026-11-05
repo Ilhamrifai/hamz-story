@@ -4,6 +4,7 @@ import { llmName } from '@shared/models'
 import { explainerStyle } from '@shared/explainer'
 import type { AnimationIdea } from '@shared/types'
 import type { MotionDraft } from '@shared/motionScene'
+import { explainerReferenceContext, referenceFrameSamples, selectedReferenceShots, type VideoReferenceAnalysis } from '@shared/videoReference'
 import { Button, Field, Modal, Progress, cx, inputCls } from '../../components/ui'
 import { errorText, secLabel } from '../../lib/format'
 import { useElapsed } from '../../lib/progress'
@@ -18,7 +19,9 @@ const pendingIdeas = new Set<string>()
 function ideaSource(clipId: string): string {
   const { project, clips, assets } = useProject.getState()
   const clip = clips.find((c) => c.id === clipId)
-  return JSON.stringify([project?.id, project?.aspectRatio, project?.styleId, project?.language, project?.editor.explainer, clip, clip?.audioAssetId ? assets[clip.audioAssetId]?.meta.words : null])
+  const referenceId = project?.editor.explainer?.referenceVideoAssetId
+  return JSON.stringify([project?.id, project?.aspectRatio, project?.styleId, project?.language, project?.editor.explainer, clip, clip?.audioAssetId ? assets[clip.audioAssetId]?.meta.words : null,
+    referenceId ? assets[referenceId]?.meta.referenceAnalysis : null])
 }
 
 export function AnimationMaker({ clipId, shotId = null, open: controlledOpen, onOpenChange, hideTrigger = false }: {
@@ -53,6 +56,11 @@ export function AnimationMaker({ clipId, shotId = null, open: controlledOpen, on
   const durationMs = span ? (span.end - span.start) * 1000 : 0
   const currentVideo = shotId === null ? clip?.videoAssetId : clip?.shots.find((s) => s.id === shotId)?.videoAssetId
   const structured = !project?.editor.affiliate && project?.editor.explainer?.style === 'cutout'
+  const referenceId = !project?.editor.affiliate ? project?.editor.explainer?.referenceVideoAssetId : undefined
+  const referenceAsset = referenceId ? assets[referenceId] : null
+  const referenceAnalysis = project && explainerReferenceContext(project, referenceAsset) ? referenceAsset?.meta.referenceAnalysis as VideoReferenceAnalysis : null
+  const referenceBlocked = !!referenceId && (!referenceAnalysis || !selectedReferenceShots(referenceAnalysis).length)
+  const referenceSamples = referenceAnalysis ? referenceFrameSamples(referenceAnalysis) : []
 
   useEffect(() => {
     setRecommending(false)
@@ -146,10 +154,17 @@ export function AnimationMaker({ clipId, shotId = null, open: controlledOpen, on
         <p className="mt-1 break-words text-xs text-muted">{model}</p>
         {project?.editor.explainer && <p className="mt-1 text-xs text-ink-2">Gaya proyek: {explainerStyle(project.editor.explainer.style).label}. Rekomendasi mengikuti objek dan alur penjelasannya.</p>}
       </div>
+      {!!referenceId && <div role="status" aria-label="Acuan visual animasi" className="rounded-xl border border-line bg-paper p-3 text-xs">
+        {referenceBlocked ? <p className="text-sun-ink">Referensi perlu dianalisis untuk brief terbaru. Buka Ide → Video referensi → Analisis adegan sebelum menyusun animasi.</p> : <>
+          <p className="font-semibold">Referensi aktif · {selectedReferenceShots(referenceAnalysis!).length} adegan acuan · hingga {referenceSamples.reduce((n, s) => n + s.frames.length, 0)} contoh frame</p>
+          <p className="mt-1 text-muted">AI menerima contoh frame dan arahan tersimpan saat menyusun ide, layer, atau kode. Perubahan referensi perlu diterapkan lewat Susun ulang dengan AI; render memakai draft yang sudah ada.</p>
+          <div className="mt-2 grid grid-cols-3 gap-2">{referenceSamples.map(({ shot, frames }) => frames.length > 0 && <img key={shot.id} alt={`Acuan visual ${shot.title}`} src={`studio://asset/${[project!.id, ...frames[Math.floor((frames.length - 1) / 2)].path.replaceAll('\\', '/').split('/')].map(encodeURIComponent).join('/')}`} className="h-20 w-full rounded-md bg-sand object-contain" />)}</div>
+        </>}
+      </div>}
       <div className="rounded-xl border border-line p-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <span className="text-sm font-semibold">Ide animasi untuk bagian ini</span>
-          <Button size="sm" icon={<Sparkles className="size-4" />} loading={recommending} disabled={busy || running || durationMs < 300 || durationMs > 60_000} onClick={() => void recommend()}>
+          <Button size="sm" icon={<Sparkles className="size-4" />} loading={recommending} disabled={busy || running || referenceBlocked || durationMs < 300 || durationMs > 60_000} onClick={() => void recommend()}>
             {recommending ? `Menyusun ide · ${ideaElapsed || '0:00'}` : ideas.length ? 'Cari ide lain' : 'Rekomendasi AI'}
           </Button>
         </div>
@@ -168,7 +183,7 @@ export function AnimationMaker({ clipId, shotId = null, open: controlledOpen, on
           onChange={(event) => setDirection(event.target.value)} className={`${inputCls} resize-y py-3 text-sm`}
           placeholder="Contoh: tampilkan partikel garam larut dalam air, beri panah dan label singkat, lalu perlihatkan perbedaannya." />
       </Field>
-      {structured && open && <MotionScenePanel clipId={clipId} shotId={shotId} source={source} direction={direction} disabled={busy || running || recommending} onDraft={setDraft} />}
+      {structured && open && <MotionScenePanel clipId={clipId} shotId={shotId} source={source} direction={direction} disabled={busy || running || recommending || referenceBlocked} onDraft={setDraft} />}
       {structured && draft && draft.direction !== direction && <p className="text-xs text-sun-ink">Arahan berubah. Klik Susun ulang dengan AI untuk menerapkannya ke layer.</p>}
       <p className="text-[13px] leading-relaxed text-muted">Durasi mengikuti bagian ini, maksimal 60 detik per bagian. Total video bisa lebih panjang. Buat narasi dulu agar gerak memakai waktu kata yang tersedia; tanpa suara, waktunya berupa perkiraan. Periksa label dan diagram hasil AI sebelum dipublikasikan.</p>
       {!!currentVideo && !busy && <p className="text-[13px] text-ink-2">Hasil baru akan menjadi video aktif bagian ini. Video sebelumnya tetap tersimpan sebagai versi.</p>}
@@ -181,7 +196,7 @@ export function AnimationMaker({ clipId, shotId = null, open: controlledOpen, on
       <div className="flex shrink-0 justify-end gap-2 border-t border-line pt-3">
         {running && job?.provider === 'animation' && <Button icon={<Square className="size-4" />} onClick={() => void window.api.generate.cancel(job.id)}>Batalkan</Button>}
         <Button onClick={() => setOpen(false)}>Tutup</Button>
-        <Button variant="accent" icon={<CodeXml className="size-4" />} loading={starting} disabled={running || recommending || durationMs < 300 || durationMs > 60_000 || (structured && (!draft || draft.stale || draft.direction !== direction))} onClick={() => void make()}>Buat animasi</Button>
+        <Button variant="accent" icon={<CodeXml className="size-4" />} loading={starting} disabled={running || recommending || referenceBlocked || durationMs < 300 || durationMs > 60_000 || (structured && (!draft || draft.stale || draft.direction !== direction))} onClick={() => void make()}>Buat animasi</Button>
       </div>
       </div>
     </Modal>

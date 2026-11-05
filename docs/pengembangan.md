@@ -168,7 +168,20 @@ kompatibilitas naskah lama, pilihan wajib dua/tiga adegan, pengabaian cut cepat,
 `node scripts/check-motion-scene.cjs` memeriksa seek deterministik, kesamaan operasi gambar preview/render,
 pertumbuhan jalur menurut panjang, hierarki transform/mask, serta penolakan rencana tidak valid.
 `node scripts/check-animation.cjs` mencakup penyimpanan/edit draft cut-out, penolakan hasil basi dan
-render dari rencana tanpa panggilan AI kedua. Fixture gambar/naskah adalah data uji, bukan hasil model live.
+render dari rencana tanpa panggilan AI kedua. Uji ini juga mencakup rencana 60 detik bertahap, fallback batas
+keluaran, checkpoint/resume, invalidasi arah/model/sumber, draft lama yang aman, dan deduplikasi permintaan.
+`node scripts/check-motion-planner-ui.cjs` menjalankan Electron/IPC/Canvas sungguhan dengan Claude tiruan:
+progres, kegagalan kelompok, arahan tersimpan setelah reload, melanjutkan tanpa mengulang layer selesai,
+dan autosave edit. Screenshot/DOM/log disimpan di `tmp/motion-planner-ui-*`; data pengguna tidak disentuh.
+Fixture gambar/naskah adalah data uji, bukan hasil model live.
+`node scripts/check-motion-framing.cjs` memeriksa pivot kamera/grup bersarang, track translasi, idempotensi,
+mask, serta layout/entrance yang sengaja dibuat. `node scripts/check-motion-framing-ui.cjs` menguji deteksi
+draft lama, perapian lokal, undo/autosave, playback dan render MP4 1080p sungguhan dengan AI tiruan. Opsi
+`--scene path/scene.json` memakai salinan geometri untuk mereproduksi masalah spesifik; semua hasil tetap di
+`tmp/motion-framing-ui-*`. Skrip mengekstrak enam frame dan memeriksa MP4 lewat FFmpeg.
+Skenario UI juga mengubah durasi dan memasang suara sesudah rencana tersimpan: tombol perapian harus tetap
+aktif, adopsi revisi dan retime berhasil tanpa panggilan AI tambahan, serta undo mempertahankan durasi baru.
+Uji orkestrasi menolak penyesuaian bila isi/gaya/format berubah dan memeriksa batas waktu pada shot terpilih.
 `node scripts/check-animation.cjs` juga memeriksa penerusan gaya/cue dan penolakan hasil saat gaya
 berubah di tengah permintaan. Uji UI penjelasan harus mencakup preset total durasi, penyimpanan jumlah
 adegan/gaya, referensi panjang, rekomendasi tanpa job, edit/autosave layer dan keyframe, render Canvas
@@ -181,6 +194,27 @@ pembatalan, brief berubah, penerapan pilihan). `node scripts/check-vision.cjs` m
 dan fallback Gemini/Claude/OpenAI-compatible, termasuk permintaan teks lama. Uji UI tetap memakai
 `STUDIO_CAPTURE_PLAN` dengan `STUDIO_USER_DATA` sementara, dialog native/AI tiruan, screenshot serta
 assertion DOM pada jendela minimal 1180×720.
+
+Uji referensi juga memeriksa penyimpanan arahan/seleksi, konflik revisi, bukti yang tidak boleh ditimpa,
+batas konteks JSON, sampling frame dan validasi berkas lokal. Uji orkestrasi animasi memeriksa penerusan
+gambar/prompt ke ide, kerangka, detail dan Canvas bebas, invalidasi referensi, serta render tanpa pembacaan
+frame atau AI. `node scripts/check-reference-animation-ui.cjs` menjalankan upload MP4 sintetis dan ekstraksi
+FFmpeg, edit/simpan/reload pilihan, pemulihan seleksi kosong, thumbnail acuan, rekomendasi dan draft satu
+menit, invalidasi/replan langsung setelah arahan berubah, serta pemblokiran brief basi. Endpoint Claude
+tiruan memeriksa blok gambar yang benar-benar dikirim; screenshot dan log ada di `tmp/reference-animation-ui-*`.
+
+`node scripts/check-illustrated-motion-ui.cjs` menguji ilustrasi majemuk melalui Electron/IPC/Canvas asli,
+save/reload, playback dan render 1080p. Fixture kepala berfitur, pakaian, kapal dan kurva dibuat manual untuk
+menguji kemampuan renderer, bukan contoh keluaran model live. Uji menyimpan scene melewati batas lama,
+merender MP4 dua detik tanpa panggilan AI tambahan, mendekode frame dengan FFmpeg, lalu membandingkan
+piksel frame pertama dengan Canvas preview. Screenshot, PNG dan MP4 ada di `tmp/illustrated-motion-ui-*`.
+Uji scene mencakup command/angka/warna tidak valid, batas detail, seek deterministik dan persamaan operasi
+gambar; uji orkestrasi memeriksa desain bersama dan detail yang melewati batas per-layer lama.
+
+`node scripts/check-media-versions-ui.cjs` memakai Electron/SQLite/IPC dan gambar/video lokal, tanpa AI.
+Memeriksa ikon hapus tiap versi pada 1180×720, pembatalan, penghapusan versi aktif/tidak aktif/terakhir,
+fallback gambar/video dan sampul, persistensi setelah reload, penolakan aset milik klip lain dan versi yang
+sudah dihapus, serta pelestarian file yang dibagi dengan klip salinan. Hasil ada di `tmp/media-versions-ui-*`.
 
 ## Versi dan rilis
 

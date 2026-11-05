@@ -103,6 +103,61 @@ async function main() {
     assert(shared.explainerReferenceContext(global.__ref.project,result).includes('Slow push-in'))
     global.__ref.project.synopsis='Another topic'
     assert.equal(shared.explainerReferenceContext(global.__ref.project,result),'')
+    global.__ref.project.synopsis=''
+  })
+  await check('saved explainer directions and selections are versioned, preserving original evidence without AI or clip changes',()=>{
+    const p=global.__ref.project, asset=global.__ref.assets.find(a=>a.id===p.editor.explainer.referenceVideoAssetId)
+    const original=structuredClone(asset.meta.referenceAnalysis), before=global.__ref.calls.length, clips=JSON.stringify(global.__ref.clips)
+    const input={analysisId:original.id,editVersion:0,selectedShotIds:['S3','S1'],shots:original.shots.map(s=>({...s,title:'Edited '+s.id,imagePrompt:'Saved opening '+s.id,videoPrompt:'Saved motion '+s.id,frames:[],startMs:999,description:'Forged evidence',narration:'Ignored'}))}
+    const saved=service.saveReferenceGuide('p',input).meta.referenceAnalysis
+    assert.equal(saved.editVersion,1);assert.deepEqual(saved.selectedShotIds,['S1','S3'])
+    saved.shots.forEach((s,i)=>{assert.deepEqual(s.frames,original.shots[i].frames);assert.equal(s.startMs,original.shots[i].startMs);assert.equal(s.description,original.shots[i].description);assert.equal(s.narration,'')})
+    const context=JSON.parse(shared.explainerReferenceContext(p,asset))
+    assert.deepEqual(context.shots.map(s=>s.id),['S1','S3']);assert.equal(context.shots[1].opening,'Saved opening S3');assert.equal(context.shots[0].motion,'Saved motion S1')
+    assert.equal(context.editVersion,1);assert.equal(context.sourceId,asset.id)
+    assert.equal(global.__ref.calls.length,before);assert.equal(JSON.stringify(global.__ref.clips),clips)
+    assert.equal(service.saveReferenceGuide('p',{...input,editVersion:1}).meta.referenceAnalysis.editVersion,1)
+    const snapshot=JSON.stringify(asset.meta)
+    for(const bad of [null,{...input},{...input,editVersion:1,selectedShotIds:[]},{...input,editVersion:1,selectedShotIds:['unknown']},{...input,editVersion:1,shots:[null,null,null]},{...input,editVersion:1,shots:input.shots.map(s=>({...s,imagePrompt:''}))}]){
+      assert.throws(()=>service.saveReferenceGuide('p',bad));assert.equal(JSON.stringify(asset.meta),snapshot)
+    }
+    p.synopsis='Changed brief';assert.throws(()=>service.saveReferenceGuide('p',{...input,editVersion:1}));p.synopsis=''
+    p.editor.explainer.referenceVideoAssetId='missing';assert.throws(()=>service.saveReferenceGuide('p',{...input,editVersion:1}));p.editor.explainer.referenceVideoAssetId=asset.id
+  })
+  await check('guide context remains valid bounded JSON and frame samples cover only selected shots',()=>{
+    const p=global.__ref.project, asset=global.__ref.assets.find(a=>a.id===p.editor.explainer.referenceVideoAssetId)
+    const a=asset.meta.referenceAnalysis
+    assert.deepEqual(shared.referenceFrameSamples(a).map(s=>s.shot.id),['S1','S3'])
+    const long={...a,selectedShotIds:undefined,shots:Array.from({length:24},(_,i)=>({...a.shots[0],id:'S'+i,title:'T'.repeat(120),description:'D'.repeat(1000),imagePrompt:'I'.repeat(2400),videoPrompt:'V'.repeat(2400),uncertainty:'U'.repeat(1000)}))}
+    const bounded=shared.explainerReferenceContext(p,{...asset,meta:{referenceAnalysis:long}})
+    assert(bounded.length<=12000);assert.equal(JSON.parse(bounded).shots.length,24)
+    const samples=shared.referenceFrameSamples(long)
+    assert.deepEqual(samples.map(s=>s.shot.id),['S0','S11','S23']);assert(samples.reduce((n,s)=>n+s.frames.length,0)<=9)
+    assert.deepEqual(shared.referenceFrameSamples({...a,selectedShotIds:[]}),[])
+    assert.deepEqual(shared.referenceFrameSamples({...a,shots:[]}),[])
+    assert.deepEqual(shared.referenceFrameSamples({...a,shots:[{...a.shots[0],frames:[]}]}).map(s=>s.frames),[[]])
+  })
+  const reference=await bundle('src/main/animationReference.ts','animation-reference',{
+    'src/main/repo.ts':repo,
+    'src/main/paths.ts':`export const assetAbsPath=(id,p)=>${JSON.stringify(work)}+'/'+p;`
+  })
+  await check('animation reads bounded real JPEG evidence; rejects missing, external, oversize or invalid frames before AI',()=>{
+    const p=global.__ref.project, asset=global.__ref.assets.find(a=>a.id===p.editor.explainer.referenceVideoAssetId)
+    const a=structuredClone(asset.meta.referenceAnalysis), guide=reference.animationReference(p)
+    assert.equal(guide.images.length,6);assert.equal(guide.detailImages.length,2)
+    assert(guide.images.every(i=>Buffer.from(i.data,'base64').subarray(0,3).equals(Buffer.from([255,216,255]))))
+    assert(guide.images.every(i=>!i.label.includes('S2')))
+    for(const bad of ['missing.jpg','input.mp4', '../outside.jpg']){
+      asset.meta.referenceAnalysis=structuredClone(a);asset.meta.referenceAnalysis.shots[0].frames[0].path=bad
+      assert.throws(()=>reference.animationReference(p),/Frame referensi/)
+    }
+    const badPath=path.join(path.dirname(a.shots[0].frames[0].path),'bad.jpg').replaceAll('\\','/')
+    for(const bytes of [Buffer.from('invalid'),Buffer.alloc(525001,255)]){
+      fs.writeFileSync(path.join(work,badPath),bytes);asset.meta.referenceAnalysis=structuredClone(a);asset.meta.referenceAnalysis.shots[0].frames[0].path=badPath
+      assert.throws(()=>reference.animationReference(p),/Frame referensi/)
+    }
+    asset.meta.referenceAnalysis=a;p.synopsis='Changed';assert.throws(()=>reference.animationReference(p),/belum dianalisis/);p.synopsis=''
+    delete p.editor.explainer.referenceVideoAssetId;assert.deepEqual(reference.animationReference(p),{context:''});p.editor.explainer.referenceVideoAssetId=asset.id
   })
   console.log(`${checks} reference checks passed; ${work}`)
 }

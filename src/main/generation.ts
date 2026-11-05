@@ -909,7 +909,7 @@ export function resumeJobs(): void {
 
 export async function setActiveAsset(clipId: string, assetId: string): Promise<void> {
   const asset = getAsset(assetId)
-  if (!asset || asset.clipId !== clipId) throw new Error('Aset tidak cocok dengan klip ini')
+  if (!asset || asset.clipId !== clipId || asset.meta.hiddenFromVersions) throw new Error('Aset tidak cocok dengan klip ini atau versinya sudah dihapus.')
   const patch: Partial<Clip> =
     asset.kind === 'image'
       ? { imageAssetId: asset.id }

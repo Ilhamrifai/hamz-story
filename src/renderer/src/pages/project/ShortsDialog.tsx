@@ -29,7 +29,7 @@ export function ShortsDialog({ open, onClose }: { open: boolean; onClose: () => 
 
   if (!project) return null
   const total = clips.filter((c) => picked.includes(c.id)).reduce((n, c) => n + c.durationMs, 0)
-  const vertical = (clipId: string): boolean => Object.values(assets).some((a) => a.clipId === clipId && a.kind === 'image' && a.meta.aspect === '9:16')
+  const vertical = (clipId: string): boolean => Object.values(assets).some((a) => a.clipId === clipId && a.kind === 'image' && a.meta.aspect === '9:16' && !a.meta.hiddenFromVersions)
   const missingVertical = picked.filter((id) => !vertical(id)).length
 
   const suggest = async (): Promise<void> => {

@@ -4,7 +4,7 @@ import type { VisualLayout } from './layouts'
 import type { VideoCreativeMode } from './videoCreative'
 import type { MotionAdvice } from './motionAdvice'
 import type { VideoRecommendation } from './videoSelection'
-import type { ReferenceShotEdit } from './videoReference'
+import type { ReferenceGuideEdit, ReferenceShotEdit } from './videoReference'
 import type { StyleRef } from './styles'
 import type {
   ApiProvider,
@@ -14,6 +14,7 @@ import type {
   Asset,
   ChannelPreset,
   CharacterPatchEvent,
+  Clip,
   ClipPatchEvent,
   ClipShot,
   CreditEstimate,
@@ -59,6 +60,7 @@ export interface StudioApi {
     analyzeReference(projectId: string): Promise<Asset>
     cancelReference(projectId: string): Promise<void>
     applyReference(projectId: string, analysisId: string, shots: ReferenceShotEdit[]): Promise<ProjectBundle>
+    saveReferenceGuide(projectId: string, input: ReferenceGuideEdit): Promise<Asset>
   }
   projects: {
     list(): Promise<ProjectSummary[]>
@@ -155,6 +157,7 @@ export interface StudioApi {
   clips: {
     animationDraft(clipId: string, shotId?: string | null): Promise<MotionDraft | null>
     saveAnimationDraft(clipId: string, draft: MotionDraft, shotId?: string | null): Promise<MotionDraft>
+    adaptAnimationDraft(clipId: string, revision: string, shotId?: string | null, repairFraming?: boolean): Promise<MotionDraft>
     /** Splits a clip at `atMs` into two clips (picture, voice and narration divided at the nearest pause). */
     split(clipId: string, atMs: number): Promise<ProjectBundle>
     /** Takes the voice off a clip. */
@@ -186,6 +189,8 @@ export interface StudioApi {
     ): Promise<{ bundle: ProjectBundle; imported: number; failed: number; error: string | null }>
   }
   assets: {
+    /** Removes a primary clip media choice; shared source files remain available to existing references. */
+    removeVersion(clipId: string, assetId: string): Promise<{ asset: Asset; patch: Partial<Clip>; coverAssetId: string | null }>
     setActive(clipId: string, assetId: string): Promise<void>
     /** Caption words of a voice clip, after the text was fixed by hand. */
     setWords(assetId: string, words: WordTiming[]): Promise<Asset>

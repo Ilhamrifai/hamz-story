@@ -13,7 +13,7 @@ async function main(){
       const s=structuredClone(scene);mutate(s);assert.throws(()=>core.readMotionScene(s))
     }
   })
-  function context(){const c={globalAlpha:1,trace:[],stack:[],save(){this.stack.push(this.globalAlpha);this.trace.push(['save'])},restore(){this.globalAlpha=this.stack.pop();this.trace.push(['restore'])},measureText(t){return{width:t.length*20}}};for(const name of ['scale','translate','rotate','fillRect','beginPath','rect','ellipse','moveTo','lineTo','fill','stroke','clip','fillText'])c[name]=function(...args){this.trace.push([name,...args])};return c}
+  function context(){const c={globalAlpha:1,trace:[],stack:[],save(){this.stack.push(this.globalAlpha);this.trace.push(['save'])},restore(){this.globalAlpha=this.stack.pop();this.trace.push(['restore'])},measureText(t){return{width:t.length*20}}};for(const name of ['scale','translate','rotate','fillRect','beginPath','rect','ellipse','moveTo','lineTo','bezierCurveTo','quadraticCurveTo','closePath','fill','stroke','clip','fillText'])c[name]=function(...args){this.trace.push([name,...args])};return c}
   function draw(s,t){const c=context();core.drawMotionScene(c,s,t,360,640);assert.equal(c.stack.length,0);assert.equal(c.globalAlpha,1);return c.trace}
   await check('random seeks are deterministic and generated render code has the same drawing operations',()=>{
     const before=draw(scene,12)
@@ -35,6 +35,36 @@ async function main(){
     const trace=draw(s,0),i=trace.findIndex(c=>c[0]==='clip')
     assert(i>0);assert(trace.slice(i+1).some(c=>c[0]==='translate'&&c[1]===-15&&c[2]===-160))
     assert(trace.some(c=>c[0]==='translate'&&c[1]===500&&c[2]===s.height*.4))
+  })
+  await check('retiming preserves values, hierarchy and easing while fitting fractional narration duration',()=>{
+    const s=fixture(18.292),before=structuredClone(s),next=core.retimeMotionScene(s,21.148)
+    assert.deepEqual(s,before);assert.equal(next.duration,21.148)
+    for(let i=0;i<s.layers.length;i++)for(let j=0;j<s.layers[i].tracks.length;j++){
+      const old=s.layers[i].tracks[j],track=next.layers[i].tracks[j]
+      assert.deepEqual(track.keys.map(k=>[k.value,k.easing]),old.keys.map(k=>[k.value,k.easing]))
+      for(let k=0;k<old.keys.length;k++)assert(Math.abs(track.keys[k].time-old.keys[k].time*21.148/18.292)<1e-10)
+    }
+    assert.deepEqual(next.layers.map(l=>[l.parentId,l.shape,l.transform]),s.layers.map(l=>[l.parentId,l.shape,l.transform]))
+    for(const duration of [0,NaN,Infinity,60.1])assert.throws(()=>core.retimeMotionScene(s,duration))
+  })
+  const detailed=require('./fixtures/illustrated-scene.cjs')()
+  await check('compound illustrations retain colored detail, cubic/quadratic curves and identical preview/render operations',()=>{
+    const valid=core.readMotionScene(detailed),trace=draw(valid,9)
+    assert(trace.some(t=>t[0]==='bezierCurveTo'));assert(trace.some(t=>t[0]==='quadraticCurveTo'));assert(trace.some(t=>t[0]==='closePath'))
+    const c=context();new Function('ctx','t','w','h','duration',core.motionSceneCode(valid))(c,9,360,640,valid.duration)
+    assert.deepEqual(c.trace,trace);draw(valid,0);assert.deepEqual(draw(valid,9),trace)
+    assert.equal(core.retimeMotionScene(valid,30).layers.find(l=>l.id==='head').shape.elements.length,16)
+  })
+  await check('compound drawings reject malformed commands, hidden geometry, unsafe fills and unbounded complexity',()=>{
+    for(const mutate of [
+      e=>e.kind='image',e=>e.fill='url(https://example.com)',e=>e.path[0].op='A',e=>e.path[0].values=[0],
+      e=>e.path[0].values=[NaN,0],e=>e.path[0].values=[7000,0],e=>e.path[0].op='L',e=>e.path=Array(49).fill(e.path[0])
+    ]){const s=structuredClone(detailed),e=s.layers.find(l=>l.id==='head').shape.elements.find(e=>e.kind==='path');mutate(e);assert.throws(()=>core.readMotionScene(s))}
+    for(const mode of ['empty','too-many','hidden']){const s=structuredClone(detailed),l=s.layers.find(l=>l.id==='head');if(mode==='empty')l.shape.elements=[];if(mode==='too-many')l.shape.elements=Array(33).fill(l.shape.elements[0]);if(mode==='hidden')l.shape.kind='rect';assert.throws(()=>core.readMotionScene(s))}
+    const large=structuredClone(detailed)
+    for(let i=0;i<8;i++){const l=structuredClone(detailed.layers.find(l=>l.id==='head'));l.id='copy'+i;large.layers.push(l)}
+    assert(JSON.stringify(large).length>28000);assert(core.motionSceneCode(large).length>40000);assert(core.motionSceneCode(large).length<core.MOTION_RENDER_MAX_CHARS)
+    assert.doesNotThrow(()=>core.readMotionScene(large))
   })
   console.log(`${checks} motion scene checks passed; ${work}`)
 }

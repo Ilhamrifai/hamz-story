@@ -6,6 +6,7 @@ import { dirname } from 'node:path'
 import ffmpegStatic from 'ffmpeg-static'
 import { binPath } from '../paths'
 import { isolateRenderer } from '../isolatedRenderer'
+import { MOTION_RENDER_MAX_CHARS } from '@shared/motionScene'
 import { chooseVideoEncoder, cpuVideoEncoder, type VideoEncoder } from '../videoEncoder'
 
 export interface AnimationRender {
@@ -38,7 +39,7 @@ export function animationHtml(code: string, width: number, height: number, durat
 
 export async function renderAnimation(options: AnimationRender): Promise<{ durationMs: number; encoder: string; poster: string }> {
   const { code, width, height, output, signal, progress } = options
-  if (!code.trim() || code.length > 40_000 || !Number.isInteger(width) || !Number.isInteger(height) ||
+  if (!code.trim() || code.length > MOTION_RENDER_MAX_CHARS || !Number.isInteger(width) || !Number.isInteger(height) ||
     width < 16 || height < 16 || width > 1920 || height > 1920 || width % 2 || height % 2 ||
     !Number.isFinite(options.durationMs) || options.durationMs < 300 || options.durationMs > 60_000)
     throw new Error('Kode, ukuran, atau durasi animasi tidak valid (maksimal 60 detik per bagian).')

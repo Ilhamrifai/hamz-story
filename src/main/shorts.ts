@@ -140,7 +140,7 @@ export function createShorts(projectId: string, clipIds: string[], title: string
     clips.forEach((c, i) => {
       const clipId = randomUUID()
       const vertical = src.assets
-        .filter((a) => a.clipId === c.id && a.kind === 'image' && a.meta.aspect === '9:16')
+        .filter((a) => a.clipId === c.id && a.kind === 'image' && a.meta.aspect === '9:16' && !a.meta.hiddenFromVersions)
         .sort((a, b) => b.createdAt - a.createdAt)[0]
       // Every picture of the clip comes along, so the other versions stay one click away.
       for (const a of src.assets.filter((x) => x.clipId === c.id && x.kind === 'image')) copy(a, clipId, null)
