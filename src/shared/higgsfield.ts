@@ -153,9 +153,15 @@ export function imageBody(m: HfModel, prompt: string, aspect: AspectRatio, refs:
  */
 export const NO_MUSIC = 'Silent clip: no background music, no soundtrack, no singing or humming.'
 
+/** A prompt that directs its own sound must not also be told to stay silent. */
+export function soundRuleFor(prompt: string): string {
+  return /^AUDIO:/m.test(prompt) ? '' : NO_MUSIC
+}
+
 /** The video prompt with the no-music rule, trimmed so the rule itself never gets cut off. */
 export function videoPrompt(m: HfModel, prompt: string): string {
-  return `${clip(prompt.trim(), promptLimit(m) - NO_MUSIC.length - 1)} ${NO_MUSIC}`
+  const rule = soundRuleFor(prompt)
+  return rule ? `${clip(prompt.trim(), promptLimit(m) - rule.length - 1)} ${rule}` : clip(prompt.trim(), promptLimit(m))
 }
 
 export function videoBody(

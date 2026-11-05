@@ -25,6 +25,7 @@ import { ModelPicker } from '../components/ModelPicker'
 import { ProviderLogo, type ProviderLogoId } from '../components/ProviderLogo'
 import { Select } from '../components/Select'
 import { AboutSection } from './AboutSection'
+import { SoundLibrarySection } from './SoundLibrarySection'
 import { UpscalerSection } from './UpscalerSection'
 import { WhisperSection } from './WhisperSection'
 import { Badge, Button, Field, IconButton, Segmented, confirmDialog, cx, inputCls } from '../components/ui'
@@ -833,6 +834,7 @@ export function Settings() {
                 <ImageSection settings={settings} statusOf={statusOf} onChanged={reload} onSettings={setSettings} />
                 <WhisperSection settings={settings} onSettings={setSettings} />
                 <UpscalerSection />
+                <SoundLibrarySection />
               </>
             )}
 

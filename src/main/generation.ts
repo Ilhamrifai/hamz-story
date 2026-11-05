@@ -10,13 +10,14 @@ import { stripVoiceTags } from '@shared/speech'
 import { hasAnimationVisual } from '@shared/animation'
 import { selectedVideoClips } from '@shared/videoSelection'
 import { productPhotosOf } from './affiliatePhotos'
-import { NO_MUSIC, getImageModel, getVideoModel, imageBody, maxRefs, promptLimit, videoBody } from '@shared/higgsfield'
+import { getImageModel, soundRuleFor, getVideoModel, imageBody, maxRefs, promptLimit, videoBody } from '@shared/higgsfield'
 import { labelRule, textLabels } from '@shared/layouts'
 import { NO_TEXT, getStyle, type VisualStyle } from '@shared/styles'
 import type { AspectRatio, Asset, AssetMeta, Character, Clip, CreditEstimate, Job, Project, WordTiming } from '@shared/types'
 import { getDb } from './db'
 import { emit } from './events'
 import { runJob, type TaskCtx } from './jobs'
+import { queueVideoSounds } from './videoSounds'
 import { assetAbsPath } from './paths'
 import {
   activeJobFor,
@@ -334,6 +335,7 @@ async function finishHiggsfield(ctx: TaskCtx, job: Job, requestId: string, paylo
   })
   emit.asset(asset)
   attachResult(job, asset)
+  if (isVideo) queueVideoSounds(asset.id)
   return asset.id
 }
 
@@ -709,7 +711,8 @@ function startGflowVideo(clip: Clip, shotId: string | null = null): Job {
     const rel = `videos/${randomUUID()}.mp4`
     const abs = assetAbsPath(project.id, rel)
     mkdirSync(dirname(abs), { recursive: true })
-    const prompt = `${videoPromptFor(target.visualPrompt, target.videoPrompt)} ${NO_MUSIC}`
+    const direction = videoPromptFor(target.visualPrompt, target.videoPrompt)
+    const prompt = `${direction} ${soundRuleFor(direction)}`.trim()
     ctx.progress(0.05, 'Membuka Google Flow')
     const started = Date.now()
     const tick = setInterval(() => ctx.progress(Math.min(0.9, 0.08 + ((Date.now() - started) / 180_000) * 0.82), 'Membuat video di Google Flow'), 5000)
@@ -745,6 +748,7 @@ function startGflowVideo(clip: Clip, shotId: string | null = null): Job {
     const latest = getClip(clip.id)
     // Keep a result as a version when the user edited or removed its source while Flow was rendering.
     if ((shotId === null || latest.shots.some((s) => s.id === shotId)) && sourceOf(latest) === revision) attachResult(job, asset)
+    queueVideoSounds(asset.id)
     return asset.id
   })
 }

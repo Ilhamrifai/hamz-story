@@ -23,6 +23,7 @@ import { ResearchPanel } from './ResearchPanel'
 import { VideoReferencePanel } from './VideoReferencePanel'
 import { ExplainerOptions } from './ExplainerOptions'
 import { CARTOON_SCENE_SEC } from '@shared/cartoon'
+import { COOKING_DURATIONS, cookingSegmentCount, cookingSegmentSec } from '@shared/cooking'
 import { EDITORIAL_MAX_SECONDS } from '@shared/editorial'
 import { explainerPlan } from '@shared/explainer'
 
@@ -145,11 +146,16 @@ export function IdeaStep() {
   // Explainer settings and per-clip pacing each reshape the script and Storyboard, so they cannot share a project
   // with Motion kartun 3D. Clearing them also repairs a project that already has the explainer switch on.
   const cartoon = !!project?.editor.cartoon && !project.editor.affiliate
+  const cooking = !!project?.editor.cooking && !project.editor.affiliate
+  const [segmentSec, setSegmentSec] = useState(8)
   useEffect(() => {
-    if (!cartoon) return
+    if (cooking) void window.api.settings.get().then((s) => setSegmentSec(cookingSegmentSec(s)))
+  }, [cooking])
+  useEffect(() => {
+    if (!cartoon && !cooking) return
     if (project?.editor.explainer) updateEditor({ explainer: undefined })
     if (project?.clipSec) updateProject({ clipSec: null })
-  }, [cartoon, project?.id, !!project?.editor.explainer, project?.clipSec])
+  }, [cartoon, cooking, project?.id, !!project?.editor.explainer, project?.clipSec])
 
   if (!project) return null
   const ready = ttsReadiness(keys)
@@ -159,7 +165,9 @@ export function IdeaStep() {
     go({ name: 'settings', back: { name: 'project', id: project.id } })
   }
 
-  const clipCount = cartoon
+  const clipCount = cooking
+    ? cookingSegmentCount(project.durationSec, segmentSec)
+    : cartoon
     ? Math.max(2, Math.round(project.durationSec / CARTOON_SCENE_SEC))
     : project.editor.explainer && !project.editor.affiliate
     ? explainerPlan(project.durationSec, project.editor.explainer).scenes
@@ -172,12 +180,12 @@ export function IdeaStep() {
       const error = affiliateBriefError(project.editor.affiliate)
       if (error) { toast('error', error); return }
     } else if (!project.synopsis.trim()) {
-      toast('error', 'Tulis ide cerita atau sinopsis dulu.')
+      toast('error', cooking ? 'Tulis masakan yang mau dibuat dulu.' : 'Tulis ide cerita atau sinopsis dulu.')
       return
     }
     if (clips.length) {
       const ok = await confirmDialog({
-        title: 'Susun ulang naskah?',
+        title: cooking ? 'Susun ulang rencana?' : 'Susun ulang naskah?',
         body: `Proyek ini sudah punya ${clips.length} adegan. Menyusun ulang akan mengganti semua adegan beserta naskahnya. Pemeran tetap ada, sedangkan gambar dan suara lama tersimpan di riwayat tapi tidak lagi terpasang.`,
         confirm: 'Susun ulang'
       })
@@ -188,7 +196,7 @@ export function IdeaStep() {
       await flush()
       const bundle = await window.api.story.script(project.id)
       load(bundle)
-      toast('success', `${bundle.clips.length} adegan siap. Baca dan rapikan naskahnya dulu.`)
+      toast('success', cooking ? `${bundle.clips.length} segmen siap. Lanjutkan dari Storyboard.` : `${bundle.clips.length} adegan siap. Baca dan rapikan naskahnya dulu.`)
     } catch (e) {
       toast('error', errorText(e))
     } finally {
@@ -209,10 +217,10 @@ export function IdeaStep() {
               </p>
             </div>
 
-            <Segmented value={project.editor.affiliate ? 'affiliate' : 'story'} onChange={(kind) => {
+            {!cooking && <Segmented value={project.editor.affiliate ? 'affiliate' : 'story'} onChange={(kind) => {
               if ((kind === 'affiliate') === !!project.editor.affiliate) return
               updateEditor({ affiliate: kind === 'affiliate' ? emptyAffiliateBrief() : undefined, ...(kind === 'affiliate' ? { explainer: undefined } : {}) })
-            }} options={[{ id: 'story', label: 'Cerita / edukasi' }, { id: 'affiliate', label: 'Video affiliate' }]} className="self-start" />
+            }} options={[{ id: 'story', label: 'Cerita / edukasi' }, { id: 'affiliate', label: 'Video affiliate' }]} className="self-start" />}
             {project.editor.affiliate && <div className="flex min-w-0 flex-col gap-4 rounded-2xl border border-line bg-surface p-4">
               <ProductPhotoPicker disabled={busy} photos={(project.editor.affiliate.productAssetIds ?? []).flatMap((id) => assets[id] ? [{ id, name: assets[id].prompt ?? 'Foto produk', preview: assets[id].url }] : [])}
                 onAdd={async () => {
@@ -252,12 +260,12 @@ export function IdeaStep() {
               </div>
             </div>
 
-            <ResearchPanel />
+            {!cooking && <ResearchPanel />}
 
             <div className="flex flex-col gap-2">
               <span className="text-sm font-semibold">Target durasi seluruh video</span>
               <div className="flex flex-wrap gap-2">
-                {DURATIONS.filter((d) => cartoon || project.editor.affiliate || project.editor.explainer?.style !== 'editorial' || d.sec <= EDITORIAL_MAX_SECONDS).map((d) => (
+                {(cooking ? COOKING_DURATIONS : DURATIONS).filter((d) => cooking || cartoon || project.editor.affiliate || project.editor.explainer?.style !== 'editorial' || d.sec <= EDITORIAL_MAX_SECONDS).map((d) => (
                   <Chip key={d.sec} on={project.durationSec === d.sec} onClick={() => updateProject({ durationSec: d.sec })} className="h-10 px-4">
                     {d.label}
                   </Chip>
@@ -265,11 +273,13 @@ export function IdeaStep() {
               </div>
             </div>
 
-            {cartoon
+            {cooking
+              ? <p className="rounded-2xl border border-line bg-surface p-4 text-sm leading-relaxed text-ink-2"><span className="font-semibold text-ink">Masak Ghibli aktif.</span> Tanpa narator dan tanpa caption. AI membagi masakan menjadi {clipCount} segmen {segmentSec} detik, dari bahan mentah sampai hidangan jadi.</p>
+              : cartoon
               ? <p className="rounded-2xl border border-line bg-surface p-4 text-sm leading-relaxed text-ink-2"><span className="font-semibold text-ink">Motion kartun 3D aktif.</span> Setelah naskah siap, buat adegannya di Storyboard. Gambarnya dirender di komputer ini, jadi tidak butuh pembuat gambar atau video AI.</p>
               : <ExplainerOptions disabled={busy} onReferenceBusy={setReferenceBusy} />}
 
-            {!cartoon && (!project.editor.explainer || project.editor.affiliate) && <div className="flex flex-col gap-2">
+            {!cartoon && !cooking && (!project.editor.explainer || project.editor.affiliate) && <div className="flex flex-col gap-2">
               <span className="text-sm font-semibold">Panjang per klip</span>
               <div className="flex flex-wrap gap-2">
                 {CLIP_PACES.map((c) => (
@@ -374,7 +384,7 @@ export function IdeaStep() {
               <span className="text-[13px] text-muted">{getStyle(project.styleId).name}</span>
             </div>
             <p className="-mt-1.5 text-[13px] text-ink-2">
-              {cartoon || (project.editor.explainer && !project.editor.affiliate)
+              {cooking ? 'Dipakai untuk gambar pembuka. Gaya videonya sudah terkunci di setiap prompt.' : cartoon || (project.editor.explainer && !project.editor.affiliate)
                 ? 'Video motion di proyek ini punya tampilannya sendiri. Gaya ini hanya dipakai untuk gambar buatan AI, misalnya thumbnail.'
                 : 'Dipakai untuk semua gambar di proyek ini, termasuk lembar karakter.'}
             </p>
@@ -386,7 +396,7 @@ export function IdeaStep() {
       <footer className="absolute inset-x-0 bottom-0 flex h-[84px] items-center gap-4 border-t border-line bg-surface px-14">
         <div className="flex flex-col gap-0.5">
           <span className="text-[15px] font-semibold">
-            ± {clipCount} adegan · {cartoon ? 'motion kartun 3D dari naskah' : project.editor.explainer && !project.editor.affiliate ? 'motion graphics dari naskah' : `gambar ${externalImage ?? model.name}`}
+            ± {clipCount} adegan · {cooking ? `segmen ${segmentSec} detik tanpa narator` : cartoon ? 'motion kartun 3D dari naskah' : project.editor.explainer && !project.editor.affiliate ? 'motion graphics dari naskah' : `gambar ${externalImage ?? model.name}`}
           </span>
           <span className="flex items-center gap-1.5 text-[13px] text-muted">
             <Bot className="size-3.5" />
@@ -408,8 +418,8 @@ export function IdeaStep() {
           {busy
             ? `${scriptProgress ? (scriptProgress.done ? `Naskah ${scriptProgress.done}/${scriptProgress.total}` : 'Menyusun kerangka') : 'Menyusun naskah'}${composeElapsed ? ` · ${composeElapsed}` : ''}`
             : clips.length
-              ? 'Susun ulang naskah'
-              : 'Susun naskah'}
+              ? cooking ? 'Susun ulang rencana' : 'Susun ulang naskah'
+              : cooking ? 'Susun rencana masak' : 'Susun naskah'}
         </Button>
       </footer>
     </div>

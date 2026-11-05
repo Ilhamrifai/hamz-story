@@ -15,6 +15,7 @@ const MESSAGES: Record<string, string> = {
   signed_out: 'Profil ini belum login. Klik Login Google dan masuk lewat Chrome.',
   project_unavailable: 'Flow belum berhasil membuka proyek dari beranda. Generasi belum dikirim. Buka Flow dan periksa tampilan atau popup yang muncul.',
   agent_mode: 'Flow masih memakai mode agen. Generasi belum dikirim karena model dan harga satu generasi belum bisa dipastikan. Gunakan Video manual sementara.',
+  upload_consent: 'Flow minta kamu menyetujui hak pakai gambar, dan ini cukup sekali. Buka Pengaturan › Video AI › Google Flow, klik Buka Flow, unggah satu gambar di proyek mana saja, klik setuju, tutup jendelanya, lalu coba lagi. Video belum dikirim, jadi kredit aman.',
   setting_unavailable: 'Durasi atau resolusi yang diminta tidak tersedia di Flow. Generasi belum dikirim. Periksa setelan model di Pengaturan.',
   price_limit: 'Harga generasi melebihi batas kredit kamu. Pilih model yang lebih hemat atau ubah batas di Pengaturan.',
   price_unknown: 'Harga kredit Flow tidak terbaca. Generasi dihentikan sebelum dikirim. Periksa tampilan Flow lewat Buka Flow.',

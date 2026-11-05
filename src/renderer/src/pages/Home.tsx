@@ -4,6 +4,7 @@ import { DURATIONS, LANGUAGES, llmKeyOf, llmName } from '@shared/models'
 import { getStyle } from '@shared/styles'
 import { affiliateBriefError, emptyAffiliateBrief, MAX_PRODUCT_PHOTOS } from '@shared/affiliate'
 import { EDITORIAL_MAX_SECONDS } from '@shared/editorial'
+import { COOKING_DURATIONS, COOKING_IDEAS, COOKING_STYLE_ID } from '@shared/cooking'
 import type { ApiProvider, AppSettings, AspectRatio, ChannelPreset, KeyStatus, PickedProductPhoto, ProjectStatus, ProjectSummary, TtsProvider } from '@shared/types'
 import { Logo } from '../components/Logo'
 import { AffiliateBriefFields } from '../components/AffiliateBriefFields'
@@ -55,7 +56,7 @@ export function Home() {
   const [filter, setFilter] = useState<(typeof FILTERS)[number]['id']>('all')
   const [query, setQuery] = useState('')
   const [synopsis, setSynopsis] = useState('')
-  const [kind, setKind] = useState<'story' | 'affiliate' | 'motion' | 'cartoon'>('story')
+  const [kind, setKind] = useState<'story' | 'affiliate' | 'motion' | 'cartoon' | 'cooking'>('story')
   const [affiliate, setAffiliate] = useState(emptyAffiliateBrief)
   const [productPhotos, setProductPhotos] = useState<PickedProductPhoto[]>([])
   const [storyFormat, setStoryFormat] = useState({ durationSec: 60, aspectRatio: '16:9' as AspectRatio, styleId: 'stickman' })
@@ -68,13 +69,17 @@ export function Home() {
   const [presets, setPresets] = useState<ChannelPreset[]>([])
   const [presetId, setPresetId] = useState('')
 
-  const pickKind = (value: 'story' | 'affiliate' | 'motion' | 'cartoon'): void => {
+  const pickKind = (value: 'story' | 'affiliate' | 'motion' | 'cartoon' | 'cooking'): void => {
     if (value === kind) return
     if (kind === 'story') setStoryFormat({ durationSec, aspectRatio, styleId })
     if (value === 'affiliate') {
       setDurationSec(30)
       setAspectRatio('9:16')
       setStyleId('cinematic')
+    } else if (value === 'cooking') {
+      setDurationSec(30)
+      setAspectRatio('9:16')
+      setStyleId(COOKING_STYLE_ID)
     } else if (value === 'cartoon') {
       setDurationSec(60)
       setAspectRatio('9:16')
@@ -179,7 +184,7 @@ export function Home() {
     }
     setCreating(true)
     try {
-      const b = await window.api.projects.create({ synopsis, durationSec, language, aspectRatio, styleId, ttsProvider: tts, presetId: presetId || undefined, ...(kind === 'affiliate' ? { affiliate, affiliatePhotoIds: productPhotos.map((p) => p.id) } : {}), ...(kind === 'cartoon' ? { cartoon: true } : {}), ...(kind === 'motion' ? { explainer: { style: 'editorial', scenes: 'auto' } } : {}) })
+      const b = await window.api.projects.create({ synopsis, durationSec, language, aspectRatio, styleId, ttsProvider: tts, presetId: presetId || undefined, ...(kind === 'affiliate' ? { affiliate, affiliatePhotoIds: productPhotos.map((p) => p.id) } : {}), ...(kind === 'cartoon' ? { cartoon: true } : {}), ...(kind === 'cooking' ? { cooking: true } : {}), ...(kind === 'motion' ? { explainer: { style: 'editorial', scenes: 'auto' } } : {}) })
       go({ name: 'project', id: b.project.id })
     } catch (e) {
       toast('error', errorText(e))
@@ -247,11 +252,11 @@ export function Home() {
           <div>
             <h1 className="font-display text-[46px] font-bold leading-[1.08] tracking-[-0.025em]">Mau bikin video apa hari ini?</h1>
             <p className="mt-3 text-[17px] text-ink-2">
-              {kind === 'motion' ? 'Tulis topiknya. AI menyusun naskah maksimal 60 detik, lalu teks besar dan grafis bergerak mengikuti suara narator.' : kind === 'cartoon' ? 'Tulis kisah nyata yang mengejutkan. AI menyusun naskah dan adegan, lalu komputer ini merender tokoh kartun di dunia 3D tanpa pembuat video AI.' : kind === 'affiliate' ? 'Kenalkan produkmu. AI menyusun pembuka, manfaat, demonstrasi, dan ajakan membeli.' : 'Tulis idenya. AI menyusun klip, naskah, dan suaranya, lalu kamu tinggal merapikan di editor.'}
+              {kind === 'cooking' ? 'Tulis masakannya. AI menyusun video masak bergaya anime lukisan tanpa narator, dari bahan mentah sampai hidangan jadi.' : kind === 'motion' ? 'Tulis topiknya. AI menyusun naskah maksimal 60 detik, lalu teks besar dan grafis bergerak mengikuti suara narator.' : kind === 'cartoon' ? 'Tulis kisah nyata yang mengejutkan. AI menyusun naskah dan adegan, lalu komputer ini merender tokoh kartun di dunia 3D tanpa pembuat video AI.' : kind === 'affiliate' ? 'Kenalkan produkmu. AI menyusun pembuka, manfaat, demonstrasi, dan ajakan membeli.' : 'Tulis idenya. AI menyusun klip, naskah, dan suaranya, lalu kamu tinggal merapikan di editor.'}
             </p>
           </div>
           <div className="flex flex-col gap-3 rounded-[18px] border-[1.5px] border-ink bg-surface py-5 pl-6 pr-5 shadow-ink-lg">
-            <Segmented value={kind} onChange={pickKind} options={[{ id: 'story', label: 'Cerita / edukasi' }, { id: 'affiliate', label: 'Video affiliate' }, { id: 'motion', label: 'Motion graphics' }, { id: 'cartoon', label: 'Motion kartun 3D' }]} className="self-start" />
+            <Segmented value={kind} onChange={pickKind} options={[{ id: 'story', label: 'Cerita / edukasi' }, { id: 'affiliate', label: 'Video affiliate' }, { id: 'motion', label: 'Motion graphics' }, { id: 'cartoon', label: 'Motion kartun 3D' }, { id: 'cooking', label: 'Masak Ghibli' }]} className="self-start" />
             {kind === 'affiliate' && <>
               <ProductPhotoPicker photos={productPhotos} disabled={creating} onAdd={async () => {
                 const picked = await window.api.affiliate.pickPhotos()
@@ -260,7 +265,7 @@ export function Home() {
               <AffiliateBriefFields value={affiliate} onChange={setAffiliate} />
             </>}
             <label htmlFor="ide" className="text-[13px] font-semibold text-ink-2">
-              {kind === 'affiliate' ? 'Arahan tambahan (opsional)' : kind === 'motion' ? 'Topik video' : 'Ide cerita atau sinopsis'}
+              {kind === 'affiliate' ? 'Arahan tambahan (opsional)' : kind === 'motion' ? 'Topik video' : kind === 'cooking' ? 'Ingin membuat masakan apa?' : 'Ide cerita atau sinopsis'}
             </label>
             <textarea
               id="ide"
@@ -268,7 +273,7 @@ export function Home() {
               maxLength={4000}
               value={synopsis}
               onChange={(e) => setSynopsis(e.target.value)}
-              placeholder={kind === 'motion' ? 'Contoh: kenapa langit berwarna biru, tapi senja berwarna jingga…' : kind === 'cartoon' ? 'Contoh: 74 tentara merobohkan jembatan besi hanya dengan berbaris di atasnya…' : kind === 'affiliate' ? 'Contoh: gaya santai, buka dengan masalah membawa botol yang merepotkan, fokus ke bentuk dan cara pakainya.' : 'Contoh: Gajah Mada bersumpah tidak akan menikmati palapa sebelum Nusantara bersatu. Para menteri menertawakannya, tapi dia membuktikannya…'}
+              placeholder={kind === 'cooking' ? 'Contoh: lele goreng + nasi hangat + sambal ulek' : kind === 'motion' ? 'Contoh: kenapa langit berwarna biru, tapi senja berwarna jingga…' : kind === 'cartoon' ? 'Contoh: 74 tentara merobohkan jembatan besi hanya dengan berbaris di atasnya…' : kind === 'affiliate' ? 'Contoh: gaya santai, buka dengan masalah membawa botol yang merepotkan, fokus ke bentuk dan cara pakainya.' : 'Contoh: Gajah Mada bersumpah tidak akan menikmati palapa sebelum Nusantara bersatu. Para menteri menertawakannya, tapi dia membuktikannya…'}
               className="resize-none bg-transparent text-lg leading-relaxed outline-none placeholder:text-muted/70"
             />
             <div className="flex flex-wrap items-center gap-2 border-t border-dashed border-line pt-3.5">
@@ -307,7 +312,7 @@ export function Home() {
                 label="Durasi"
                 value={durationSec}
                 onChange={setDurationSec}
-                options={DURATIONS.filter((d) => kind !== 'motion' || d.sec <= EDITORIAL_MAX_SECONDS).map((d) => ({ value: d.sec, label: d.label }))}
+                options={(kind === 'cooking' ? COOKING_DURATIONS : DURATIONS.filter((d) => kind !== 'motion' || d.sec <= EDITORIAL_MAX_SECONDS)).map((d) => ({ value: d.sec, label: d.label }))}
               />
               <Select
                 variant="pill"
@@ -317,9 +322,11 @@ export function Home() {
                 options={LANGUAGES.map((l) => ({ value: l.code, label: l.label }))}
                 menuWidth={200}
               />
-              <Select variant="pill" label="Format" value={aspectRatio} onChange={setAspectRatio} options={ASPECTS} menuWidth={200} />
-              <StyleMenu value={styleId} onChange={setStyleId} />
-              <Select variant="pill" label="Suara narator" value={tts} onChange={setTts} options={ttsOptions} menuWidth={280} />
+              {kind !== 'cooking' && <>
+                <Select variant="pill" label="Format" value={aspectRatio} onChange={setAspectRatio} options={ASPECTS} menuWidth={200} />
+                <StyleMenu value={styleId} onChange={setStyleId} />
+                <Select variant="pill" label="Suara narator" value={tts} onChange={setTts} options={ttsOptions} menuWidth={280} />
+              </>}
               <div className="flex-1" />
               <Button variant="primary" size="lg" loading={creating} onClick={() => void start()}>
                 Mulai
@@ -327,9 +334,9 @@ export function Home() {
               </Button>
             </div>
           </div>
-          {kind === 'story' && <div className="flex flex-wrap items-center gap-2 text-[13px] text-ink-2">
+          {(kind === 'story' || kind === 'cooking') && <div className="flex flex-wrap items-center gap-2 text-[13px] text-ink-2">
             <span>Coba ide ini:</span>
-            {SUGGESTIONS.map((s) => (
+            {(kind === 'cooking' ? COOKING_IDEAS : SUGGESTIONS).map((s) => (
               <button
                 key={s}
                 type="button"

@@ -35,7 +35,8 @@ async function main(){
   const story=await bundle('src/main/story.ts','story',{
     'src/main/repo.ts':`export const getAsset=()=>null;export const getProject=()=>globalThis.__ex.project;export const getBundle=()=>({project:globalThis.__ex.project});export const replaceScript=(id,title,scenes)=>globalThis.__ex.saved=scenes;export const clipsOf=()=>[];export const getClip=()=>{};export const charactersOf=()=>[];export const applyVisuals=()=>{};export const patchEditor=()=>{};export const setShots=()=>{};export const patchClip=()=>{};export const patchClipText=()=>{};`,
     'src/main/events.ts':'export const emit={progress:()=>{}};',
-    'src/main/services/llm.ts':`export const generateJson=async req=>{globalThis.__ex.calls.push(req);return globalThis.__ex.reply(req)};`
+    'src/main/services/llm.ts':`export const generateJson=async req=>{globalThis.__ex.calls.push(req);return globalThis.__ex.reply(req)};`,
+    'src/main/cooking.ts':"export const generateCookingPlan=async()=>{throw new Error('Only cooking projects may reach the cooking planner')};"
   })
   const scene=(n,words)=>({title:'Bagian '+n,story:'Satu objek yang sama.',narration:Array(words).fill('objek').join(' ')})
   await check('one-minute explainer requests flexible boundaries, total word budget and variable scene lengths',async()=>{

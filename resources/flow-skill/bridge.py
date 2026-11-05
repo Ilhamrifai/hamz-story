@@ -31,6 +31,8 @@ def classify(error):
         return "project_unavailable"
     if "flow_agent_mode" in text:
         return "agent_mode"
+    if "flow_upload_consent" in text:
+        return "upload_consent"
     if "flow_setting_unavailable" in text:
         return "setting_unavailable"
     if "flow_price_over_limit" in text:
@@ -123,7 +125,11 @@ async def run(request):
         except Exception as error:
             # Project navigation precedes uploads, prompt entry and the only generation click.
             raise RuntimeError("FLOW_PROJECT_UNAVAILABLE") from error
-        await prepare_direct_composer(page)
+        try:
+            await prepare_direct_composer(page)
+        except Exception as error:
+            # Nothing has been sent yet, so this must not read as a generation that may have cost credits.
+            raise RuntimeError("FLOW_AGENT_MODE") from error
         if command == "image":
             files = await flow._gen_image(request["prompt"], request["aspect"], request["model"], 1, refs, str(output))
         else:

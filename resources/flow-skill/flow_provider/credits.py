@@ -16,6 +16,8 @@ from .browser import close_overlays, get_page
 
 SEL_CHIP = 'div[aria-label*="Detalles de la cuenta"], flow-user-tier-chip'
 SEL_BANNER = "flow-credit-banner"
+# The icon name is never translated. Escape leaves this panel open, and it then covers the agent panel's close button.
+SEL_ACCOUNT_CLOSE = 'flow-account-panel button:has-text("close"):visible'
 
 # Matches both "7 creditos de Google Flow" and "7 Google Flow credits".
 RE_CREDITS = re.compile(r"(\d[\d.,\s]*)\s*(?:cr[eé]ditos?|credits?)", re.IGNORECASE)
@@ -29,6 +31,14 @@ JS_CREDIT_TEXTS = """() => {
   }
   return [...new Set(out)];
 }"""
+
+
+async def _close_account_panel(page) -> None:
+    close = page.locator(SEL_ACCOUNT_CLOSE)
+    if await close.count():
+        await close.first.click(timeout=5000)
+        await page.wait_for_timeout(500)
+    await close_overlays(page)
 
 
 async def read_credits() -> int | None:
@@ -46,7 +56,7 @@ async def read_credits() -> int | None:
         await chip.first.click()
         await page.wait_for_timeout(2000)
         texts = await page.evaluate(JS_CREDIT_TEXTS)
-        await close_overlays(page)
+        await _close_account_panel(page)
         for t in texts:
             m = RE_CREDITS.search(t)
             if m:
@@ -54,7 +64,7 @@ async def read_credits() -> int | None:
         return None
     except Exception:
         try:
-            await close_overlays(page)
+            await _close_account_panel(page)
         except Exception:
             pass
         return None

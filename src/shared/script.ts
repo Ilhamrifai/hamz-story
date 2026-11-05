@@ -1,4 +1,4 @@
-import { NO_MUSIC } from './higgsfield'
+import { soundRuleFor } from './higgsfield'
 import { spokenWords, tagPauseSec } from './speech'
 import type { Clip } from './types'
 
@@ -107,7 +107,8 @@ export function videoPromptFor(visualPrompt: string, videoPrompt: string): strin
  * sends to Higgsfield, plus the no-music line.
  */
 export function pasteableVideoPrompt(visualPrompt: string, videoPrompt: string): string {
-  return `${videoPromptFor(visualPrompt, videoPrompt)} ${NO_MUSIC}`
+  const prompt = videoPromptFor(visualPrompt, videoPrompt)
+  return `${prompt} ${soundRuleFor(prompt)}`.trim()
 }
 
 /** A scene needs a (new) visual plan when it has none, or when its story changed after the plan was written. */

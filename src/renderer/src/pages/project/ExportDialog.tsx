@@ -170,7 +170,7 @@ export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => 
               </span>
             </div>
           )}
-          {missing.length === 0 && noVoice > 0 && (
+          {missing.length === 0 && noVoice > 0 && !project.editor.cooking && (
             <div className="flex items-start gap-2.5 rounded-xl border border-line bg-sand px-3.5 py-2.5 text-[13px] text-ink-2">
               <AlertTriangle className="mt-0.5 size-4 shrink-0" />
               <span>{noVoice} klip belum punya suara narasi. Klip itu akan tampil tanpa suara dan tanpa caption.</span>

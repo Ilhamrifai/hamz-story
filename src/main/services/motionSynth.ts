@@ -1,4 +1,4 @@
-import type { MotionSoundKind } from '@shared/motionSound'
+import type { SynthSoundKind } from '@shared/motionSound'
 
 // Motion sounds are synthesised here rather than shipped as samples: no licence to track, nothing to download, and the
 // same bytes every time. They are simple on purpose; any of them can be replaced by the user's own file in the editor.
@@ -53,7 +53,32 @@ function step(seed: number, pitch: number): Float32Array {
   return render(0.16, (t) => decay(t, 0.03) * (0.8 * Math.sin(sweep(t, pitch * 1.6, pitch, 0.02)) + 0.9 * low(noise(), 900)))
 }
 
-const RECIPES: Record<MotionSoundKind, () => Float32Array> = {
+const RECIPES: Record<SynthSoundKind, () => Float32Array> = {
+  chop: () => {
+    const noise = noiseFrom(61), low = lowpass()
+    return render(0.2, (t) => decay(t, 0.03) * (0.9 * Math.sin(sweep(t, 420, 170, 0.012)) + 0.7 * low(noise(), 3200)))
+  },
+  sizzle: () => {
+    const noise = noiseFrom(67), noise2 = noiseFrom(71), high = highpass()
+    // Slow random swells keep the long hiss from sounding like a steady tone.
+    return render(2.2, (t) => attack(t, 0.08) * (0.65 + 0.35 * Math.sin(2 * Math.PI * (3.1 * t + 0.4 * Math.sin(7 * t)))) * (high(noise(), 3500) + (noise2() > 0.992 ? 0.8 : 0)))
+  },
+  bubble: () => {
+    const times = Array.from({ length: 14 }, (_, n) => 0.05 + n * 0.14 + ((n * 37) % 11) * 0.006)
+    return render(2.2, (t) => times.reduce((sum, at, n) => {
+      const u = t - at
+      return u < 0 || u > 0.09 ? sum : sum + decay(u, 0.025) * Math.sin(sweep(u, 260 + ((n * 53) % 5) * 60, 620 + ((n * 29) % 7) * 70, -0.04))
+    }, 0))
+  },
+  crackle: () => {
+    const noise = noiseFrom(73), bed = noiseFrom(79), pops = noiseFrom(83), low = lowpass(), high = highpass()
+    let hit = 0
+    return render(2.2, (t) => {
+      if (pops() > 0.9991) hit = 1
+      hit *= 0.992
+      return attack(t, 0.1) * (0.18 * low(bed(), 500) + hit * high(noise(), 1800))
+    })
+  },
   thud: () => {
     const noise = noiseFrom(11), low = lowpass()
     return render(0.42, (t) => decay(t, 0.11) * Math.sin(sweep(t, 130, 46, 0.06)) + 0.5 * decay(t, 0.025) * low(noise(), 1400))
@@ -120,7 +145,7 @@ function finish(samples: Float32Array): Float32Array {
 }
 
 /** A 48 kHz mono 16-bit WAV of the sound, with its length. */
-export function motionSoundWav(kind: MotionSoundKind): { wav: Buffer; durationMs: number } {
+export function motionSoundWav(kind: SynthSoundKind): { wav: Buffer; durationMs: number } {
   const samples = finish(RECIPES[kind]())
   const wav = Buffer.alloc(44 + samples.length * 2)
   wav.write('RIFF', 0, 'ascii')

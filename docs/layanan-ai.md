@@ -89,7 +89,9 @@ catatan di `meta.animation.qcNotes`, karena jeda bisa saja disengaja.
 
 Animasi kode dan editorial juga mengembalikan `sounds` (`CODE_SOUND_SCHEMA`): daftar jenis bunyi dan nilai `t` kejadiannya. Isinya
 dibersihkan oleh `readCodeSoundCues` lalu disimpan di `meta.motionSounds`. Waktunya menurut pengakuan AI, jadi bisa meleset dari
-gerak di kodenya. Rencana layer cut-out belum punya bunyi otomatis.
+gerak di kodenya. Rencana layer cut-out tidak memakai AI untuk ini: bunyinya dihitung dari keyframe oleh `motionSceneSoundCues`.
+
+Video Higgsfield, Flow, dan video impor dibaca oleh `main/videoSounds.ts`. FFmpeg mengukur puncak gerak di komputer pengguna, lalu frame berukuran paling besar 512 px dan daftar puncak dikirim ke model AI aktif dalam satu permintaan per video. Model memilih jenis bunyinya, dan waktunya diambil dari puncak terdekat dalam jarak 0,35 detik (`readVideoSoundCues`). Video baru dari Higgsfield, Flow, dan impor manual Flow diperiksa otomatis satu per satu, kecuali sakelar **Efek suara otomatis** proyek itu mati. Video lama dan impor lain hanya diperiksa lewat tombol. Daftar kosong berarti sudah diperiksa dan tidak ada kejadian jelas. Video yang gagal tetap tanpa daftar agar bisa dicoba lagi, tanpa pengulangan otomatis yang menghabiskan kuota.
 
 ### Motion kartun 3D
 

@@ -4,6 +4,7 @@ import { CAMERA_PRESETS, MOTION_STRENGTHS, TRANSITIONS, isFocusPreset } from '@s
 import { affiliateBriefError, affiliateContext, AFFILIATE_SCRIPT_RULES, AFFILIATE_VISUAL_RULES, normalizeAffiliateBrief } from '@shared/affiliate'
 import { FAST_CUT_SEC, LANGUAGES, clipCountFor } from '@shared/models'
 import { CARTOON_SCENE_SEC, CARTOON_SCRIPT_RULES } from '@shared/cartoon'
+import { generateCookingPlan } from './cooking'
 import { EDITORIAL_MAX_SECONDS, EDITORIAL_SCRIPT_RULES } from '@shared/editorial'
 import { EXPLAINER_SCRIPT_RULES, explainerPlan, explainerSettings } from '@shared/explainer'
 import { explainerReferenceContext } from '@shared/videoReference'
@@ -250,6 +251,7 @@ async function writeLongScript(
 /** Writes the scene-by-scene script (story and voice-over) that the user reviews before any visuals exist. */
 export async function generateScript(projectId: string): Promise<ProjectBundle> {
   const project = getProject(projectId)
+  if (project.editor.cooking && !project.editor.affiliate) return generateCookingPlan(projectId)
   const affiliate = normalizeAffiliateBrief(project.editor.affiliate)
   if (affiliate) {
     const error = affiliateBriefError(affiliate)

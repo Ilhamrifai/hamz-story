@@ -32,6 +32,8 @@ tidak dianggap pemindaian antivirus aktif yang bersih. Tidak ada sampel diunggah
 | `browser.py` mematikan Safe Browsing/unduhan; Linux memakai `--no-sandbox` | Perlindungan browser berkurang | Flag/pengaturan tersebut dibuang; `chromium_sandbox=True` |
 | `FLOW_RECORD_DIR`, dotenv dan variabel profil bisa mengubah perilaku | Rekaman dapat menangkap identitas akun; profil lain bisa terpakai | Rekaman/storage-state eksternal dinonaktifkan, dotenv tidak dimuat, nama profil divalidasi |
 | Dependensi runtime memakai rentang versi terbuka | Pembaruan dependensi tidak ikut audit | Venv sendiri; empat dependensi versi tetap, wheel-only, `--require-hashes`, index PyPI resmi |
+| Pembacaan saldo meninggalkan panel akun terbuka karena Escape tidak menutupnya | Klik berikutnya bisa terhalang sampai timeout pada profil yang terbuka di mode agen | `credits.py` menutup panel lewat tombolnya sendiri |
+| Dialog hak gambar pada unggahan pertama tidak dikenali | Unggahan menunggu 60 detik lalu gagal dengan pesan yang menyesatkan | `canvas.py` melaporkan `FLOW_UPLOAD_CONSENT`; persetujuan tidak pernah diklik otomatis |
 | Retry generasi dan retry klik submit | Hasil tak pasti bisa menghabiskan kredit lagi | Tidak ada pengiriman ulang generasi; retry unduhan tidak mengirim generasi baru |
 | Harga hanya dicetak; estimasi batch bukan batas keras | Model mahal bisa melampaui anggaran | Harga UI wajib terbaca, diperiksa sebelum/sesudah pemasangan frame dan sesudah pengetikan prompt; ditolak jika di atas batas |
 | Frame picker memilih gambar pertama jika pencarian gagal; waiter bisa menerima gambar sebagai video | Klip salah bisa diterima dan kredit terbuang | Tolak pilihan ambigu dan hasil beda jenis; validasi jenis file gambar dan MP4 dengan FFmpeg |

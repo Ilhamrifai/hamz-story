@@ -53,6 +53,7 @@ import { ClipShots, CopyVideoPrompt, flushShots, pictureSpans, plannedSpans, sav
 import { DownloadMenu } from './DownloadMenu'
 import { CreativeVideoMenu } from './CreativeVideoMenu'
 import { CartoonPanel } from './CartoonMaker'
+import { CookingPanel } from './CookingPanel'
 import { AnimationMaker } from './AnimationMaker'
 import { MotionAdvisor } from './MotionAdvisor'
 import { referenceTime } from '@shared/videoReference'
@@ -609,7 +610,7 @@ function ClipPanel({ clip, index, total }: { clip: Clip; index: number; total: n
           </div>
         )}
 
-        <div className="flex flex-col gap-1.5">
+        {!project?.editor.cooking && <div className="flex flex-col gap-1.5">
           <div className="flex items-center gap-2">
             <label htmlFor="naskah" className="text-sm font-semibold">
               Naskah narasi
@@ -652,7 +653,7 @@ function ClipPanel({ clip, index, total }: { clip: Clip; index: number; total: n
               !voice && <span className="text-xs text-muted">Suara semua adegan dibuat sekaligus lewat tombol Buat suara narasi di atas.</span>
             )}
           </div>
-        </div>
+        </div>}
 
         <div ref={motionRef} className="flex scroll-mt-2 flex-col gap-2 pb-2">
           <div className="flex items-center gap-2">
@@ -705,7 +706,7 @@ function ClipPanel({ clip, index, total }: { clip: Clip; index: number; total: n
             </>
           ) : (
             <div className="flex flex-col gap-2">
-              {!voice && (
+              {!voice && !project?.editor.cooking && (
                 <p className="rounded-lg bg-sun-soft px-2.5 py-1.5 text-xs text-sun-ink">
                   Buat suara narasinya dulu. Panjang klip mengikuti suara, jadi durasi video AI ikut pas.
                 </p>
@@ -911,7 +912,7 @@ export function StoryboardStep() {
           </button>
         </div>
         <div className="flex-1" />
-        <Button
+        {!project.editor.cooking && <Button
           icon={<Volume2 className="size-[17px]" />}
           loading={narration.running}
           disabled={narration.running || !clips.some((c) => c.narration.trim())}
@@ -925,11 +926,12 @@ export function StoryboardStep() {
               : narration.stale
                 ? `Perbarui suara narasi (${narration.stale})`
                 : 'Rekam ulang suara narasi'}
-        </Button>
+        </Button>}
         <Button
           className="border-[1.5px] border-ink font-semibold"
           icon={<ImageIcon className="size-[17px]" />}
-          disabled={!stats.needImg}
+          disabled={!stats.needImg || !!project.editor.cooking}
+          title={project.editor.cooking ? 'Di Masak Ghibli, gambar tiap klip diambil dari frame terakhir video sebelumnya.' : undefined}
           onClick={() => void bulk(() => window.api.generate.missingImages(project.id))}
         >
           Generate {stats.needImg} gambar
@@ -966,6 +968,7 @@ export function StoryboardStep() {
             </Button>
           </div>
           {project.editor.cartoon && !project.editor.affiliate && <CartoonPanel selected={sel ?? null} />}
+          {project.editor.cooking && !project.editor.affiliate && <CookingPanel />}
           {stale > 0 && !project.editor.cartoon && (
             <div className="flex items-center gap-3 rounded-2xl border border-sun bg-sun-soft px-4 py-3 text-sm text-sun-ink">
               <Sparkles className="size-[18px] shrink-0" />
@@ -1031,7 +1034,7 @@ export function StoryboardStep() {
                       <Badge tone={status.tone}>{status.label}</Badge>
                       <span className={cx('inline-flex items-center gap-1 text-xs', c.audioAssetId ? 'text-ok-ink' : 'text-muted')}>
                         <Volume2 className="size-3.5" />
-                        {ttsRunning ? 'Membuat suara…' : c.audioAssetId ? 'Suara siap' : 'Belum ada suara'}
+                        {project.editor.cooking ? (c.videoAssetId ? 'Video siap' : 'Belum ada video') : ttsRunning ? 'Membuat suara…' : c.audioAssetId ? 'Suara siap' : 'Belum ada suara'}
                       </span>
                     </div>
                   </div>
@@ -1050,10 +1053,10 @@ export function StoryboardStep() {
               {stats.imgs} dari {clips.length} visual siap
             </span>
             <span className="text-muted">
-              {stats.voices} dari {clips.length} suara siap
+              {project.editor.cooking ? `${clips.filter((c) => c.videoAssetId).length} dari ${clips.length} video siap` : `${stats.voices} dari ${clips.length} suara siap`}
             </span>
           </div>
-          <Progress value={clips.length ? (stats.imgs + stats.voices) / (clips.length * 2) : 0} />
+          <Progress value={clips.length ? (stats.imgs + (project.editor.cooking ? clips.filter((c) => c.videoAssetId).length : stats.voices)) / (clips.length * 2) : 0} />
         </div>
         <span className="text-[13px] text-muted">Klip yang belum siap tetap bisa dibuka di editor.</span>
         <div className="flex-1" />

@@ -29,6 +29,9 @@ SEL_ADD_TO_PROMPT = (
     'button:has-text("Agregar a la instrucci"), '
     'button:has-text("Add to prompt")'
 )
+# Flow's first upload on a profile asks its owner to confirm the rights to the image. Only a real dialog can appear here,
+# since the add menu has no dialog role, and matching the role also works when the account overrides the page language.
+SEL_BLOCKING_DIALOG = '[role="dialog"]:visible, [role="alertdialog"]:visible'
 
 
 async def _open_add_menu(page) -> None:
@@ -86,6 +89,9 @@ async def upload_media(file_path: str) -> str:
             await page.keyboard.press("Escape")
             await page.wait_for_timeout(500)
             return fresh[0]["id"]
+        # That confirmation is the user's own statement about their image, so it is reported and never clicked here.
+        if await page.locator(SEL_BLOCKING_DIALOG).count():
+            raise RuntimeError("FLOW_UPLOAD_CONSENT")
 
     await page.keyboard.press("Escape")
     raise RuntimeError(f"Uploaded '{file_path}' but it never appeared as a project asset.")

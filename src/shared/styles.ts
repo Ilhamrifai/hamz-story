@@ -1,3 +1,5 @@
+import { COOKING_IMAGE_STYLE, COOKING_STYLE_ID } from './cooking'
+
 export type StyleCategory = '2d' | '3d' | 'realistis'
 
 export interface VisualStyle {
@@ -117,6 +119,16 @@ export const VISUAL_STYLES: VisualStyle[] = [
       "Children's storybook watercolor illustration, soft washes on textured paper, warm pastel palette, cute expressive characters, whimsical and cozy mood. " +
       NO_TEXT,
     characterHint: 'a cute storybook watercolor character'
+  },
+  {
+    id: COOKING_STYLE_ID,
+    name: 'Anime lukis masak',
+    category: '2d',
+    niche: 'Masak, ASMR, makanan',
+    swatch: '#B7D3A8',
+    ink: '#1F1D1A',
+    prompt: COOKING_IMAGE_STYLE,
+    characterHint: 'only hands in a hand-painted anime look, never a face or a full person'
   },
   {
     id: 'anime',

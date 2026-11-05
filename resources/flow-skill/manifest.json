@@ -1,14 +1,14 @@
 {
   "source": "9fc3ccdba58326845ceb608c030e8df93d67e1dc",
   "files": {
-    "bridge.py": "2e55b51d2550a4276055e06e0de3b79b5b5c5289c7a300f8ba256cf693e5b1f9",
+    "bridge.py": "981cf1366c944660de9b3ae38ada52ad1ce203ba70b1a3744b4290b8b4f99edb",
     "flow.py": "2368caa5cb07c69b17d562e4cce58ca49adb2a5f8d8afd0db2dc16bdd35006cb",
     "flow_provider/__init__.py": "30d93087e8ab213c4f7fdb0c23152cf21c8ace9f3aeb0e8b40f41d2de2a5b432",
     "flow_provider/api.py": "5e21718bcbe54480e54cf56936ea320c091235c06c9a0d553f0133179f0c9507",
     "flow_provider/browser.py": "929ff24a77493f0133deea9c8b4cee4a6d4e81074bad52949b4f1c9e823f445a",
-    "flow_provider/canvas.py": "d251bb411b232822ea39b51ccb3af80e58049ed12ece17cffd54a7f4de7fac08",
+    "flow_provider/canvas.py": "def681f9ceec93b370e91031b018cac18a1e1a4160c4f62cfef1e25ce165f30a",
     "flow_provider/configure.py": "0d36273cd703d634ce7db95aca4479b84d10c92f951d836958e66c7518143b55",
-    "flow_provider/credits.py": "4df81914d484348af92ee1fcef249562e9b90f0b6d357f5f2d9c3b38dc56d0a9",
+    "flow_provider/credits.py": "78dbfe07e67b4eeb11801042ad03d5ae05a7ecbf68b85fb1bd89b94230ffbcf1",
     "flow_provider/download.py": "5ca3d499727ffa3678ee032638bfae7b8e9debfdbc8fd257a1037c73a07b835f",
     "flow_provider/project.py": "f4dbcf47dcda33d7580cf3c6694a218f0fa6b270a8de0d165faefe9f89fd31ec",
     "flow_provider/prompt.py": "ec87a96ccc2df9de7fb8045d2c8e035b9b380cadaef2740457afce19355105ab",

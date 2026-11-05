@@ -183,7 +183,7 @@ export function generateCartoon(clipId: string, shotId: string | null = null): J
       committed = true
       // The render is already good; a failed sound file only costs its sound, and opening the editor tries again.
       try {
-        ensureMotionSoundBank(project.id, motionSounds.map((c) => c.kind))
+        await ensureMotionSoundBank(project.id, motionSounds.map((c) => c.kind))
       } catch (e) {
         console.warn('[cartoon] motion sounds', (e as Error).message)
       }

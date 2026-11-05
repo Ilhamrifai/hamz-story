@@ -131,6 +131,8 @@ export interface EditorSettings {
   affiliate?: AffiliateBrief
   /** Present only for Motion kartun 3D projects: the script follows that format and clips animate from a scene plan. */
   cartoon?: Record<string, never>
+  /** Present only for Masak Ghibli projects: no narrator, and each clip is one generation continuing the last. */
+  cooking?: Record<string, never>
   captionStyle: CaptionStyleId
   captionPosition: CaptionPosition
   captionSize: CaptionSize
@@ -449,6 +451,12 @@ export interface AssetMeta {
   motionSounds?: MotionSoundCue[]
   /** On an audio file: which motion sound it is. */
   motionSound?: MotionSoundKind
+  /** On an audio asset: the file path of the video this was taken from. A path survives a project copy, an asset id does not. */
+  ownAudioOf?: string
+  /** On a motion sound: which file of the sound library it was copied from. */
+  motionSoundSource?: string
+  /** That file has left the library, so this copy no longer takes a turn. Kept in case the file returns. */
+  motionSoundRetired?: boolean
   [key: string]: unknown
 }
 
@@ -525,6 +533,8 @@ export interface NewProjectInput {
   affiliate?: AffiliateBrief
   /** Start a Motion kartun 3D project. */
   cartoon?: boolean
+  /** Start a Masak Ghibli project. */
+  cooking?: boolean
   /** Start a motion graphics project with these settings. */
   explainer?: ExplainerSettings
   /** Temporary IDs returned by the product photo picker; converted to project assets on creation. */

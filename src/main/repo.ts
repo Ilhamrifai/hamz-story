@@ -1,3 +1,4 @@
+import { COOKING_STYLE_ID } from '@shared/cooking'
 import { explainerSettings } from '@shared/explainer'
 import { randomUUID } from 'node:crypto'
 import { cpSync, existsSync, rmSync } from 'node:fs'
@@ -209,13 +210,13 @@ export function createProject(input: NewProjectInput, extras: ProjectExtras = {}
       input.synopsis?.trim() || (affiliate ? `Video affiliate ${affiliate.productName}` : ''),
       input.durationSec ?? (affiliate ? 30 : 60),
       input.language ?? s.defaultLanguage,
-      input.aspectRatio ?? (affiliate || input.cartoon ? '9:16' : '16:9'),
-      input.styleId ?? (affiliate ? 'cinematic' : 'stickman'),
+      input.aspectRatio ?? (affiliate || input.cartoon || input.cooking ? '9:16' : '16:9'),
+      input.cooking && !affiliate ? COOKING_STYLE_ID : input.styleId ?? (affiliate ? 'cinematic' : 'stickman'),
       tts,
       extras.ttsVoice ?? (tts === 'gemini' ? 'Charon' : ''),
       extras.imageModel ?? s.imageModel,
       extras.videoModel ?? s.videoModel,
-      JSON.stringify({ ...DEFAULT_EDITOR, ...extras.editor, ...(affiliate ? { affiliate } : {}), ...(input.cartoon && !affiliate ? { cartoon: {}, explainer: undefined } : input.explainer && !affiliate ? { explainer: explainerSettings(input.explainer) } : {}) }),
+      JSON.stringify({ ...DEFAULT_EDITOR, ...extras.editor, ...(affiliate ? { affiliate } : {}), ...(input.cooking && !affiliate ? { cooking: {}, explainer: undefined } : input.cartoon && !affiliate ? { cartoon: {}, explainer: undefined } : input.explainer && !affiliate ? { explainer: explainerSettings(input.explainer) } : {}) }),
       now,
       now
     )

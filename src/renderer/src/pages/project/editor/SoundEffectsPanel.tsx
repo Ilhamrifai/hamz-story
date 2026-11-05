@@ -1,7 +1,8 @@
-import { useState } from 'react'
-import { AudioLines, Copy, Play, Plus, Trash2 } from 'lucide-react'
+import { useEffect, useState } from 'react'
+import { AudioLines, Copy, FolderOpen, Play, Plus, RefreshCw, Trash2 } from 'lucide-react'
+import type { SoundLibraryStatus } from '@shared/api'
 import { audioDb, soundEffectSpan } from '@shared/audioMix'
-import { patchSoundEffect, removeSoundEffect } from '@shared/motionSound'
+import { patchSoundEffect, removeSoundEffect, videosAwaitingSounds } from '@shared/motionSound'
 import type { Asset, SoundEffect } from '@shared/types'
 import { Select } from '../../../components/Select'
 import { Button, Switch, cx, inputCls } from '../../../components/ui'
@@ -30,11 +31,15 @@ function SecondsField({ label, value, max, onChange }: { label: string; value: n
 }
 
 export function SoundEffectsPanel({ total }: { total: number }) {
-  const { project, assets, updateEditor } = useProject()
+  const { project, clips, assets, updateEditor } = useProject()
   const { toast } = useApp()
   const selectedId = useSoundEffectUi((s) => s.selectedId)
   const select = useSoundEffectUi((s) => s.select)
   const [busy, setBusy] = useState(false)
+  const [analyzing, setAnalyzing] = useState(false)
+  const [refreshing, setRefreshing] = useState(false)
+  const [soundLibrary, setSoundLibrary] = useState<SoundLibraryStatus | null>(null)
+  useEffect(() => { void window.api.soundLibrary.status().then(setSoundLibrary).catch((e) => console.warn('[sound library]', errorText(e))) }, [])
   const effects = useAllSoundEffects()
   if (!project) return null
   const effect = effects.find((e) => e.id === selectedId)
@@ -63,26 +68,66 @@ export function SoundEffectsPanel({ total }: { total: number }) {
       if (audio) add(audio)
     } catch (e) { toast('error', errorText(e)) } finally { setBusy(false) }
   }
+  const refreshSounds = async (): Promise<void> => {
+    setRefreshing(true)
+    try {
+      setSoundLibrary(await window.api.soundLibrary.status())
+      await window.api.assets.prepareMotionSounds(project.id)
+      toast('success', 'Bunyi otomatis memakai isi folder terbaru.')
+    } catch (e) { toast('error', errorText(e)) } finally { setRefreshing(false) }
+  }
+  const useFromLibrary = async (value: string): Promise<void> => {
+    const [entryId, ...name] = value.split('/')
+    try {
+      add(await window.api.soundLibrary.use(project.id, entryId, name.join('/')))
+    } catch (e) { toast('error', errorText(e)) }
+  }
+  const analyze = async (): Promise<void> => {
+    if (analyzing) return
+    setAnalyzing(true)
+    try {
+      const result = await window.api.assets.analyzeVideoSounds(project.id)
+      if (result.error && result.failed === result.videos) toast('error', result.error)
+      else if (result.failed) toast('info', `${result.sounds} bunyi ditemukan, tapi ${result.failed} video gagal diperiksa. Coba lagi nanti.`)
+      else toast('success', result.sounds ? `${result.sounds} bunyi ditambahkan dari ${result.videos} video.` : 'Tidak ada kejadian yang jelas di video ini, jadi tidak ada bunyi yang ditambahkan.')
+    } catch (e) { toast('error', errorText(e)) } finally { setAnalyzing(false) }
+  }
   const motionSound = project.editor.motionSound
-  const hasMotionSounds = Object.values(assets).some((a) => (a.meta.motionSounds?.length ?? 0) > 0)
+  const waitingVideos = motionSound?.off ? 0 : videosAwaitingSounds(clips, assets).length
+  const hasMotionSounds = effects.some((e) => e.auto) || !!motionSound?.off || Object.values(assets).some((a) => (a.meta.motionSounds?.length ?? 0) > 0)
   const autoCount = effects.filter((e) => e.auto).length
   const library = Object.values(assets).filter((a) => a.kind === 'audio' && a.meta.soundEffect === true && (a.durationMs ?? 0) > 0)
 
   return <div className="flex flex-col gap-3 border-b border-line px-[18px] py-4" data-testid="sound-effects-panel">
     <span className="text-sm font-semibold">Efek suara</span>
-    {hasMotionSounds && <div className="flex flex-col gap-2 rounded-lg bg-sand px-3 py-2">
+    {(hasMotionSounds || waitingVideos > 0) && <div className="flex flex-col gap-2 rounded-lg bg-sand px-3 py-2">
       <div className="flex items-center justify-between gap-2">
         <span className="text-[13px] font-medium">Efek suara otomatis</span>
         <Switch label="Efek suara otomatis" on={!motionSound?.off} onChange={(on) => { select(null); updateEditor({ motionSound: { ...motionSound, off: !on } }) }} />
       </div>
-      <p className="text-xs leading-relaxed text-muted">{motionSound?.off ? 'Bunyi gerak tidak terdengar dan tidak ikut diekspor.' : `${autoCount} bunyi mengikuti gerak video animasi dan ikut bergeser bersama klipnya. Kamu bisa menggeser, mengubah volume, atau menghapusnya satu per satu.`}</p>
+      <p className="text-xs leading-relaxed text-muted">{motionSound?.off ? 'Bunyi gerak tidak terdengar dan tidak ikut diekspor.' : `${autoCount} bunyi mengikuti gerak video dan ikut bergeser bersama klipnya. Kamu bisa menggeser, mengubah volume, atau menghapusnya satu per satu.`}</p>
       {!motionSound?.off && Object.keys(motionSound?.edits ?? {}).length > 0 && <Button size="sm" className="self-start" onClick={() => { select(null); updateEditor({ motionSound: { ...motionSound, edits: {} } }) }}>Kembalikan bunyi otomatis</Button>}
+      {waitingVideos > 0 && <>
+        <p className="text-xs leading-relaxed text-muted">{waitingVideos} video di timeline belum punya bunyi. AI melihat cuplikan tiap video untuk mencari kejadiannya, satu permintaan per video memakai model AI aktif.</p>
+        <Button size="sm" className="self-start" loading={analyzing} onClick={() => void analyze()}>Cari bunyi video</Button>
+      </>}
     </div>}
     <p className="text-xs leading-relaxed text-muted">Tambahkan di posisi playhead. Geser atau tarik tepinya di track Efek suara; file diputar sekali tanpa diulang.</p>
     <Button size="sm" className="self-start" icon={<Plus className="size-4" />} loading={busy} disabled={total <= 0} onClick={() => void pick()}>Tambah efek suara</Button>
     {library.length > 0 && <Select value="" label="Pakai lagi efek suara" size="sm" disabled={total <= 0}
       options={[{ value: '', label: 'Pakai lagi efek yang sudah diimpor', disabled: true }, ...library.map((a) => ({ value: a.id, label: a.prompt ?? 'Efek suara' }))]}
       onChange={(id) => { const audio = assets[id]; if (audio) add(audio) }} />}
+    <div className="flex flex-col gap-2 rounded-lg border border-line px-3 py-2">
+      <span className="text-[13px] font-medium">Perpustakaan bunyi</span>
+      <p className="text-xs leading-relaxed text-muted">{soundLibrary ? `${soundLibrary.entries.filter((e) => e.files.length).length} dari ${soundLibrary.entries.length} jenis efek terisi.` : ''} File kamu menggantikan bunyi otomatis jenis yang sama. Folder yang kosong memakai bunyi bawaan kalau ada.</p>
+      <div className="flex flex-wrap gap-2">
+        <Button size="sm" icon={<FolderOpen className="size-4" />} onClick={() => void window.api.soundLibrary.open().catch((e) => toast('error', errorText(e)))}>Buka folder</Button>
+        <Button size="sm" icon={<RefreshCw className="size-4" />} loading={refreshing} onClick={() => void refreshSounds()}>Perbarui bunyi</Button>
+      </div>
+      {soundLibrary?.entries.some((e) => e.files.length) && <Select value="" label="Pakai dari perpustakaan" size="sm" disabled={total <= 0}
+        options={[{ value: '', label: 'Taruh bunyi dari perpustakaan', disabled: true }, ...soundLibrary.entries.flatMap((e) => e.files.map((file) => ({ value: `${e.id}/${file}`, label: `${e.label}: ${file}` })))]}
+        onChange={(value) => void useFromLibrary(value)} />}
+    </div>
     {effects.length > 0 && <div className="flex max-h-40 flex-col gap-1 overflow-y-auto">
       {effects.map((e) => <button key={e.id} type="button" aria-pressed={e.id === selectedId}
         className={cx('flex min-w-0 items-center gap-2 rounded-lg px-2 py-2 text-left text-xs', e.id === selectedId ? 'bg-sun-soft' : 'hover:bg-sand')}

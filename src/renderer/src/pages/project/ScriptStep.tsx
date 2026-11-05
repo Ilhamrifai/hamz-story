@@ -224,6 +224,15 @@ export function ScriptStep() {
     }
   }
 
+  if (project?.editor.cooking)
+    return (
+      <div className="flex h-full flex-col items-center justify-center gap-4 text-center">
+        <h2 className="font-display text-3xl font-bold">Video ini tanpa naskah</h2>
+        <p className="max-w-md text-ink-2">Masak Ghibli tidak memakai narator. Rencana tiap segmen ada di prompt video pada Storyboard.</p>
+        <Button variant="primary" onClick={() => updateProject({ step: clips.length ? 3 : 1 })}>{clips.length ? 'Ke Storyboard' : 'Ke Ide cerita'}</Button>
+      </div>
+    )
+
   if (!clips.length)
     return (
       <div className="flex h-full flex-col items-center justify-center gap-4 text-center">

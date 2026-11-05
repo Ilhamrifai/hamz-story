@@ -621,7 +621,7 @@ interface Rendered {
 async function renderProject(ctx: TaskCtx, projectId: string, opts: ExportOptions): Promise<Rendered> {
   // Exporting without opening the editor must still include the motion sounds; a missing sound never blocks a video.
   try {
-    prepareMotionSounds(projectId)
+    await prepareMotionSounds(projectId)
   } catch (e) {
     console.warn('[export] motion sounds', (e as Error).message)
   }

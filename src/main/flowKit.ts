@@ -6,6 +6,7 @@ import type { ProjectBundle } from '@shared/types'
 import { importClipMedia } from './generation'
 import { assetAbsPath } from './paths'
 import { clipsOf, getAsset, getBundle, getClip, getProject } from './repo'
+import { queueVideoSounds } from './videoSounds'
 
 /**
  * The Storyboard's "Video manual": every picture and its video prompt copied to a folder for a video AI the app cannot
@@ -71,7 +72,8 @@ export async function importFlowVideos(
     try {
       if (!picked.has(it.path)) throw new Error('File ini tidak dipilih lewat dialog impor.')
       if (getClip(it.clipId).projectId !== projectId) throw new Error('Klip tidak ada di proyek ini.')
-      await importClipMedia(it.clipId, 'video', it.path, it.shotId ?? undefined)
+      const asset = await importClipMedia(it.clipId, 'video', it.path, it.shotId ?? undefined)
+      queueVideoSounds(asset.id)
       imported++
     } catch (e) {
       failed++

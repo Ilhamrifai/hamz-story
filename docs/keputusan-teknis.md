@@ -334,3 +334,45 @@ Menanam audio di MP4 animasi tidak berguna, karena ekspor membuang audio klip (`
 `services/motionSynth.ts` agar tidak ada lisensi atau unduhan, dan tiap proyek menyimpan salinan WAV sendiri di `sound-effects/`.
 Waktu langkah kaki memakai jam langkah yang sama dengan `phase` di `cartoon/actors.ts`. Kalau kecepatannya diubah di sana, ubah
 juga `STEP_SEC`.
+
+## Bunyi video AI: model menentukan jenisnya, pengukuran menentukan waktunya
+
+Video Higgsfield dan Flow tidak punya rencana yang bisa dibaca. Model melihat frame kira-kira tiap 0,5 detik, jadi waktunya terlalu
+kasar untuk bunyi benturan. Sebaliknya, selisih piksel antar-frame tahu kapan gambar berubah, tetapi tidak tahu apa yang terjadi.
+Keduanya digabung: model memilih jenis bunyi, lalu waktunya mengikuti puncak gerak terdekat di `findMotionPeaks`.
+
+Puncak dibandingkan dengan sekitarnya, bukan dengan ambang tetap atau median klip. Pada video asli, gerak yang berlangsung terus
+bergoyang cukup besar sampai tampak punya puncak tiap 0,25 detik, sedangkan awal gerak, akhir gerak, dan potongan selalu tenang di
+salah satu sisinya. Kilat mengubah gambar dua kali, jadi waktunya memakai perubahan pertama. Gerak jatuh tetap memakai frame
+tercepatnya, karena frame itu paling dekat dengan benturan.
+
+Langkah kaki tidak diberikan ke model. Kaki di video tidak bisa diukur dari frame sampel, dan langkah yang meleset lebih mengganggu
+daripada tanpa langkah.
+
+## Persetujuan hak gambar Flow tidak diklik otomatis
+
+Unggahan pertama pada profil Chrome Flow meminta pemiliknya menyatakan punya hak atas gambar dan mematuhi kebijakan Google. Itu
+pernyataan pengguna sendiri, jadi aplikasi hanya melaporkannya (`FLOW_UPLOAD_CONSENT`) dan meminta pengguna menyetujuinya lewat
+Buka Flow. Dialog dikenali dari perannya, bukan teksnya, karena bahasa akun bisa mengalahkan `hl=es-419`.
+
+## Masak Ghibli memakai frame terakhir, bukan Extend, dan segmennya mengikuti model
+
+Format aslinya menulis segmen 10 detik dan fitur Extend di Flow. Aplikasi hanya mengendalikan gambar ke video, jadi kontinuitas dibuat
+dari frame terakhir video sebelumnya sebagai frame awal video berikutnya (`main/cooking.ts`). Rantainya berhenti saat satu video gagal,
+karena segmen berikutnya bergantung padanya dan akan membuang kredit.
+
+Veo lewat Flow hanya merender 8 detik, sehingga tanda waktu 10 detik akan terpotong. Panjang segmen diambil dari model aktif
+(`cookingSegmentSec`), lalu tanda waktu dihitung di kode agar jumlahnya selalu pas. Durasi akhirnya mendekati pilihan pengguna, misalnya
+30 detik menjadi 4 segmen atau 32 detik.
+
+Ekspor membuang audio video (`-an`), jadi suara asli video disalin ke file sendiri dan diputar lewat track efek suara (`ownAudioOf`).
+Video Flow yang diperiksa ternyata tidak punya track audio, sehingga cadangannya adalah bunyi masak sintetis dari analisis video.
+
+## Perpustakaan bunyi diproses saat disalin, dan proyek menyimpan salinannya
+
+File unduhan sering diawali hening dan volumenya beragam, jadi `main/soundLibrary.ts` membuang hening awal, memotong ke 8 detik, dan
+menyamakan puncaknya ke -2 dB. Tanpa itu, waktu bunyi meleset dari kejadiannya dan tabel volume per jenis tidak berlaku lagi.
+
+Setiap proyek menyimpan salinan sendiri agar tetap bisa diekspor saat folder berubah. File yang keluar dari folder ditandai
+`motionSoundRetired`, bukan dihapus, karena bisa kembali lagi. Varian diurutkan dan digilir di `allSoundEffects`, sehingga pratinjau
+dan ekspor memilih file yang sama. Jenis tanpa bunyi sintetis hanya ditawarkan ke AI saat filenya ada, supaya tidak ada bunyi yang hilang.

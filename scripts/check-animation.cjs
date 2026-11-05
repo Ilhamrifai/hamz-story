@@ -32,6 +32,8 @@ global.__animationAttach = { attachToClip: (...args) => attachments.push(args), 
 global.__animationGenerate = async () => ({ title: 'Garam', code: "ctx.fillStyle='#58bde8';ctx.fillRect(0,0,w,h);" })
 global.__animationRender = async options => { renders++; fs.writeFileSync(options.output, 'mock'); return { durationMs: Math.ceil(options.durationMs / 1000 * 30) / 30 * 1000, encoder: 'fixture' } }
 global.__animationPath = (projectId, rel) => path.join(work, projectId, rel)
+// The sound library lives under the data folder, so point it here and keep the user's real one out of the checks.
+global.__animationDataDir = path.join(work, 'data')
 global.__animationProbeSize = async () => currentProject.aspectRatio === '16:9' ? { width: 1920, height: 1080 } : { width: 1080, height: 1920 }
 global.__animationProbeDuration = async () => currentClip.shots.length ? 2000 : 4000
 const ctx = () => ({ signal: new AbortController().signal, progress: () => {} })
@@ -43,7 +45,7 @@ async function main() {
     stub(/src[\\/]main[\\/]jobs\.ts$/, 'export const {runJob}=globalThis.__animationJobs')
     stub(/src[\\/]main[\\/]generation\.ts$/, 'export const {attachToClip,attachToShot}=globalThis.__animationAttach')
     stub(/src[\\/]main[\\/]events\.ts$/, 'export const emit={job:()=>{},asset:()=>{},progress:v=>globalThis.__animationProgress(v)}')
-    stub(/src[\\/]main[\\/]paths\.ts$/, "export const assetAbsPath=(...args)=>globalThis.__animationPath(...args);export const binPath=()=>'';export const fontsDir=()=>''")
+    stub(/src[\\/]main[\\/]paths\.ts$/, "export const assetAbsPath=(...args)=>globalThis.__animationPath(...args);export const binPath=()=>'';export const fontsDir=()=>'';export const dataDir=()=>globalThis.__animationDataDir")
     stub(/src[\\/]main[\\/]services[\\/]llm\.ts$/, "export const activeLlm=()=>({...globalThis.__animationModel});export const generateJson=(o)=>globalThis.__animationGenerate(o)")
     stub(/src[\\/]main[\\/]services[\\/]json\.ts$/, 'export const OutputLimitError=globalThis.__animationOutputLimit')
     stub(/src[\\/]main[\\/]services[\\/]animationRender\.ts$/, 'export const renderAnimation=o=>globalThis.__animationRender(o)')

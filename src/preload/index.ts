@@ -71,6 +71,7 @@ const api: StudioApi = {
     flowVideo: call('generate:flowVideo'),
     animation: call('generate:animation'),
     cartoon: call('generate:cartoon'),
+    cookingVideos: call('generate:cookingVideos'),
     clipTts: call('generate:clipTts'),
     characterSheet: call('generate:characterSheet'),
     thumbnail: call('generate:thumbnail'),
@@ -111,6 +112,7 @@ const api: StudioApi = {
     pickMusic: call('assets:pickMusic'),
     pickSoundEffect: call('assets:pickSoundEffect'),
     prepareMotionSounds: call('assets:prepareMotionSounds'),
+    analyzeVideoSounds: call('assets:analyzeVideoSounds'),
     pickImage: call('assets:pickImage'),
     importClip: call('assets:importClip'),
     dataUrl: call('assets:dataUrl'),
@@ -145,6 +147,11 @@ const api: StudioApi = {
     openExternal: call('app:openExternal'),
     copyText: call('app:copyText'),
     version: call('app:version')
+  },
+  soundLibrary: {
+    status: call('soundLibrary:status'),
+    open: call('soundLibrary:open'),
+    use: call('soundLibrary:use')
   },
   gflow: {
     install: call('gflow:install'),

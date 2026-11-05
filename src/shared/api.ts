@@ -1,3 +1,4 @@
+import type { SoundLibraryEntry } from './soundLibrary'
 import type { FlowVideoFile } from './flowKit'
 import type { MotionDraft } from './motionScene'
 import type { CartoonDraft } from './cartoon'
@@ -52,6 +53,8 @@ import type {
 } from './types'
 
 /** The typed surface the preload script exposes as `window.api`. */
+export type SoundLibraryStatus = { dir: string; entries: (SoundLibraryEntry & { files: string[] })[] }
+
 export interface StudioApi {
   affiliate: {
     pickPhotos(): Promise<PickedProductPhoto[]>
@@ -136,6 +139,8 @@ export interface StudioApi {
     flowVideo(clipId: string, shotId?: string | null): Promise<Job>
     /** Generates Canvas animation code with the active story LLM and renders a silent MP4 locally. */
     animation(clipId: string, direction: string, shotId?: string | null, draft?: MotionDraft, editorial?: boolean): Promise<Job>
+    /** Makes the missing Masak Ghibli videos in order; resolves when they finish or one fails. */
+    cookingVideos(projectId: string): Promise<{ made: number; remaining: number; error: string | null }>
     /** Renders the saved cartoon plan locally into a silent MP4. Uses no AI. */
     cartoon(clipId: string, shotId?: string | null): Promise<Job>
     clipTts(clipId: string): Promise<Job>
@@ -204,6 +209,8 @@ export interface StudioApi {
     pickSoundEffect(projectId: string): Promise<Asset | null>
     /** Gives older motion videos their sounds and creates any sound file the project is missing. */
     prepareMotionSounds(projectId: string): Promise<void>
+    /** Looks at the footage on the timeline that have no sounds yet; one request to the active model per video. */
+    analyzeVideoSounds(projectId: string): Promise<{ videos: number; sounds: number; failed: number; error: string | null }>
     /** A logo or watermark image for an overlay. */
     pickImage(projectId: string): Promise<Asset | null>
     /** The user's own image or video file as the clip's visual (or as its further picture `shotId`); null when canceled. */
@@ -252,6 +259,13 @@ export interface StudioApi {
     version(): Promise<string>
   }
   /** Google Flow images/videos through the selected local browser backend. */
+  soundLibrary: {
+    /** Creates the folders and the download list if needed, then reports what each folder holds. */
+    status(): Promise<SoundLibraryStatus>
+    open(): Promise<void>
+    /** Copies one library file into the project as an effect the user can place by hand. */
+    use(projectId: string, entryId: string, name: string): Promise<Asset>
+  }
   gflow: {
     /** Install only the pinned, hash-checked browser dependencies in a private Python environment. */
     install(): Promise<void>

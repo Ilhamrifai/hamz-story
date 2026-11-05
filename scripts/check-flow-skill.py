@@ -18,7 +18,7 @@ os.environ["BANG_STORY_FLOW_HOME"] = TEMP.name
 os.environ["BANG_STORY_FLOW_MAX_CREDITS"] = "20"
 sys.path.insert(0, str(ROOT))
 import flow
-from flow_provider import api, browser, canvas, configure, project, prompt, settings, wait
+from flow_provider import api, browser, canvas, configure, credits, project, prompt, settings, wait
 
 BRIDGE_SPEC = importlib.util.spec_from_file_location("flow_bridge", ROOT / "bridge.py")
 bridge = importlib.util.module_from_spec(BRIDGE_SPEC)
@@ -44,6 +44,61 @@ class SecurityChecks(unittest.TestCase):
                 chooser.set_files.assert_awaited_once_with("chosen image.png")
                 upload.first.click.assert_awaited_once()
         asyncio.run(check())
+
+    def test_upload_consent_is_reported_and_never_accepted(self):
+        async def check():
+            page, upload, add, chooser, event, dialog = (MagicMock() for _ in range(6))
+            upload.count = AsyncMock(return_value=1)
+            upload.first.click = AsyncMock()
+            add.first.wait_for = AsyncMock(side_effect=TimeoutError())
+            add.first.click = AsyncMock()
+            chooser.set_files = AsyncMock()
+            event.value = asyncio.get_running_loop().create_future()
+            event.value.set_result(chooser)
+            page.expect_file_chooser.return_value.__aenter__.return_value = event
+            dialog.count = AsyncMock(return_value=1)
+            dialog.first.click = AsyncMock()
+            page.locator.side_effect = [MagicMock(filter=MagicMock(return_value=upload)), MagicMock(filter=MagicMock(return_value=add)), dialog]
+            page.wait_for_timeout = AsyncMock()
+            page.keyboard.press = AsyncMock()
+            with patch.object(canvas, "get_page", new=AsyncMock(return_value=page)), patch.object(canvas, "_open_add_menu", new=AsyncMock()), patch.object(canvas, "snapshot_assets", new=AsyncMock(return_value=[])):
+                with self.assertRaisesRegex(RuntimeError, "FLOW_UPLOAD_CONSENT") as caught:
+                    await canvas.upload_media("chosen image.png")
+            self.assertEqual(bridge.classify(caught.exception), "upload_consent")
+            dialog.first.click.assert_not_called()
+            add.first.click.assert_not_called()
+        asyncio.run(check())
+
+    def test_credit_reading_closes_the_account_panel_with_its_own_button(self):
+        page, chip, close = MagicMock(), MagicMock(), MagicMock()
+        chip.count = AsyncMock(return_value=1)
+        chip.first.click = AsyncMock()
+        close.count = AsyncMock(return_value=1)
+        close.first.click = AsyncMock()
+        page.locator.side_effect = lambda selector: close if selector == credits.SEL_ACCOUNT_CLOSE else chip
+        page.wait_for_timeout = AsyncMock()
+        page.evaluate = AsyncMock(return_value=["838 créditos de Google Flow"])
+        with patch.object(credits, "get_page", new=AsyncMock(return_value=page)), patch.object(credits, "close_overlays", new=AsyncMock()):
+            self.assertEqual(asyncio.run(credits.read_credits()), 838)
+        close.first.click.assert_awaited_once()
+
+    def test_a_stuck_composer_reads_as_not_sent(self):
+        profile = Path(TEMP.name) / "test-stuck-chrome"
+        (profile / "Default").mkdir(parents=True, exist_ok=True)
+        image = Path(TEMP.name) / "stuck-input.png"
+        image.write_bytes(b"image")
+        request = dict(command="video", image=str(image), out=str(Path(TEMP.name) / "stuck.mp4"), prompt="p", model="Veo 3.1 - Lite",
+                       aspect="16:9", maxCredits=20, duration=8, resolution="720p")
+        page = MagicMock()
+        stuck = MagicMock()
+        stuck.count = AsyncMock(return_value=1)
+        stuck.first.click = AsyncMock(side_effect=TimeoutError("Timeout 30000ms exceeded"))
+        page.locator.return_value = stuck
+        with patch.object(settings, "FLOW_CHROME_PROFILE", str(profile)), patch.object(browser, "startup", new=AsyncMock()), patch.object(browser, "shutdown", new=AsyncMock()), patch.object(browser, "get_page", new=AsyncMock(return_value=page)), patch.object(flow, "_open_project", new=AsyncMock()), patch.object(flow, "_gen_video", new=AsyncMock()) as generate:
+            with self.assertRaisesRegex(RuntimeError, "FLOW_AGENT_MODE") as caught:
+                asyncio.run(bridge.run(request))
+            self.assertEqual(bridge.classify(caught.exception), "agent_mode")
+            generate.assert_not_called()
 
     def test_project_navigation_pins_language_and_ignores_hidden_buttons(self):
         page = MagicMock()
