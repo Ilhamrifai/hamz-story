@@ -3,8 +3,9 @@ import { create } from 'zustand'
 import { captionWordsOf, timelineChunks, type CaptionChunk } from '@shared/captions'
 import { transitionSecOf } from '@shared/motion'
 import { audioEnvelope, type AudioSpan } from '@shared/audioMix'
+import { allSoundEffects } from '@shared/motionSound'
 import { clipCaptionWords, clipShots, usesShots, voiceSpan, type ShotSpan } from '@shared/timeline'
-import type { Asset, Clip, Overlay, TransitionId } from '@shared/types'
+import type { Asset, Clip, Overlay, SoundEffect, TransitionId } from '@shared/types'
 import { useProject } from '../../../store/project'
 
 export interface TimelineItem {
@@ -54,6 +55,17 @@ export interface PlaybackEffect {
   span: AudioSpan
 }
 const NO_EFFECTS: PlaybackEffect[] = []
+/** Chromium refuses new media players past about 75 per page, and a long motion video can have hundreds of sounds. */
+const EFFECT_LOAD_AHEAD_SEC = 3
+
+/** The whole effects track: what the user added, plus the sounds of the motion videos on screen. */
+export function useAllSoundEffects(): SoundEffect[] {
+  const clips = useProject((s) => s.clips)
+  const assets = useProject((s) => s.assets)
+  const soundEffects = useProject((s) => s.project?.editor.soundEffects)
+  const motionSound = useProject((s) => s.project?.editor.motionSound)
+  return useMemo(() => allSoundEffects({ soundEffects, motionSound }, clips, assets), [soundEffects, motionSound, clips, assets])
+}
 
 /**
  * A part of the timeline played in the preview only, on a loop, while a setting is being chosen: one clip
@@ -196,14 +208,6 @@ export function usePlaybackEngine(
   useEffect(() => {
     const map = effectEls.current
     const keep = new Set(effects.map((e) => e.id))
-    for (const e of effects) {
-      const old = map.get(e.id)
-      if (old?.url === e.asset.url) continue
-      old?.audio.pause()
-      const audio = new Audio(e.asset.url)
-      audio.preload = 'auto'
-      map.set(e.id, { url: e.asset.url, audio })
-    }
     for (const [id, entry] of map) if (!keep.has(id)) {
       entry.audio.pause()
       map.delete(id)
@@ -284,8 +288,22 @@ export function usePlaybackEngine(
         } else if (!m.paused) m.pause()
       }
       for (const e of effects) {
-        const a = effectEls.current.get(e.id)?.audio
-        if (!a) continue
+        let entry = effectEls.current.get(e.id)
+        if (t < e.span.startSec - EFFECT_LOAD_AHEAD_SEC || t >= e.span.endSec + 0.5) {
+          if (entry) {
+            entry.audio.pause()
+            effectEls.current.delete(e.id)
+          }
+          continue
+        }
+        if (entry?.url !== e.asset.url) {
+          entry?.audio.pause()
+          const created = new Audio(e.asset.url)
+          created.preload = 'auto'
+          entry = { url: e.asset.url, audio: created }
+          effectEls.current.set(e.id, entry)
+        }
+        const a = entry!.audio
         a.volume = Math.min(1, dbToGain(e.span.volumeDb) * audioEnvelope(e.span, t) / loudest)
         if (playing && t >= e.span.startSec && t < e.span.endSec) {
           const target = e.span.inSec + t - e.span.startSec

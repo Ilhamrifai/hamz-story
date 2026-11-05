@@ -1,3 +1,4 @@
+import { EDITORIAL_DIRECTION, EDITORIAL_MAX_SECONDS, EDITORIAL_MAX_WORDS } from './editorial'
 import { stripVoiceTags } from './speech'
 import type { ExplainerSettings, WordTiming } from './types'
 
@@ -9,7 +10,9 @@ export const EXPLAINER_STYLES = [
   { id: 'diagram', label: 'Diagram cara kerja', note: 'Objek utama, bagian-bagian, panah dan proses yang muncul bertahap.',
     direction: 'Clean educational schematic: one central object, clearly separated components, meaningful arrows and sequential process reveals. Use navy, white and teal with one warm accent. Make schematic simplifications visible; never imply a simulated experiment or measured data.' },
   { id: 'minimal', label: 'Teks dan bentuk', note: 'Judul singkat, bentuk sederhana dan perbandingan yang mudah dibaca.',
-    direction: 'Minimal editorial motion design: large concise typography, simple geometric illustrations and progressive comparisons. Use a consistent off-white, charcoal and cobalt palette. Avoid crowded slides, ornamental particles and continuous camera zoom.' }
+    direction: 'Minimal editorial motion design: large concise typography, simple geometric illustrations and progressive comparisons. Use a consistent off-white, charcoal and cobalt palette. Avoid crowded slides, ornamental particles and continuous camera zoom.' },
+  { id: 'editorial', label: 'Editorial kinetik', note: 'Teks besar bergerak mengikuti suara, latar bersih, satu warna aksen. Video maksimal 60 detik.',
+    direction: EDITORIAL_DIRECTION }
 ] as const
 
 export function explainerStyle(value: unknown) {
@@ -26,13 +29,15 @@ export function explainerSettings(value: unknown): ExplainerSettings | undefined
 
 /** These are planning ranges, not promises about the final TTS duration. */
 export function explainerPlan(durationSec: number, options?: ExplainerSettings) {
-  const seconds = Math.max(30, Math.min(600, Number.isFinite(durationSec) ? durationSec : 60))
+  const editorial = options?.style === 'editorial'
+  const seconds = Math.max(30, Math.min(editorial ? EDITORIAL_MAX_SECONDS : 600, Number.isFinite(durationSec) ? durationSec : 60))
   const fixed = options?.scenes === 2 || options?.scenes === 3
   const scenes = fixed ? options.scenes as number : Math.max(2, Math.ceil(seconds / 30))
   const minScenes = fixed ? scenes : Math.max(2, Math.ceil(seconds / 50))
   return { scenes, minScenes, maxScenes: fixed ? scenes : Math.max(scenes, Math.ceil(seconds / 20)),
     fixed, exceedsLimit: seconds / scenes > 60,
-    minWords: Math.round(seconds * 2.3), maxWords: Math.round(seconds * 2.6), secondsPerScene: Math.round(seconds / scenes) }
+    // Editorial scripts leave about 2.5 seconds for the opening and closing visuals and must never be padded to length.
+    minWords: Math.round(seconds * (editorial ? 1.5 : 2.3)), maxWords: editorial ? Math.min(EDITORIAL_MAX_WORDS, Math.floor((seconds - 2.5) * 2.5)) : Math.round(seconds * 2.6), secondsPerScene: Math.round(seconds / scenes) }
 }
 
 export const EXPLAINER_SCRIPT_RULES = [

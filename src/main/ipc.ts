@@ -86,6 +86,8 @@ import { assetDataUrl, importThumbnailBackground, saveThumbnail } from './thumbn
 import { removeThumbnailBackground } from './thumbnailCutout'
 import { removeMediaVersion } from './mediaVersions'
 import { isIsolatedRenderer } from './isolatedRenderer'
+import { generateCartoon, getCartoonDraft, planCartoon } from './cartoon'
+import { prepareMotionSounds } from './motionSounds'
 import { generateAnimation, recommendAnimationIdeas, planAnimationScene, getAnimationDraft, saveAnimationDraft, adaptAnimationDraft } from './animation'
 import { importProductPhotos, rememberProductPhotos, validateProductPhotoIds } from './affiliatePhotos'
 import { analyzeReferenceVideo, applyReferenceShots, cancelReferenceAnalysis, importReferenceVideo, saveReferenceGuide } from './videoReference'
@@ -228,6 +230,8 @@ export function registerIpc(): void {
   handle('story:recommendVideos', recommendVideoClips)
   handle('story:animationIdeas', recommendAnimationIdeas)
   handle('story:animationPlan', planAnimationScene)
+  handle('story:cartoonPlan', planCartoon)
+  handle('clips:cartoonDraft', getCartoonDraft)
   handle('clips:animationDraft', getAnimationDraft)
   handle('clips:saveAnimationDraft', saveAnimationDraft)
   handle('clips:adaptAnimationDraft', adaptAnimationDraft)
@@ -240,6 +244,7 @@ export function registerIpc(): void {
   handle('generate:clipVideo', (clipId: string) => generateClipVideo(clipId))
   handle('generate:flowVideo', generateFlowVideo)
   handle('generate:animation', generateAnimation)
+  handle('generate:cartoon', generateCartoon)
   handle('generate:clipTts', (clipId: string) => generateClipTts(clipId))
   handle('generate:characterSheet', (characterId: string) => generateCharacterSheet(characterId))
   handle('generate:missingImages', (projectId: string) => generateMissingImages(projectId))
@@ -317,6 +322,7 @@ export function registerIpc(): void {
   }
   handle('assets:pickMusic', (projectId: string) => pickAudio(projectId, false))
   handle('assets:pickSoundEffect', (projectId: string) => pickAudio(projectId, true))
+  handle('assets:prepareMotionSounds', prepareMotionSounds)
 
   handle('assets:importClip', async (clipId: string, kind: 'image' | 'video', shotId?: string) => {
     const video = kind === 'video'

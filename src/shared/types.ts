@@ -1,3 +1,4 @@
+import type { MotionSoundCue, MotionSoundKind } from './motionSound'
 import type { VoiceFxId } from './voiceFx'
 
 export type ProjectStatus = 'draft' | 'script' | 'storyboard' | 'editing' | 'exported'
@@ -108,6 +109,19 @@ export interface SoundEffect {
   volumeDb: number
   fadeInMs?: number
   fadeOutMs?: number
+  /** Only on effects derived from a motion video (allSoundEffects); these are never stored in soundEffects. */
+  auto?: { key: string; baseMs: number }
+}
+
+/** What the user changed about one sound of a motion video; everything else follows the video. */
+export interface MotionSoundEdit {
+  removed?: boolean
+  shiftMs?: number
+  inMs?: number
+  durationMs?: number
+  volumeDb?: number
+  fadeInMs?: number
+  fadeOutMs?: number
 }
 
 export interface EditorSettings {
@@ -115,6 +129,8 @@ export interface EditorSettings {
   explainer?: ExplainerSettings
   /** Present only for affiliate projects; stored with the other project settings in editor_json. */
   affiliate?: AffiliateBrief
+  /** Present only for Motion kartun 3D projects: the script follows that format and clips animate from a scene plan. */
+  cartoon?: Record<string, never>
   captionStyle: CaptionStyleId
   captionPosition: CaptionPosition
   captionSize: CaptionSize
@@ -137,6 +153,8 @@ export interface EditorSettings {
   musicFadeOutMs?: number
   /** Independent, non-looping audio items stored in editor_json. */
   soundEffects?: SoundEffect[]
+  /** Sounds that follow motion videos (shared/motionSound.ts). Unset plays them all unchanged. */
+  motionSound?: { off?: boolean; edits?: Record<string, MotionSoundEdit> }
   duckMusic: boolean
   /** Logos, watermarks and text placed over the video. */
   overlays: Overlay[]
@@ -427,6 +445,10 @@ export interface AssetMeta {
   words?: WordTiming[]
   estimatedTimings?: boolean
   voice?: string
+  /** On a motion video: the sounds of its events, relative to the file. */
+  motionSounds?: MotionSoundCue[]
+  /** On an audio file: which motion sound it is. */
+  motionSound?: MotionSoundKind
   [key: string]: unknown
 }
 
@@ -501,6 +523,10 @@ export interface ProjectSnapshot {
 
 export interface NewProjectInput {
   affiliate?: AffiliateBrief
+  /** Start a Motion kartun 3D project. */
+  cartoon?: boolean
+  /** Start a motion graphics project with these settings. */
+  explainer?: ExplainerSettings
   /** Temporary IDs returned by the product photo picker; converted to project assets on creation. */
   affiliatePhotoIds?: string[]
   synopsis?: string
@@ -526,7 +552,7 @@ export interface AffiliateBrief {
 }
 
 export interface ExplainerSettings {
-  style: 'notebook' | 'diagram' | 'minimal' | 'cutout'
+  style: 'notebook' | 'diagram' | 'minimal' | 'cutout' | 'editorial'
   scenes?: 'auto' | 2 | 3
   referenceVideoAssetId?: string
 }

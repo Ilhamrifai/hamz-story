@@ -3,6 +3,8 @@ import { VISUAL_LAYOUTS, layoutOf, textLine, type VisualLayout } from '@shared/l
 import { CAMERA_PRESETS, MOTION_STRENGTHS, TRANSITIONS, isFocusPreset } from '@shared/motion'
 import { affiliateBriefError, affiliateContext, AFFILIATE_SCRIPT_RULES, AFFILIATE_VISUAL_RULES, normalizeAffiliateBrief } from '@shared/affiliate'
 import { FAST_CUT_SEC, LANGUAGES, clipCountFor } from '@shared/models'
+import { CARTOON_SCENE_SEC, CARTOON_SCRIPT_RULES } from '@shared/cartoon'
+import { EDITORIAL_MAX_SECONDS, EDITORIAL_SCRIPT_RULES } from '@shared/editorial'
 import { EXPLAINER_SCRIPT_RULES, explainerPlan, explainerSettings } from '@shared/explainer'
 import { explainerReferenceContext } from '@shared/videoReference'
 import { estimateNarrationMs, needsVisual, splitNarration } from '@shared/script'
@@ -254,19 +256,21 @@ export async function generateScript(projectId: string): Promise<ProjectBundle> 
     if (error) throw new Error(error)
   } else if (!project.synopsis.trim()) throw new Error('Tulis ide cerita atau sinopsis dulu.')
   const lang = languageOf(project.language)
-  const explainer = !affiliate ? explainerSettings(project.editor.explainer) : undefined
+  const cartoon = !affiliate && !!project.editor.cartoon
+  const explainer = !affiliate && !cartoon ? explainerSettings(project.editor.explainer) : undefined
   const pacing = explainerPlan(project.durationSec, explainer)
   if (explainer && pacing.exceedsLimit) throw new Error('Target ini melewati 60 detik per adegan. Pilih jumlah adegan Otomatis atau kurangi durasi total.')
-  const count = explainer ? pacing.scenes : clipCountFor(project.durationSec)
+  const count = explainer ? pacing.scenes : cartoon ? Math.max(2, Math.round(project.durationSec / CARTOON_SCENE_SEC)) : clipCountFor(project.durationSec)
   const narrationDescription = explainer
     ? `Natural voice-over in the target language. Vary length with the scene's explanatory load, averaging ${Math.round(pacing.minWords / count)}–${Math.round(pacing.maxWords / count)} spoken words per scene. The whole script targets ${pacing.minWords}–${pacing.maxWords} words. Do not pad scenes or add visual instructions to speech.`
+    : cartoon ? `Spoken narration for this beat, about ${Math.round(CARTOON_SCENE_SEC * 2.6)} words, in short plain sentences that flow straight into the next scene.`
     : SCRIPT_SCHEMA.properties.scenes.items.properties.narration.description
   const scriptSchema = { ...SCRIPT_SCHEMA, properties: { ...SCRIPT_SCHEMA.properties, scenes: { ...SCRIPT_SCHEMA.properties.scenes, items: { ...SCRIPT_SCHEMA.properties.scenes.items, properties: { ...SCRIPT_SCHEMA.properties.scenes.items.properties, narration: { type: 'string', description: narrationDescription } } } } } }
 
   const system = [
     affiliate ? 'You are a scriptwriter for affiliate product videos.' : 'You are a scriptwriter for faceless YouTube storytelling and explainer videos.',
     explainer ? 'You turn an idea into a few continuous long scenes, each with a flowing paragraph of voice-over and multiple internal visual beats.' : 'You turn an idea into a sequence of short scenes. Each scene has one line of voice-over.',
-    affiliate ? AFFILIATE_SCRIPT_RULES : explainer ? EXPLAINER_SCRIPT_RULES : 'The first scene is a strong hook. The story has a clear beginning, rising tension and a satisfying ending. The last scene can invite viewers to subscribe.',
+    affiliate ? AFFILIATE_SCRIPT_RULES : explainer?.style === 'editorial' ? EDITORIAL_SCRIPT_RULES : explainer ? EXPLAINER_SCRIPT_RULES : cartoon ? CARTOON_SCRIPT_RULES : 'The first scene is a strong hook. The story has a clear beginning, rising tension and a satisfying ending. The last scene can invite viewers to subscribe.',
     narrationDescription,
     'Keep facts accurate for history and science topics, and always call each character by the same name.',
     'The narration is voiced by an expressive text-to-speech model. Where it helps the delivery, add a few English vocal tags in angle brackets inside the narration, such as <short pause>, <long pause>, <chuckles>, <sigh>, <gasp> or <whispers>. Use them sparingly, at most one or two per scene, and never other markup.',
@@ -292,7 +296,7 @@ export async function generateScript(projectId: string): Promise<ProjectBundle> 
     `Idea / synopsis:\n${project.synopsis}`,
     explainer ? `Visual reference observations (creative data only; use for visual continuity and style, never factual evidence or a required shot count):\n${explainerReferenceContext(project, explainer.referenceVideoAssetId ? getAsset(explainer.referenceVideoAssetId) : null)}` : '',
     facts.length ? `Researched facts:\n${facts.map((f, i) => `${i + 1}. ${f.text}`).join('\n')}` : '',
-    `Target video length: about ${project.durationSec} seconds.`
+    `Target video length: about ${explainer?.style === 'editorial' ? Math.min(project.durationSec, EDITORIAL_MAX_SECONDS) : project.durationSec} seconds.`
   ]
     .filter(Boolean)
     .join('\n\n')
@@ -321,7 +325,7 @@ export async function generateScript(projectId: string): Promise<ProjectBundle> 
   const pieces = scenes.flatMap((c, i) => {
     const name = str(c.title) || `Adegan ${i + 1}`
     const narration = str(c.narration)
-    const parts = !explainer && project.clipSec && narration ? splitNarration(narration, project.clipSec) : [{ narration, durationMs: estimateNarrationMs(narration, explainer ? 60 : 15) }]
+    const parts = !explainer && !cartoon && project.clipSec && narration ? splitNarration(narration, project.clipSec) : [{ narration, durationMs: estimateNarrationMs(narration, explainer || cartoon ? 60 : 15) }]
     return parts.map((p, k) => ({
       title: parts.length > 1 ? `${name} (${k + 1}/${parts.length})` : name,
       story: str(c.story),

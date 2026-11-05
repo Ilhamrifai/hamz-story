@@ -39,6 +39,7 @@ Aturan edit (`renderer/src/pages/project/editor/Timeline.tsx`):
 - **Caption**: tepi atau badan menggeser waktu kata potongan itu; disimpan lewat `assets:setWords` saat dilepas.
 - **Musik dan overlay**: tepi untuk awal/akhir, badan untuk memindahkan.
 - **Efek suara**: impor MP3/WAV/M4A/OGG lewat Editor → Musik → Tambah efek suara, ditempatkan di playhead.
+- **Efek suara otomatis**: bunyi dari video animasi (`meta.motionSounds`) muncul sendiri di track yang sama lewat `allSoundEffects` di `shared/motionSound.ts`. Sakelarnya ada di panel Musik. Editan disimpan di `editor.motionSound.edits` sebagai selisih dari kejadian aslinya. Pratinjau hanya membuka elemen audio untuk bunyi dekat playhead, karena Chromium membatasi jumlah media player per halaman.
   Satu file bisa dipakai lagi atau diduplikat tanpa impor ulang. Klik item membuka volume, waktu mulai di video,
   titik masuk file, durasi, dan fade masuk/keluar. Tepi kiri ikut mengubah titik masuk file; tepi kanan dibatasi
   sisa sumber, dan efek tidak diulang. Potong (`S`) dan Hapus (`Delete`) berlaku pada efek yang dipilih.

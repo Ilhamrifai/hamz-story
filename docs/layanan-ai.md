@@ -74,6 +74,38 @@ Pengguna memasukkan kuncinya sendiri di **Pengaturan › Layanan AI dan kunci**.
 ChatGPT, jadi 9router cukup diatur sekali di Gambar dan video. Tidak punya kunci sendiri: status di UI diambil dari
 `openai-image` (`llmKeyOf`). Selebihnya sama seperti endpoint custom (`/chat/completions`, mode JSON bertingkat).
 
+### Motion graphic editorial
+
+Tab **Motion graphics** di Home membuat proyek `editor.explainer.style = 'editorial'`. Gaya yang sama bisa dipilih di
+**Penjelasan objek**, atau dipakai per klip lewat tombol **Motion graphic editorial** (mode Gerak kamera) dan **Video kreatif**
+(parameter `editorial` di `generate:animation` dan `story:animationIdeas`).
+
+Jalurnya sama dengan animasi kode: AI menulis isi fungsi Canvas 2D, lalu kode dirender di jendela tertutup. Bedanya ada di
+`shared/editorial.ts`: aturan naskah (hook, 2–3 poin, penutup, maksimal 140 kata dan 60 detik), aturan gerak, dan `kit`, yaitu
+helper tipografi yang dipasang di depan kode AI supaya teks selalu diukur dan tidak terpotong. Font (Archivo Black, Anton,
+Poppins) dikirim sebagai byte karena jendela render memblokir semua URL. Setelah render, `services/editorialRender.ts` mengukur
+file MP4: jumlah frame yang salah menggagalkan job, sedangkan layar hitam atau gerak berhenti lebih dari 3 detik hanya menjadi
+catatan di `meta.animation.qcNotes`, karena jeda bisa saja disengaja.
+
+Animasi kode dan editorial juga mengembalikan `sounds` (`CODE_SOUND_SCHEMA`): daftar jenis bunyi dan nilai `t` kejadiannya. Isinya
+dibersihkan oleh `readCodeSoundCues` lalu disimpan di `meta.motionSounds`. Waktunya menurut pengakuan AI, jadi bisa meleset dari
+gerak di kodenya. Rencana layer cut-out belum punya bunyi otomatis.
+
+### Motion kartun 3D
+
+Tab **Motion kartun 3D** di Home (`editor.cartoon`), atau **Video kreatif → Motion kartun 3D** per klip di proyek apa pun.
+Penyusun cerita yang aktif (termasuk Claude langsung, tidak diganti diam-diam) mengembalikan `CartoonPlan` JSON:
+tokoh, tempat, benda, dan shot dengan kata framing, bukan koordinat kamera dan bukan kode. `readCartoonPlan`
+(`shared/cartoon.ts`) membatasi semua nilainya, di main dan sekali lagi di jendela render. Tokoh proyek disimpan di
+`animations/cartoon-cast.json` supaya tampilannya sama antarklip. Rencana per klip ada di
+`animations/<hash>.cartoon.json`; suara baru meregangkan waktunya (`retimeCartoonPlan`), naskah baru menandainya usang.
+
+Mesinnya (`renderer/src/cartoon/`) memakai three.js dan postprocessing: tinta → blur lensa → bloom → tone map → grade.
+Pratinjau dan ekspor memakai kelas `CartoonEngine` yang sama. Ekspor (`services/cartoonRender.ts`) membuka
+`cartoon.html` di jendela tersembunyi tanpa preload, IPC, atau jaringan, lalu menyalurkan JPEG per frame ke FFmpeg.
+Merender tidak memakai AI. Hasilnya aset `provider: 'animation'`, jadi editor dan ekspor memperlakukannya seperti
+animasi kode. Asal kode dan hasil auditnya: [audits/claude-animated-shorts.md](audits/claude-animated-shorts.md).
+
 ### Animasi dari kode penyusun cerita
 
 Di Storyboard › Gerak, **Animasi kode** memakai penyusun cerita aktif (termasuk Claude langsung) untuk

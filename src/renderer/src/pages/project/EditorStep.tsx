@@ -3,6 +3,7 @@ import { replaceCaptionWords } from '@shared/captions'
 import { overlayEnd } from '@shared/overlays'
 import { musicSpan } from '@shared/timeline'
 import { musicFades, soundEffectLanes, soundEffectSpan } from '@shared/audioMix'
+import { removeSoundEffect } from '@shared/motionSound'
 import { confirmDialog, cx } from '../../components/ui'
 import { clipNumber, errorText } from '../../lib/format'
 import { useVoiceFxUrls } from '../../lib/useVoiceFx'
@@ -10,6 +11,7 @@ import { useApp } from '../../store/app'
 import { useProject } from '../../store/project'
 import {
   removeOverlay,
+  useAllSoundEffects,
   useAudition,
   useCaptionUi,
   useOverlayUi,
@@ -38,11 +40,17 @@ export function EditorStep() {
   const musicRange = project ? musicSpan(project.editor, total) : undefined
   const effectId = useSoundEffectUi((s) => s.selectedId)
   const selectEffect = useSoundEffectUi((s) => s.select)
-  const effects = useMemo(() => (project?.editor.soundEffects ?? []).flatMap((e) => {
+  const allEffects = useAllSoundEffects()
+  const effects = useMemo(() => allEffects.flatMap((e) => {
     const asset = assets[e.assetId]
     const span = asset?.kind === 'audio' ? soundEffectSpan(e, asset.durationMs, total) : null
-    return span && asset ? [{ id: e.id, asset, span }] : []
-  }), [project?.editor.soundEffects, assets, total])
+    return span && asset ? [{ id: e.id, asset, span, auto: !!e.auto }] : []
+  }), [allEffects, assets, total])
+  // Renders from before motion sounds existed, and copies that arrived without the sound files, catch up here.
+  const projectId = project?.id
+  useEffect(() => {
+    if (projectId) void window.api.assets.prepareMotionSounds(projectId).catch((e) => console.warn('[motion sounds]', errorText(e)))
+  }, [projectId])
   // With a narrator effect, the preview plays the rendered voices (the same files the export mixes).
   const fxUrls = useVoiceFxUrls(
     project?.id,
@@ -108,7 +116,8 @@ export function EditorStep() {
   const overlays = project?.editor.overlays ?? []
   /** What "Potong" cuts at the playhead: the selected overlay when the playhead is inside it, else the clip there. */
   const splitTarget = (t: number): { kind: 'overlay'; id: string } | { kind: 'effect'; id: string } | { kind: 'clip'; item: TimelineItem } | null => {
-    if (tab === 'musik' && effectId) {
+    // A motion sound is one short event: the cut goes to the clip under it.
+    if (tab === 'musik' && effectId && !effects.find((x) => x.id === effectId)?.auto) {
       const e = effects.find((x) => x.id === effectId)
       return e && t > e.span.startSec + 0.1 && t < e.span.endSec - 0.1 ? { kind: 'effect', id: e.id } : null
     }
@@ -127,7 +136,7 @@ export function EditorStep() {
 
   // Every extra overlay row makes the timeline taller, up to about half the window.
   const timelineHeight = 368 + (Math.max(1, overlayLanes(project.editor.overlays ?? [], total).length) - 1
-    + Math.max(0, soundEffectLanes(project.editor.soundEffects ?? [], assets, total).length - 1)) * 38
+    + Math.max(0, soundEffectLanes(allEffects, assets, total).length - 1)) * 38
 
   // The timeline marks whatever the open panel is editing, so only one thing ever looks selected.
   const selection = ((): TimelineSelection => {
@@ -135,7 +144,7 @@ export function EditorStep() {
     if (tab === 'suara' && selectedClipId) return { kind: 'voice', id: selectedClipId }
     if (tab === 'transisi' && transitionId) return { kind: 'transition', id: transitionId }
     if (tab === 'caption' && captionSel) return { kind: 'caption', key: captionSel.key, from: captionSel.from }
-    if (tab === 'musik' && effectId && project.editor.soundEffects?.some((e) => e.id === effectId)) return { kind: 'effect', id: effectId }
+    if (tab === 'musik' && effectId && allEffects.some((e) => e.id === effectId)) return { kind: 'effect', id: effectId }
     if (tab === 'musik' && music) return { kind: 'music' }
     if (tab === 'overlay' && selectedOverlayId) return { kind: 'overlay', id: selectedOverlayId }
     return null
@@ -207,7 +216,8 @@ export function EditorStep() {
         }
       } else if (selection.kind === 'music') updateEditor({ musicAssetId: null })
       else if (selection.kind === 'effect') {
-        updateEditor({ soundEffects: (project.editor.soundEffects ?? []).filter((e) => e.id !== selection.id) })
+        const effect = allEffects.find((e) => e.id === selection.id)
+        if (effect) updateEditor(removeSoundEffect(project.editor, effect))
         selectEffect(null)
       }
       else if (selection.kind === 'overlay') removeOverlay(selection.id)

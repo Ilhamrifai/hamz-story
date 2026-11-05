@@ -1,3 +1,4 @@
+import { explainerSettings } from '@shared/explainer'
 import { randomUUID } from 'node:crypto'
 import { cpSync, existsSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
@@ -208,13 +209,13 @@ export function createProject(input: NewProjectInput, extras: ProjectExtras = {}
       input.synopsis?.trim() || (affiliate ? `Video affiliate ${affiliate.productName}` : ''),
       input.durationSec ?? (affiliate ? 30 : 60),
       input.language ?? s.defaultLanguage,
-      input.aspectRatio ?? (affiliate ? '9:16' : '16:9'),
+      input.aspectRatio ?? (affiliate || input.cartoon ? '9:16' : '16:9'),
       input.styleId ?? (affiliate ? 'cinematic' : 'stickman'),
       tts,
       extras.ttsVoice ?? (tts === 'gemini' ? 'Charon' : ''),
       extras.imageModel ?? s.imageModel,
       extras.videoModel ?? s.videoModel,
-      JSON.stringify({ ...DEFAULT_EDITOR, ...extras.editor, ...(affiliate ? { affiliate } : {}) }),
+      JSON.stringify({ ...DEFAULT_EDITOR, ...extras.editor, ...(affiliate ? { affiliate } : {}), ...(input.cartoon && !affiliate ? { cartoon: {}, explainer: undefined } : input.explainer && !affiliate ? { explainer: explainerSettings(input.explainer) } : {}) }),
       now,
       now
     )
@@ -436,6 +437,11 @@ export function duplicateProject(id: string): ProjectSummary {
       ...(e.affiliate ? { affiliate: { ...e.affiliate, productAssetIds: e.affiliate.productAssetIds?.map((id) => mapId(id)!).filter(Boolean), referenceVideoAssetId: mapId(e.affiliate.referenceVideoAssetId ?? null) ?? undefined } } : {}),
       musicAssetId: mapId(e.musicAssetId),
       soundEffects: e.soundEffects?.map((s) => ({ ...s, assetId: mapId(s.assetId) ?? s.assetId })),
+      // Edits are keyed "videoAssetId:cueId", and the copy's videos have new ids.
+      ...(e.motionSound?.edits ? { motionSound: { ...e.motionSound, edits: Object.fromEntries(Object.entries(e.motionSound.edits).map(([key, edit]) => {
+        const colon = key.indexOf(':')
+        return [`${mapId(key.slice(0, colon)) ?? key.slice(0, colon)}${key.slice(colon)}`, edit]
+      })) } } : {}),
       overlays: e.overlays.map((o) => (o.kind === 'image' ? { ...o, assetId: mapId(o.assetId) ?? o.assetId } : o)),
       ...(e.thumbnail ? { thumbnail: thumb(e.thumbnail) } : {}),
       ...(e.shortsThumbnail ? { shortsThumbnail: thumb(e.shortsThumbnail) } : {})

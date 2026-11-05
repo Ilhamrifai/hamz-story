@@ -24,7 +24,8 @@ global.__animationRepo = {
   activeJobFor: () => currentJob,
   insertJob: value => currentJob = { id: 'job', ...value, status: 'queued' },
   insertAsset: value => { const asset = { id: 'asset', ...value }; assets.push(asset); return asset },
-  touchProject: () => {}
+  touchProject: () => {},
+  getBundle: () => ({ assets }), updateAssetMeta: () => {}
 }
 global.__animationJobs = { runJob: (job, queue, action) => { assert.equal(queue, 'animation'); task = action; return job } }
 global.__animationAttach = { attachToClip: (...args) => attachments.push(args), attachToShot: (...args) => attachments.push(args) }
@@ -38,11 +39,11 @@ async function main() {
   const outfile = path.join(work, 'animation.cjs')
   await esbuild.build({ entryPoints: [path.join(repo, 'src/main/animation.ts')], outfile, bundle: true, platform: 'node', format: 'cjs', packages: 'external', tsconfig: path.join(repo, 'tsconfig.node.json'), plugins: [{ name: 'fixtures', setup(b) {
     const stub = (filter, contents) => b.onLoad({ filter }, () => ({ contents, loader: 'js' }))
-    stub(/src[\\/]main[\\/]repo\.ts$/, 'export const {activeJobFor,getAsset,getClip,getProject,insertAsset,insertJob,touchProject}=globalThis.__animationRepo')
+    stub(/src[\\/]main[\\/]repo\.ts$/, 'export const {activeJobFor,getAsset,getBundle,getClip,getProject,insertAsset,insertJob,touchProject,updateAssetMeta}=globalThis.__animationRepo')
     stub(/src[\\/]main[\\/]jobs\.ts$/, 'export const {runJob}=globalThis.__animationJobs')
     stub(/src[\\/]main[\\/]generation\.ts$/, 'export const {attachToClip,attachToShot}=globalThis.__animationAttach')
     stub(/src[\\/]main[\\/]events\.ts$/, 'export const emit={job:()=>{},asset:()=>{},progress:v=>globalThis.__animationProgress(v)}')
-    stub(/src[\\/]main[\\/]paths\.ts$/, 'export const assetAbsPath=(...args)=>globalThis.__animationPath(...args)')
+    stub(/src[\\/]main[\\/]paths\.ts$/, "export const assetAbsPath=(...args)=>globalThis.__animationPath(...args);export const binPath=()=>'';export const fontsDir=()=>''")
     stub(/src[\\/]main[\\/]services[\\/]llm\.ts$/, "export const activeLlm=()=>({...globalThis.__animationModel});export const generateJson=(o)=>globalThis.__animationGenerate(o)")
     stub(/src[\\/]main[\\/]services[\\/]json\.ts$/, 'export const OutputLimitError=globalThis.__animationOutputLimit')
     stub(/src[\\/]main[\\/]services[\\/]animationRender\.ts$/, 'export const renderAnimation=o=>globalThis.__animationRender(o)')
@@ -255,7 +256,7 @@ async function main() {
       () => { currentClip.narration += ' New claim' }, () => { currentClip.story += ' New event' },
       () => { currentClip.visualPrompt = 'New subject' }, () => { currentClip.title = 'New title' },
       () => { currentProject.aspectRatio = '9:16' }, () => { currentProject.language = 'en' },
-      () => { currentProject.styleId = 'different' }, () => { currentProject.editor.explainer.style = 'diagram' }
+      () => { currentProject.editor.explainer.style = 'diagram' }
     ]) {
       currentClip = structuredClone(oldClip); currentProject = structuredClone(oldProject); change()
       assert.equal(core.getAnimationDraft('clip').canAdapt, false)
@@ -265,6 +266,29 @@ async function main() {
     currentClip = oldClip; currentProject = oldProject
     assert.throws(() => core.adaptAnimationDraft('clip', 'other revision'), /Draft sudah berubah/)
     assert.throws(() => core.adaptAnimationDraft('clip', draft.revision, null, 'yes'), /tidak valid/)
+    global.__animationGenerate = original; reset()
+  })
+  await check('the project picture style never invalidates motion plans, renders or drafts saved before this rule', async () => {
+    reset(); currentProject.editor = { explainer: { style: 'cutout' } }
+    const original = global.__animationGenerate, originalRender = global.__animationRender
+    global.__animationGenerate = async request => motionPlan(request)
+    const draft = await core.planAnimationScene('clip', 'Picture style is unrelated')
+    global.__animationGenerate = async () => { throw Error('Unexpected paid AI call') }
+    currentProject.styleId = 'different'
+    assert.equal(core.getAnimationDraft('clip').stale, false)
+    core.saveAnimationDraft('clip', draft)
+    global.__animationRender = async options => { currentProject.styleId = 'changed-while-rendering'; return originalRender(options) }
+    core.generateAnimation('clip', draft.direction, null, draft); assert.equal(await task(ctx()), 'asset')
+    assert.equal(attachments.length, 1)
+    global.__animationRender = originalRender; currentJob = null
+    const file = fs.readdirSync(path.join(work, 'project/animations')).map(name => path.join(work, 'project/animations', name))
+      .filter(name => name.endsWith('.json') && !name.endsWith('.planning.json') && JSON.parse(fs.readFileSync(name, 'utf8')).revision === draft.revision)[0]
+    const legacy = JSON.parse(draft.revision); legacy[1] = 'stickman'
+    fs.writeFileSync(file, JSON.stringify({ ...JSON.parse(fs.readFileSync(file, 'utf8')), revision: JSON.stringify(legacy) }))
+    const loaded = core.getAnimationDraft('clip')
+    assert.equal(loaded.stale, false); assert.equal(loaded.revision, draft.revision)
+    core.saveAnimationDraft('clip', loaded)
+    assert.equal(core.getAnimationDraft('clip').stale, false)
     global.__animationGenerate = original; reset()
   })
   await check('selected-picture drafts adapt only to that span and keep shot prompts protected', async () => {

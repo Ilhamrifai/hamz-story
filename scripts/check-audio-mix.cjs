@@ -15,8 +15,11 @@ async function main() {
   const coreFile = path.join(work, 'shared.cjs')
   await esbuild.build({ entryPoints: [path.join(root, 'src/shared/audioMix.ts')], outfile: coreFile, bundle: true, platform: 'node', format: 'cjs' })
   const core = require(coreFile)
+  const motionSoundFile = path.join(work, 'motion-sound.cjs')
+  await esbuild.build({ entryPoints: [path.join(root, 'src/shared/motionSound.ts')], outfile: motionSoundFile, bundle: true, platform: 'node', format: 'cjs', tsconfig: path.join(root, 'tsconfig.node.json') })
+  const { allSoundEffects } = require(motionSoundFile)
   const cue = { id: 'one', assetId: 'tone', startMs: 500, inMs: 1000, durationMs: 1000, volumeDb: -6, fadeInMs: 200, fadeOutMs: 300 }
-  const assets = { tone: { id: 'tone', kind: 'audio', durationMs: 40000, localPath: 'tone.wav' } }
+  const assets = { tone: { id: 'tone', kind: 'audio', durationMs: 40000, localPath: 'tone.wav', meta: {} } }
   await check('old projects retain zero intro and two-second outro, bounded by the music cut', () => {
     assert.deepEqual(core.musicFades({}, 6), { fadeInSec: 0, fadeOutSec: 2 })
     assert.deepEqual(core.musicFades({}, .4), { fadeInSec: 0, fadeOutSec: .4 })
@@ -61,7 +64,7 @@ async function main() {
   const end = source.indexOf('/** The exported file,', start)
   const code = ts.transpile(source.slice(start, end) + '\nmodule.exports = renderSoundEffects', { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS })
   const context = {
-    module: { exports: {} }, soundEffectLanes: core.soundEffectLanes, audioFadeFilters: core.audioFadeFilters,
+    module: { exports: {} }, allSoundEffects, soundEffectLanes: core.soundEffectLanes, audioFadeFilters: core.audioFadeFilters,
     EXPORT_BATCH_SIZE: 8, join: path.join, writeFileSync: fs.writeFileSync, rmSync: fs.rmSync,
     assetAbsPath: (_project, rel) => path.join(work, rel),
     runFfmpeg: async (args, cwd) => {
@@ -73,7 +76,7 @@ async function main() {
   const render = context.module.exports
   await check('export mixes more than eight effects across 30-second windows without restarting fades or source audio', async () => {
     const effects = [cue, ...Array.from({ length: 10 }, (_, i) => ({ ...cue, id: 'overlap-' + i, startMs: 29000, inMs: i * 500, durationMs: 3000, volumeDb: -20, fadeInMs: 2000, fadeOutMs: 1000 }))]
-    const bundle = { project: { id: 'test', editor: { soundEffects: effects } }, assets: Object.values(assets) }
+    const bundle = { project: { id: 'test', editor: { soundEffects: effects } }, clips: [], assets: Object.values(assets) }
     const output = await render(bundle, 33.1, work, { signal: new AbortController().signal, progress() {} })
     const samples = decode(path.join(work, output))
     assert.equal(samples.length / 4, Math.round(33.1 * 48000))

@@ -181,7 +181,8 @@ draft lama, perapian lokal, undo/autosave, playback dan render MP4 1080p sungguh
 `tmp/motion-framing-ui-*`. Skrip mengekstrak enam frame dan memeriksa MP4 lewat FFmpeg.
 Skenario UI juga mengubah durasi dan memasang suara sesudah rencana tersimpan: tombol perapian harus tetap
 aktif, adopsi revisi dan retime berhasil tanpa panggilan AI tambahan, serta undo mempertahankan durasi baru.
-Uji orkestrasi menolak penyesuaian bila isi/gaya/format berubah dan memeriksa batas waktu pada shot terpilih.
+Uji orkestrasi menolak penyesuaian bila isi/gaya animasi/format berubah, memastikan gaya visual proyek tidak
+membuat rencana basi, dan memeriksa batas waktu pada shot terpilih.
 `node scripts/check-animation.cjs` juga memeriksa penerusan gaya/cue dan penolakan hasil saat gaya
 berubah di tengah permintaan. Uji UI penjelasan harus mencakup preset total durasi, penyimpanan jumlah
 adegan/gaya, referensi panjang, rekomendasi tanpa job, edit/autosave layer dan keyframe, render Canvas

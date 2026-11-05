@@ -8,6 +8,14 @@ Cara menaikkan versi ada di [docs/pengembangan.md](docs/pengembangan.md#versi-da
 
 ## [Belum dirilis]
 
+### Ditambahkan
+- **Efek suara otomatis untuk motion**: Motion kartun 3D kini punya bunyi yang jatuh tepat pada kejadiannya (benturan, ledakan, cipratan, langkah kaki, jatuh, kaget, transisi), dan animasi kode serta editorial meminta daftar bunyi dari AI. Bunyinya ikut bergeser, terpotong, dan berganti bersama video klipnya, bisa diatur satu per satu di Editor → Musik, dan ikut terdengar di ekspor. Video kartun lama ikut mendapatkannya.
+- **Motion graphics editorial**: tab baru di Home, gaya baru di Penjelasan objek, dan pilihan per klip. Teks besar dan grafis bergerak mengikuti suara, naskah dibatasi 60 detik, dan file hasil render diperiksa (jumlah frame, layar hitam, gerak berhenti). Aturannya diadaptasi dari panduan Motion Graphics by Nalarka.
+- **Motion kartun 3D**: tab baru di Home dan pilihan di Video kreatif. AI menyusun adegan sebagai data tervalidasi, lalu komputer merender tokoh 2D di dunia 3D bergaris tinta (three.js) tanpa pembuat video AI. Modul tampilan diadaptasi dari claude-animated-shorts (MIT).
+
+### Diperbaiki
+- Mengganti **Gaya visual** tidak lagi membuat rencana motion di Penjelasan objek kedaluwarsa, tidak memaksa susun ulang berbayar, dan tidak membuang render atau penyusunan yang sedang berjalan. Langkah Ide kini menjelaskan bahwa gaya ini hanya untuk gambar buatan AI di proyek motion.
+
 ## [1.0.0] - 2026-10-02
 
 Rilis pertama Bang Story (sebelumnya bernama Studio Cerita).

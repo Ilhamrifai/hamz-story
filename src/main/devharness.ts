@@ -4,8 +4,12 @@ import { dirname } from 'node:path'
 import { app, type BrowserWindow } from 'electron'
 import ffmpegStatic from 'ffmpeg-static'
 import { estimateWordTimings } from '@shared/captions'
+import { editorialCode } from '@shared/editorial'
 import { anchorPoint } from '@shared/overlays'
 import { flowTargets, guessTargets, targetKey } from '@shared/flowKit'
+import { generateCartoon, saveCartoonDraft } from './cartoon'
+import { renderAnimation } from './services/animationRender'
+import { editorialFonts, inspectEditorialVideo } from './services/editorialRender'
 import { startExport } from './exporter'
 import { importFlowVideos, rememberPicked, writeFlowKit } from './flowKit'
 import { addStyleRefs } from './styleRefs'
@@ -13,7 +17,7 @@ import { importClipMedia } from './generation'
 import { upscaleBy } from './upscaler'
 import { assetAbsPath, binPath } from './paths'
 import { probeDurationMs } from './services/audio'
-import { createProject, getBundle, insertAsset, patchClip, replaceStory, saveSnapshot, touchProject } from './repo'
+import { activeJobFor, createProject, getBundle, insertAsset, patchClip, replaceStory, saveSnapshot, touchProject } from './repo'
 import { recordCheck, setSecret } from './secrets'
 import type { ApiProvider, ExportOptions } from '@shared/types'
 
@@ -102,6 +106,13 @@ function addDemoVideos(projectId: string): void {
     const v = insertAsset({ projectId, clipId: c.id, kind: 'video', provider: 'demo', localPath: rel, durationMs: 6000, width: 1280, height: 720 })
     patchClip(c.id, { videoAssetId: v.id, motionType: 'video', ...(i === 0 ? { videoCamera: 'zoomin', videoStrength: 'kuat' } : {}) })
   }
+}
+
+/** A Motion kartun 3D project with one long clip, so every kind of shot fits. */
+function seedCartoon(): string {
+  const p = createProject({ synopsis: 'Demo: tentara merobohkan jembatan', durationSec: 60, language: 'id', cartoon: true })
+  replaceStory(p.id, 'Demo kartun', [], [{ title: 'Jembatan', story: 'Tentara berbaris', narration: 'Tujuh puluh empat tentara merobohkan jembatan besi hanya dengan berjalan.', visualPrompt: '', durationMs: 8000, motionType: 'camera', cameraPreset: 'kenburns', motionStrength: 'sedang', videoPrompt: '', transition: 'fade', characterNames: [] }])
+  return p.id
 }
 
 /** Builds a small project from synthetic media so storyboard, editor and export can be tested without API keys. */
@@ -200,7 +211,10 @@ export function attachDevHarness(win: BrowserWindow): void {
   const planPath = process.env.STUDIO_CAPTURE_PLAN
   if (!planPath) return
   let plan: {
-    main?: 'seed' | 'export' | 'key' | 'overlays' | 'speech' | 'videos' | 'import' | 'upscale' | 'flowExport' | 'flowImport' | 'styleRefs'
+    width?: number
+    height?: number
+    durationMs?: number
+    main?: 'editorialRender' | 'cartoon' | 'seedCartoon' | 'seed' | 'export' | 'key' | 'overlays' | 'speech' | 'videos' | 'import' | 'upscale' | 'flowExport' | 'flowImport' | 'styleRefs'
     /**
      * For main "flowImport": video files the user would pick, matched to pictures as the import dialog guesses.
      * For main "styleRefs": example pictures for style `styleId`.
@@ -251,6 +265,24 @@ export function attachDevHarness(win: BrowserWindow): void {
     for (const step of plan) {
       try {
         if (step.main === 'seed') demoId = seedDemo()
+        if (step.main === 'editorialRender' && step.file && step.exportTo) {
+          const rendered = await renderAnimation({ code: editorialCode(readFileSync(step.file, 'utf8')), width: step.width ?? 1920, height: step.height ?? 1080, durationMs: step.durationMs ?? 8000, output: step.exportTo, signal: new AbortController().signal, progress: () => {}, fonts: editorialFonts() })
+          const checked = await inspectEditorialVideo(step.exportTo, Math.round(rendered.durationMs / 1000 * 30), new AbortController().signal)
+          if (log) appendFileSync(log, `[harness] editorial ${rendered.durationMs}ms ${rendered.encoder} frames=${checked.frames} notes=${JSON.stringify(checked.notes)}\n`)
+        }
+        if (step.main === 'seedCartoon') {
+          demoId = seedCartoon()
+          if (log) appendFileSync(log, `[harness] cartoon project ${demoId}\n`)
+        }
+        if (step.main === 'cartoon' && demoId && step.file) {
+          const clipId = getBundle(demoId).clips[step.clip ?? 0].id
+          saveCartoonDraft(clipId, JSON.parse(readFileSync(step.file, 'utf8')))
+          generateCartoon(clipId)
+          for (let n = 0; n < 7200 && activeJobFor({ clipId, shotId: null }, 'video'); n++) await new Promise((r) => setTimeout(r, 1000))
+          const done = getBundle(demoId).jobs.filter((j) => j.clipId === clipId).at(-1)
+          const asset = getBundle(demoId).assets.find((a) => a.id === getBundle(demoId!).clips[step.clip ?? 0].videoAssetId)
+          if (log) appendFileSync(log, `[harness] cartoon ${done?.status ?? '?'} ${done?.error ?? ''} ${asset ? assetAbsPath(demoId, asset.localPath!) : ''}\n`)
+        }
         if (step.main === 'overlays' && demoId) addDemoOverlays(demoId)
         if (step.main === 'videos' && demoId) addDemoVideos(demoId)
         // The Storyboard's "Video manual" without its folder and file dialogs.

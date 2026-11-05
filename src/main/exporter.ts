@@ -22,6 +22,7 @@ import { cameraPerspective, cropOffset, TRANSITIONS, transitionSecOf } from '@sh
 import { getStyle } from '@shared/styles'
 import { getVoiceFx } from '@shared/voiceFx'
 import { audioFadeFilters, musicFades, soundEffectLanes } from '@shared/audioMix'
+import { allSoundEffects } from '@shared/motionSound'
 import { SHOT_FADE_SEC, clipCaptionWords, clipShots, musicSpan, usesShots, voiceSpan } from '@shared/timeline'
 import { anchorOffset, contrastColor, overlayEnd, sceneLabelOverlays, textEffects } from '@shared/overlays'
 import type { Asset, CameraFocus, Clip, ExportOptions, ImageOverlay, Job, ProjectBundle, TextOverlay } from '@shared/types'
@@ -30,6 +31,7 @@ import { runJob, type TaskCtx } from './jobs'
 import { fontMeasure } from './fontMetrics'
 import { assetAbsPath, binPath, dataDir, fontsDir } from './paths'
 import { getBundle, insertJob, touchProject } from './repo'
+import { prepareMotionSounds } from './motionSounds'
 import { copyThumbnailNextTo } from './thumbnail'
 import { upscaleImage, upscalerReady } from './upscaler'
 import { voiceWithFx } from './voiceFx'
@@ -556,7 +558,7 @@ async function renderNarration(bundle: ProjectBundle, segs: Segment[], withFx: M
 /** Render effects in short windows and bounded input groups; long timelines must not buffer every delay. */
 async function renderSoundEffects(bundle: ProjectBundle, total: number, tmp: string, ctx: TaskCtx): Promise<string | null> {
   const assets = Object.fromEntries(bundle.assets.map((a) => [a.id, a]))
-  const effects = soundEffectLanes(bundle.project.editor.soundEffects ?? [], assets, total).flat()
+  const effects = soundEffectLanes(allSoundEffects(bundle.project.editor, bundle.clips, assets), assets, total).flat()
   if (!effects.length) return null
   const files: string[] = []
   const totalSamples = Math.round(total * 48000)
@@ -617,6 +619,12 @@ interface Rendered {
 }
 
 async function renderProject(ctx: TaskCtx, projectId: string, opts: ExportOptions): Promise<Rendered> {
+  // Exporting without opening the editor must still include the motion sounds; a missing sound never blocks a video.
+  try {
+    prepareMotionSounds(projectId)
+  } catch (e) {
+    console.warn('[export] motion sounds', (e as Error).message)
+  }
   const bundle = getBundle(projectId)
   if (!bundle.clips.length) throw new Error('Proyek belum punya klip')
   const size = outputSize(bundle.project.aspectRatio, opts.resolution)

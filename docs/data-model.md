@@ -147,6 +147,7 @@ Narasi dianggap **basi** (perlu direkam ulang) kalau `asset.prompt` berbeda dari
 | `musicAssetId`, `musicVolumeDb`, `duckMusic` | musik latar, volume, dan turun otomatis saat narasi |
 | `musicStartMs`, `musicEndMs`, `musicInMs` | posisi musik di timeline dan titik mulainya di dalam lagu |
 | `voiceVolumeDb` | volume semua narasi |
+| `motionSound` | bunyi yang mengikuti video animasi: `off` mematikan semuanya, `edits` per `videoAssetId:cueId` berisi `shiftMs`, volume, fade, atau `removed` (lihat `shared/motionSound.ts`) |
 | `voiceFx` | efek suara narator: `natural` (bawaan), `jernih`, `podcast`, `dramatis` (lihat `shared/voiceFx.ts`) |
 | `overlays` | logo/gambar dan teks di atas video (`Overlay[]`) |
 | `musicPrompt` | prompt musik AI terakhir (untuk Suno dll.) |
@@ -154,6 +155,7 @@ Narasi dianggap **basi** (perlu direkam ulang) kalau `asset.prompt` berbeda dari
 | `shortsThumbnail` | desain kedua untuk proyek 16:9: thumbnail Shorts 9:16 (bentuknya sama dengan `thumbnail`) |
 | `creativeVisuals` | sakelar *Visual kreatif* langkah Naskah: rencana visual boleh membuat gambar perbandingan/peta/diagram berlabel (`shared/layouts.ts`); kosong = semua gambar tanpa teks |
 | `factCheck` | hasil cek fakta terakhir (`FactCheck`): klaim per adegan dengan `verdict`, `query`, dan `source`/`done` yang diisi pengguna. Sumber yang diisi masuk paket upload |
+| `cartoon` | penanda proyek Motion kartun 3D (objek kosong): rumus naskah dan panel Storyboard mengikutinya |
 | `research` | sumber fakta dari langkah Ide (`Research`): `facts` (teks, `sourceIds`, `use`), `sources` (judul, link, situs, `manual` untuk link pengguna), `engine` (`google`/`wikipedia`), `useInScript`, dan `usage` (ID klip → ID fakta, diisi saat naskah disusun). Ditulis ke `<video>-sumber.txt` saat ekspor |
 
 Properti opsional baru di `EditorSettings` tidak butuh migrasi; berikan nilai bawaan saat dibaca (`?? 0`).
@@ -165,7 +167,7 @@ Aset `kind = 'thumbnail'` adalah versi thumbnail yang disimpan (JPG 1280×720, a
 
 ## Penjelasan objek
 
-`editor.explainer?: { style: 'notebook' | 'diagram' | 'minimal' | 'cutout', scenes?: 2 | 3 | 'auto', referenceVideoAssetId?: string }` mengaktifkan perencanaan penjelasan
+`editor.explainer?: { style: 'notebook' | 'diagram' | 'minimal' | 'cutout' | 'editorial', scenes?: 2 | 3 | 'auto', referenceVideoAssetId?: string }` mengaktifkan perencanaan penjelasan
 objek dan gaya motion graphics. `durationSec` tetap target seluruh video; `clipSec=null` mempertahankan
 batas adegan yang dibuat AI. Pengaturan disimpan dalam `editor_json`, tidak membutuhkan migrasi atau
 kolom klip. Duplikasi proyek dan Shorts mempertahankan pengaturan ini. Proyek lama tanpa properti ini

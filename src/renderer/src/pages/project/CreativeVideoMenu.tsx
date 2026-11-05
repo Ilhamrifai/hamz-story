@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { ChevronDown, CodeXml, Columns2, Film, MapIcon, Move, PersonStanding, Sparkles, Waves, Workflow } from 'lucide-react'
+import { Box, ChevronDown, CodeXml, Columns2, Film, MapIcon, Move, PersonStanding, Sparkles, Type, Waves, Workflow } from 'lucide-react'
 import { creativeVideoRevision, VIDEO_CREATIVE_MODES, type VideoCreativeMode } from '@shared/videoCreative'
 import { Button, Menu } from '../../components/ui'
 import { errorText } from '../../lib/format'
@@ -8,6 +8,7 @@ import { useApp } from '../../store/app'
 import { useProject } from '../../store/project'
 import { flushShots, saveShots } from './ClipShots'
 import { AnimationMaker } from './AnimationMaker'
+import { CartoonMaker } from './CartoonMaker'
 
 const pending = new Set<string>()
 const icons = { auto: Sparkles, footage: Film, camera: Move, character: PersonStanding, subtle: Waves, comparison: Columns2, map: MapIcon, diagram: Workflow }
@@ -15,6 +16,8 @@ const icons = { auto: Sparkles, footage: Film, camera: Move, character: PersonSt
 export function CreativeVideoMenu({ clipId, shotId = null, disabled = false }: { clipId: string; shotId?: string | null; disabled?: boolean }) {
   const [busy, setBusy] = useState(false)
   const [animationOpen, setAnimationOpen] = useState(false)
+  const [cartoonOpen, setCartoonOpen] = useState(false)
+  const [editorialOpen, setEditorialOpen] = useState(false)
   const elapsed = useElapsed(busy)
   const toast = useApp((s) => s.toast)
   const make = async (mode: VideoCreativeMode): Promise<void> => {
@@ -62,7 +65,7 @@ export function CreativeVideoMenu({ clipId, shotId = null, disabled = false }: {
         items={VIDEO_CREATIVE_MODES.flatMap((mode) => {
           const Icon = icons[mode.id]
           return [{ label: mode.label, icon: <Icon className="size-4" />, run: () => void make(mode.id) },
-            ...(mode.id === 'footage' ? [{ label: 'Animasi kode', icon: <CodeXml className="size-4" />, run: () => setAnimationOpen(true) }] : [])]
+            ...(mode.id === 'footage' ? [{ label: 'Animasi kode', icon: <CodeXml className="size-4" />, run: () => setAnimationOpen(true) }, { label: 'Motion graphic editorial', icon: <Type className="size-4" />, run: () => setEditorialOpen(true) }, { label: 'Motion kartun 3D', icon: <Box className="size-4" />, run: () => setCartoonOpen(true) }] : [])]
         })}
         trigger={(open) => (
           <Button size="sm" icon={<Sparkles className="size-4" />} loading={busy} disabled={disabled} onClick={open}>
@@ -73,6 +76,8 @@ export function CreativeVideoMenu({ clipId, shotId = null, disabled = false }: {
       />
       <span className="text-xs text-muted">Footage menyusun prompt dari gambar. Animasi kode membuat MP4 dari naskah.</span>
       <AnimationMaker key={`${clipId}:${shotId ?? 'primary'}`} clipId={clipId} shotId={shotId} open={animationOpen} onOpenChange={setAnimationOpen} hideTrigger />
+      <AnimationMaker key={`editorial:${clipId}:${shotId ?? 'primary'}`} clipId={clipId} shotId={shotId} open={editorialOpen} onOpenChange={setEditorialOpen} hideTrigger editorial />
+      <CartoonMaker key={`cartoon:${clipId}:${shotId ?? 'primary'}`} clipId={clipId} shotId={shotId} open={cartoonOpen} onClose={() => setCartoonOpen(false)} />
     </div>
   )
 }

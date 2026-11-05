@@ -22,6 +22,8 @@ import { ModelSection } from './ModelSection'
 import { ResearchPanel } from './ResearchPanel'
 import { VideoReferencePanel } from './VideoReferencePanel'
 import { ExplainerOptions } from './ExplainerOptions'
+import { CARTOON_SCENE_SEC } from '@shared/cartoon'
+import { EDITORIAL_MAX_SECONDS } from '@shared/editorial'
 import { explainerPlan } from '@shared/explainer'
 
 /** One sample plays at a time, from the list rows or the button beside the picker. */
@@ -140,6 +142,15 @@ export function IdeaStep() {
     if (use !== project.ttsProvider) updateProject({ ttsProvider: use, ttsVoice: use === 'gemini' ? 'Charon' : '' })
   }, [keys, project?.id])
 
+  // Explainer settings and per-clip pacing each reshape the script and Storyboard, so they cannot share a project
+  // with Motion kartun 3D. Clearing them also repairs a project that already has the explainer switch on.
+  const cartoon = !!project?.editor.cartoon && !project.editor.affiliate
+  useEffect(() => {
+    if (!cartoon) return
+    if (project?.editor.explainer) updateEditor({ explainer: undefined })
+    if (project?.clipSec) updateProject({ clipSec: null })
+  }, [cartoon, project?.id, !!project?.editor.explainer, project?.clipSec])
+
   if (!project) return null
   const ready = ttsReadiness(keys)
   const blocked = keys.length ? (['gemini', 'elevenlabs'] as const).filter((p) => !ready[p].ok) : []
@@ -148,7 +159,9 @@ export function IdeaStep() {
     go({ name: 'settings', back: { name: 'project', id: project.id } })
   }
 
-  const clipCount = project.editor.explainer && !project.editor.affiliate
+  const clipCount = cartoon
+    ? Math.max(2, Math.round(project.durationSec / CARTOON_SCENE_SEC))
+    : project.editor.explainer && !project.editor.affiliate
     ? explainerPlan(project.durationSec, project.editor.explainer).scenes
     : clipEstimateFor(project.durationSec, project.clipSec)
   const perClip = project.clipSec ? Math.round((project.durationSec / clipCount) * 10) / 10 : Math.round(project.durationSec / clipCount)
@@ -244,7 +257,7 @@ export function IdeaStep() {
             <div className="flex flex-col gap-2">
               <span className="text-sm font-semibold">Target durasi seluruh video</span>
               <div className="flex flex-wrap gap-2">
-                {DURATIONS.map((d) => (
+                {DURATIONS.filter((d) => cartoon || project.editor.affiliate || project.editor.explainer?.style !== 'editorial' || d.sec <= EDITORIAL_MAX_SECONDS).map((d) => (
                   <Chip key={d.sec} on={project.durationSec === d.sec} onClick={() => updateProject({ durationSec: d.sec })} className="h-10 px-4">
                     {d.label}
                   </Chip>
@@ -252,9 +265,11 @@ export function IdeaStep() {
               </div>
             </div>
 
-            <ExplainerOptions disabled={busy} onReferenceBusy={setReferenceBusy} />
+            {cartoon
+              ? <p className="rounded-2xl border border-line bg-surface p-4 text-sm leading-relaxed text-ink-2"><span className="font-semibold text-ink">Motion kartun 3D aktif.</span> Setelah naskah siap, buat adegannya di Storyboard. Gambarnya dirender di komputer ini, jadi tidak butuh pembuat gambar atau video AI.</p>
+              : <ExplainerOptions disabled={busy} onReferenceBusy={setReferenceBusy} />}
 
-            {(!project.editor.explainer || project.editor.affiliate) && <div className="flex flex-col gap-2">
+            {!cartoon && (!project.editor.explainer || project.editor.affiliate) && <div className="flex flex-col gap-2">
               <span className="text-sm font-semibold">Panjang per klip</span>
               <div className="flex flex-wrap gap-2">
                 {CLIP_PACES.map((c) => (
@@ -358,7 +373,11 @@ export function IdeaStep() {
               <h2 className="font-display text-[22px] font-bold">Gaya visual</h2>
               <span className="text-[13px] text-muted">{getStyle(project.styleId).name}</span>
             </div>
-            <p className="-mt-1.5 text-[13px] text-ink-2">Dipakai untuk semua gambar di proyek ini, termasuk lembar karakter.</p>
+            <p className="-mt-1.5 text-[13px] text-ink-2">
+              {cartoon || (project.editor.explainer && !project.editor.affiliate)
+                ? 'Video motion di proyek ini punya tampilannya sendiri. Gaya ini hanya dipakai untuk gambar buatan AI, misalnya thumbnail.'
+                : 'Dipakai untuk semua gambar di proyek ini, termasuk lembar karakter.'}
+            </p>
             <StylePicker value={project.styleId} onChange={(id) => updateProject({ styleId: id })} />
           </aside>
         </div>
@@ -367,7 +386,7 @@ export function IdeaStep() {
       <footer className="absolute inset-x-0 bottom-0 flex h-[84px] items-center gap-4 border-t border-line bg-surface px-14">
         <div className="flex flex-col gap-0.5">
           <span className="text-[15px] font-semibold">
-            ± {clipCount} adegan · {project.editor.explainer && !project.editor.affiliate ? 'motion graphics dari naskah' : `gambar ${externalImage ?? model.name}`}
+            ± {clipCount} adegan · {cartoon ? 'motion kartun 3D dari naskah' : project.editor.explainer && !project.editor.affiliate ? 'motion graphics dari naskah' : `gambar ${externalImage ?? model.name}`}
           </span>
           <span className="flex items-center gap-1.5 text-[13px] text-muted">
             <Bot className="size-3.5" />

@@ -1,5 +1,6 @@
 import type { FlowVideoFile } from './flowKit'
 import type { MotionDraft } from './motionScene'
+import type { CartoonDraft } from './cartoon'
 import type { VisualLayout } from './layouts'
 import type { VideoCreativeMode } from './videoCreative'
 import type { MotionAdvice } from './motionAdvice'
@@ -108,8 +109,10 @@ export interface StudioApi {
     /** Suggests a selective set of clips; does not generate videos or alter the project. */
     recommendVideos(projectId: string, limit: number): Promise<VideoRecommendation[]>
     /** Suggests editable animation concepts for one picture without creating media. */
-    animationIdeas(clipId: string, shotId?: string | null): Promise<AnimationIdea[]>
+    animationIdeas(clipId: string, shotId?: string | null, editorial?: boolean): Promise<AnimationIdea[]>
     animationPlan(clipId: string, direction: string, shotId?: string | null): Promise<MotionDraft>
+    /** Asks the active story LLM for a validated Motion kartun 3D scene plan. No code comes back. */
+    cartoonPlan(clipId: string, direction: string, shotId?: string | null): Promise<CartoonDraft>
     motionAdvice(clipId: string, shotId?: string | null): Promise<MotionAdvice>
     /** A background-music prompt that fits the finished script, for use in Suno or another music AI. */
     musicPrompt(projectId: string): Promise<MusicPrompt>
@@ -132,7 +135,9 @@ export interface StudioApi {
     /** Explicit Flow generation for one picture, independent of the global video provider. */
     flowVideo(clipId: string, shotId?: string | null): Promise<Job>
     /** Generates Canvas animation code with the active story LLM and renders a silent MP4 locally. */
-    animation(clipId: string, direction: string, shotId?: string | null, draft?: MotionDraft): Promise<Job>
+    animation(clipId: string, direction: string, shotId?: string | null, draft?: MotionDraft, editorial?: boolean): Promise<Job>
+    /** Renders the saved cartoon plan locally into a silent MP4. Uses no AI. */
+    cartoon(clipId: string, shotId?: string | null): Promise<Job>
     clipTts(clipId: string): Promise<Job>
     characterSheet(characterId: string): Promise<Job>
     /** A thumbnail background (16:9, or 9:16 for Shorts) from a prompt, with these characters' sheets as references; the job's result is the picture. */
@@ -156,6 +161,7 @@ export interface StudioApi {
   }
   clips: {
     animationDraft(clipId: string, shotId?: string | null): Promise<MotionDraft | null>
+    cartoonDraft(clipId: string, shotId?: string | null): Promise<CartoonDraft | null>
     saveAnimationDraft(clipId: string, draft: MotionDraft, shotId?: string | null): Promise<MotionDraft>
     adaptAnimationDraft(clipId: string, revision: string, shotId?: string | null, repairFraming?: boolean): Promise<MotionDraft>
     /** Splits a clip at `atMs` into two clips (picture, voice and narration divided at the nearest pause). */
@@ -196,6 +202,8 @@ export interface StudioApi {
     setWords(assetId: string, words: WordTiming[]): Promise<Asset>
     pickMusic(projectId: string): Promise<Asset | null>
     pickSoundEffect(projectId: string): Promise<Asset | null>
+    /** Gives older motion videos their sounds and creates any sound file the project is missing. */
+    prepareMotionSounds(projectId: string): Promise<void>
     /** A logo or watermark image for an overlay. */
     pickImage(projectId: string): Promise<Asset | null>
     /** The user's own image or video file as the clip's visual (or as its further picture `shotId`); null when canceled. */

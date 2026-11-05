@@ -85,6 +85,7 @@ async function main() {
 
   const ui = await bundle('src/renderer/src/pages/project/CreativeVideoMenu.tsx', 'menu', {
     'src/renderer/src/pages/project/AnimationMaker.tsx': 'export const AnimationMaker = () => null;',
+    'src/renderer/src/pages/project/CartoonMaker.tsx': 'export const CartoonMaker = () => null;',
     'src/renderer/src/store/project.ts': 'export const useProject = {getState: () => globalThis.__videoState};',
     'src/renderer/src/store/app.ts': 'export const useApp = select => select({toast: (...args) => globalThis.__videoToasts.push(args)});',
     'src/renderer/src/pages/project/ClipShots.tsx': 'export const flushShots = async () => {globalThis.__videoEvents.push("flushShots");return globalThis.__videoShotFlush}; export const saveShots = async (id, shots) => {globalThis.__videoEvents.push("saveShots");globalThis.__videoState.clips[0].shots = shots;return globalThis.__videoShotSave};',
@@ -115,11 +116,11 @@ async function main() {
       return new Promise((resolve, reject) => { resolveRequest = resolve;rejectRequest = reject })
     } } } }
     let hook = 0
-    internals.H = { useState: () => { const index = hook++; return [false, value => {if(index===0)global.__videoBusy=value;else global.__videoAnimationOpen=value}] } }
+    internals.H = { useState: () => { const index = hook++; return [false, value => {if(index===0)global.__videoBusy=value;else if(index===1)global.__videoAnimationOpen=value}] } }
     let tree
     try { tree = ui.CreativeVideoMenu({ clipId: 'clip-1', shotId }) } finally { internals.H = oldDispatcher }
     const menu = tree.props.children[0]
-    assert.deepEqual(menu.props.items.map(i => i.label), shared.VIDEO_CREATIVE_MODES.flatMap(m => m.id==='footage' ? [m.label,'Animasi kode'] : [m.label]))
+    assert.deepEqual(menu.props.items.map(i => i.label), shared.VIDEO_CREATIVE_MODES.flatMap(m => m.id==='footage' ? [m.label,'Animasi kode','Motion graphic editorial','Motion kartun 3D'] : [m.label]))
     const maker = tree.props.children[2]
     assert.equal(maker.props.shotId, shotId)
     assert.equal(maker.props.hideTrigger, true)

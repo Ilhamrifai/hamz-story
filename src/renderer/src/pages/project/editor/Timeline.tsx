@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef, useState, type PointerEvent, type ReactNode } from 'react'
 import { AudioLines, Film, Image as ImageIcon, Layers, Mic, Music, Scissors, Trash2, Type, ZoomIn } from 'lucide-react'
 import { soundEffectLanes, type AudioSpan } from '@shared/audioMix'
+import { patchSoundEffect } from '@shared/motionSound'
 import type { CaptionChunk } from '@shared/captions'
 import { overlayEnd } from '@shared/overlays'
 import { animationPoster } from '@shared/animation'
@@ -10,7 +11,7 @@ import { cx } from '../../../components/ui'
 import { errorText, timecode } from '../../../lib/format'
 import { useApp } from '../../../store/app'
 import { useProject } from '../../../store/project'
-import { UNKNOWN_AUDIO_MS, updateOverlay, usePlayback, voiceWindow, type TimelineItem } from './engine'
+import { UNKNOWN_AUDIO_MS, updateOverlay, useAllSoundEffects, usePlayback, voiceWindow, type TimelineItem } from './engine'
 import { TransitionButton } from './TransitionButton'
 import { Waveform } from './Waveform'
 
@@ -153,6 +154,7 @@ export function Timeline({
   const seek = usePlayback((s) => s.seek)
   const updateClip = useProject((s) => s.updateClip)
   const updateEditor = useProject((s) => s.updateEditor)
+  const allEffects = useAllSoundEffects()
   const { toast } = useApp()
   // While dragging, the scale stays as it was when the drag began, so a clip that grows does not shrink the view.
   const [frozenPps, setFrozenPps] = useState<number | null>(null)
@@ -173,7 +175,7 @@ export function Timeline({
   const ticks: number[] = []
   for (let s = 0; s <= total + 0.001; s += step) ticks.push(s)
   const lanes = overlayLanes(editor.overlays ?? [], total)
-  const effectLanes = soundEffectLanes(editor.soundEffects ?? [], assets, total)
+  const effectLanes = soundEffectLanes(allEffects, assets, total)
   const ms = musicSpan(editor, total)
 
   // Edges snap to the playhead and to the joints between clips.
@@ -390,8 +392,8 @@ export function Timeline({
       const minimum = Math.min(MIN_ITEM_MS / 1000, length)
       const source = (assets[effect.assetId]?.durationMs ?? 0) / 1000
       const patch = (p: Partial<SoundEffect>): void => {
-        const current = useProject.getState().project?.editor.soundEffects ?? []
-        updateEditor({ soundEffects: current.map((e) => e.id === effect.id ? { ...e, ...p } : e) })
+        const current = useProject.getState().project
+        if (current) updateEditor(patchSoundEffect(current.editor, effect, p))
       }
       return {
         move: (d) => {

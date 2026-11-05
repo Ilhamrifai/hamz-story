@@ -261,7 +261,7 @@ dibuat ulang dari draft; kode render dan ekspor tetap memakai aturan transform b
 
 Narasi yang dibuat setelah animasi mengubah durasi dari 18.292 menjadi 21.148 ms. Status stale sebelumnya
 mengunci semua edit, sehingga Rapikan framing tidak dapat dipakai. `getAnimationDraft` kini juga mengembalikan
-`canAdapt`: bandingkan bidang narasi, gaya, format, visual, urutan/prompt shot dan referensi pada revisi lama
+`canAdapt`: bandingkan bidang narasi, gaya animasi, format, visual, urutan/prompt shot dan referensi pada revisi lama
 dan terkini. ID aset suara/video, trim dan waktu boleh berbeda. Revisi array lama tetap didukung.
 
 IPC `clips:adaptAnimationDraft` mengharuskan revisi draft yang masih sama, memeriksa kompatibilitas lagi di main,
@@ -270,6 +270,11 @@ dengan revisi terkini. Fungsi bersama mempertahankan proporsi waktu keyframe, ge
 Ini bukan sinkronisasi dengan kata narator. Save/render biasa tetap menolak revisi basi; perubahan isi,
 format atau gaya tidak boleh diadopsi melalui jalur ini. Undo framing mengembalikan posisi sambil mempertahankan
 waktu baru. Penyesuaian ini tidak memanggil AI dan tidak mengubah aset suara maupun MP4 yang sedang aktif.
+
+Yang dimaksud gaya di sini adalah `editor.explainer.style`. Gaya visual proyek (`project.styleId`) tidak dibaca rencana
+motion, jadi tidak ikut dihitung: dulu menggantinya memaksa susun ulang berbayar dengan hasil yang sama, dan membuang
+render yang sedang berjalan. Slotnya tetap ada sebagai `null` karena revisi dibandingkan per posisi, dan
+`getAnimationDraft` mengosongkannya pada draft lama agar draft itu tidak tampak basi.
 
 ### Referensi animasi harus membawa frame dan arahan yang tersimpan
 
@@ -302,3 +307,30 @@ points untuk batas konservatif kurva. Draft lama tanpa elements tetap valid. Has
 rencana sederhana lama tidak dilanjutkan dengan kontrak baru. Kerangka menetapkan visualDesign yang
 diwariskan semua batch; referensi memandu proporsi/palet/detail di atas preset generik. Ini memperluas
 kemampuan menggambar, bukan validasi bahwa hasil model live mirip referensi.
+
+## Motion kartun 3D: rencana JSON, bukan kode dari AI
+
+Animasi kode menjalankan kode buatan AI di kotak pasir. Motion kartun 3D tidak: model hanya mengisi data tervalidasi,
+karena kode 3D buatan model mudah menaruh kamera di dalam dinding, dan rencana yang buruk cukup menghasilkan shot yang
+kurang bagus, bukan render yang gagal. Kamera memakai kata framing dengan alasan yang sama. Remotion dan Python dari
+repo asalnya sengaja tidak dipakai (lisensi, ukuran, dan pengguna tidak bisa dianggap punya Python).
+
+## Motion graphic editorial: panduan Nalarka diadaptasi, bukan dijalankan
+
+Panduan aslinya ditulis untuk agen yang merender dengan Python atau Remotion lalu mencampur audio dengan perintah ffmpeg
+sendiri. Di aplikasi ini suara, musik, ducking, dan ekspor sudah milik editor, dan aturan pratinjau = ekspor melarang jalur
+kedua. Jadi yang dipakai hanya aturan kreatif, batas naskah, dan pemeriksaan file. Pembuka ±1 detik dan penutup ±1,5 detik
+dari panduan tidak diterapkan otomatis, karena durasi klip mengikuti suara dan bisa diatur di editor.
+Isi folder `motion-graphics-by-nalarka/` tidak dibundel; aturannya ditulis ulang di `shared/editorial.ts`.
+
+## Efek suara motion melekat pada file video, bukan pada posisi timeline
+
+Bunyi otomatis tidak disimpan sebagai item di `editor.soundEffects`. Kejadian di video animasi sudah tetap, jadi daftarnya
+disimpan di `meta.motionSounds` pada aset video, lalu posisinya dihitung saat dibaca oleh `allSoundEffects` (dipakai pratinjau
+dan ekspor). Dengan begitu bunyi ikut saat klip digeser, dipotong, atau berganti versi tanpa ada data yang ditulis ulang. Render
+juga berjalan di proses utama sambil renderer menyimpan `editor_json` miliknya, sehingga menulis ke editor dari job akan tertimpa.
+
+Menanam audio di MP4 animasi tidak berguna, karena ekspor membuang audio klip (`-an`). Bunyinya disintesis di
+`services/motionSynth.ts` agar tidak ada lisensi atau unduhan, dan tiap proyek menyimpan salinan WAV sendiri di `sound-effects/`.
+Waktu langkah kaki memakai jam langkah yang sama dengan `phase` di `cartoon/actors.ts`. Kalau kecepatannya diubah di sana, ubah
+juga `STEP_SEC`.

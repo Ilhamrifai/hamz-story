@@ -17,6 +17,8 @@ export interface AnimationRender {
   output: string
   signal: AbortSignal
   progress: (fraction: number, message: string) => void
+  /** Font files for this render only; passed as bytes because the sandbox blocks every URL. */
+  fonts?: { family: string; weight: string; data: string }[]
 }
 
 /** JavaScript runs only in an offline sandbox; the driver controls time and encodes the actual canvas pixels. */
@@ -132,6 +134,7 @@ export async function renderAnimation(options: AnimationRender): Promise<{ durat
   try {
     progress(0, 'Menyiapkan kanvas animasi')
     await bounded(contents.loadURL(documentUrl))
+    if (options.fonts?.length) await bounded(contents.executeJavaScript(`Promise.all(${JSON.stringify(options.fonts)}.map(async (f)=>{const face=new FontFace(f.family,Uint8Array.from(atob(f.data),(c)=>c.charCodeAt(0)),{weight:f.weight});await face.load();document.fonts.add(face)})).then(()=>true)`), 20_000)
     // Check compilation before testing encoders or creating a partial video.
     await bounded(contents.executeJavaScript('typeof window.__animationFrame === "function"').then((ready) => { if (!ready) throw new Error('Kode animasi gagal disiapkan.') }))
     let encoder = await chooseVideoEncoder(ffmpeg, dirname(output), signal, { w: width, h: height }, fps)

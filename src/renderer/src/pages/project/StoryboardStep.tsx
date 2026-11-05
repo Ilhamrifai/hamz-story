@@ -52,6 +52,7 @@ import { CharacterModal } from './CharacterModal'
 import { ClipShots, CopyVideoPrompt, flushShots, pictureSpans, plannedSpans, saveShots } from './ClipShots'
 import { DownloadMenu } from './DownloadMenu'
 import { CreativeVideoMenu } from './CreativeVideoMenu'
+import { CartoonPanel } from './CartoonMaker'
 import { AnimationMaker } from './AnimationMaker'
 import { MotionAdvisor } from './MotionAdvisor'
 import { referenceTime } from '@shared/videoReference'
@@ -670,9 +671,10 @@ function ClipPanel({ clip, index, total }: { clip: Clip; index: number; total: n
             <ShotMotion clip={clip} shot={clip.shots[pic - 1]} n={pic + 1} span={plannedSpans(clip, assets)[pic]} />
           ) : (
           <>
-          <MotionAdvisor key={clip.id} clipId={clip.id} />
+          <MotionAdvisor key={`advisor:${clip.id}`} clipId={clip.id} />
           <MotionCards value={clip.motionType} onChange={(v) => updateClip(clip.id, { motionType: v })} />
-          {clip.motionType === 'camera' && <AnimationMaker key={clip.id} clipId={clip.id} />}
+          {clip.motionType === 'camera' && <AnimationMaker key={`animation:${clip.id}`} clipId={clip.id} />}
+          {clip.motionType === 'camera' && project.editor.explainer?.style !== 'editorial' && <AnimationMaker key={`editorial:${clip.id}`} clipId={clip.id} editorial />}
           {clip.motionType === 'camera' ? (
             <>
               <div className="flex flex-wrap gap-1.5">
@@ -963,7 +965,8 @@ export function StoryboardStep() {
               Tambah klip
             </Button>
           </div>
-          {stale > 0 && (
+          {project.editor.cartoon && !project.editor.affiliate && <CartoonPanel selected={sel ?? null} />}
+          {stale > 0 && !project.editor.cartoon && (
             <div className="flex items-center gap-3 rounded-2xl border border-sun bg-sun-soft px-4 py-3 text-sm text-sun-ink">
               <Sparkles className="size-[18px] shrink-0" />
               <span className="flex-1">

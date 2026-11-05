@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
-import { CodeXml, Sparkles, Square } from 'lucide-react'
+import { CodeXml, Sparkles, Square, Type } from 'lucide-react'
 import { llmName } from '@shared/models'
+import { EDITORIAL_MAX_SECONDS } from '@shared/editorial'
 import { explainerStyle } from '@shared/explainer'
 import type { AnimationIdea } from '@shared/types'
 import type { MotionDraft } from '@shared/motionScene'
@@ -20,17 +21,17 @@ function ideaSource(clipId: string): string {
   const { project, clips, assets } = useProject.getState()
   const clip = clips.find((c) => c.id === clipId)
   const referenceId = project?.editor.explainer?.referenceVideoAssetId
-  return JSON.stringify([project?.id, project?.aspectRatio, project?.styleId, project?.language, project?.editor.explainer, clip, clip?.audioAssetId ? assets[clip.audioAssetId]?.meta.words : null,
+  return JSON.stringify([project?.id, project?.aspectRatio, project?.language, project?.editor.explainer, clip, clip?.audioAssetId ? assets[clip.audioAssetId]?.meta.words : null,
     referenceId ? assets[referenceId]?.meta.referenceAnalysis : null])
 }
 
-export function AnimationMaker({ clipId, shotId = null, open: controlledOpen, onOpenChange, hideTrigger = false }: {
-  clipId: string; shotId?: string | null; open?: boolean; onOpenChange?: (open: boolean) => void; hideTrigger?: boolean
+export function AnimationMaker({ clipId, shotId = null, open: controlledOpen, onOpenChange, hideTrigger = false, editorial: requestEditorial = false }: {
+  clipId: string; shotId?: string | null; open?: boolean; onOpenChange?: (open: boolean) => void; hideTrigger?: boolean; editorial?: boolean
 }) {
   const [internalOpen, setInternalOpen] = useState(false)
   const open = controlledOpen ?? internalOpen
   const setOpen = (value: boolean): void => { setInternalOpen(value); onOpenChange?.(value) }
-  const draftKey = `animation-direction:${clipId}:${shotId ?? 'primary'}`
+  const draftKey = `animation-direction:${requestEditorial ? 'editorial:' : ''}${clipId}:${shotId ?? 'primary'}`
   const [direction, setDirection] = useState(() => {
     try { return localStorage.getItem(draftKey) ?? '' } catch { return '' }
   })
@@ -55,7 +56,10 @@ export function AnimationMaker({ clipId, shotId = null, open: controlledOpen, on
   const span = clip ? plannedSpans(clip, assets).find((s) => s.shotId === shotId) : undefined
   const durationMs = span ? (span.end - span.start) * 1000 : 0
   const currentVideo = shotId === null ? clip?.videoAssetId : clip?.shots.find((s) => s.id === shotId)?.videoAssetId
-  const structured = !project?.editor.affiliate && project?.editor.explainer?.style === 'cutout'
+  const editorial = requestEditorial || (!project?.editor.affiliate && project?.editor.explainer?.style === 'editorial')
+  const structured = !requestEditorial && !project?.editor.affiliate && project?.editor.explainer?.style === 'cutout'
+  const totalMs = clips.reduce((sum, c) => sum + c.durationMs, 0)
+  const tooLong = !requestEditorial && editorial && totalMs > EDITORIAL_MAX_SECONDS * 1000
   const referenceId = !project?.editor.affiliate ? project?.editor.explainer?.referenceVideoAssetId : undefined
   const referenceAsset = referenceId ? assets[referenceId] : null
   const referenceAnalysis = project && explainerReferenceContext(project, referenceAsset) ? referenceAsset?.meta.referenceAnalysis as VideoReferenceAnalysis : null
@@ -88,6 +92,8 @@ export function AnimationMaker({ clipId, shotId = null, open: controlledOpen, on
     if (job.status === 'done') {
       setOpen(false)
       toast('success', 'Animasi siap dan sudah dipasang ke bagian ini.')
+      const notes = job.resultAssetId ? (useProject.getState().assets[job.resultAssetId]?.meta.animation as { qcNotes?: string[] } | undefined)?.qcNotes : null
+      if (notes?.length) toast('info', `Cek hasilnya: ${notes.join('; ')}.`)
     } else if (job.status === 'failed') toast('error', job.error ?? 'Animasi belum berhasil dibuat.')
     else if (job.status === 'canceled') toast('info', 'Pembuatan animasi dibatalkan.')
   }, [job?.id, job?.status])
@@ -104,7 +110,7 @@ export function AnimationMaker({ clipId, shotId = null, open: controlledOpen, on
       const state = useProject.getState()
       if (state.saveState === 'error') throw new Error(state.saveError ?? 'Perubahan belum tersimpan.')
       if (!await flushShots(clipId)) return
-      const result = await window.api.generate.animation(clipId, direction, shotId, structured ? draft ?? undefined : undefined)
+      const result = await window.api.generate.animation(clipId, direction, shotId, structured ? draft ?? undefined : undefined, requestEditorial || undefined)
       started.current = result.id
       // The first job event may arrive before the IPC promise resolves.
       const latest = useProject.getState()
@@ -126,7 +132,7 @@ export function AnimationMaker({ clipId, shotId = null, open: controlledOpen, on
       await useProject.getState().flush()
       if (useProject.getState().saveState === 'error') throw new Error(useProject.getState().saveError ?? 'Perubahan belum tersimpan.')
       if (!await flushShots(clipId)) throw new Error('Arahan gambar belum tersimpan. Coba simpan lagi sebelum meminta rekomendasi.')
-      const result = await window.api.story.animationIdeas(clipId, shotId)
+      const result = await window.api.story.animationIdeas(clipId, shotId, requestEditorial || undefined)
       if (token !== request.current) return
       if (ideaSource(clipId) !== revision) throw new Error('Naskah atau bagian gambar berubah saat AI bekerja. Minta rekomendasi lagi untuk versi terbaru.')
       setRecommended({ source: revision, ideas: result })
@@ -140,20 +146,21 @@ export function AnimationMaker({ clipId, shotId = null, open: controlledOpen, on
 
   return <>
     {!hideTrigger && <div className="flex flex-wrap items-center gap-2">
-      <Button size="sm" icon={<CodeXml className="size-4" />} onClick={() => setOpen(true)}>
-        {busy ? `Membuat animasi${elapsed ? ` (${elapsed})` : '…'}` : 'Animasi kode'}
+      <Button size="sm" icon={requestEditorial ? <Type className="size-4" /> : <CodeXml className="size-4" />} onClick={() => setOpen(true)}>
+        {busy ? `Membuat animasi${elapsed ? ` (${elapsed})` : '…'}` : requestEditorial ? 'Motion graphic editorial' : 'Animasi kode'}
       </Button>
-      <span className="text-xs text-muted">Teks, grafik, dan diagram bergerak dari naskah.</span>
+      <span className="text-xs text-muted">{requestEditorial ? 'Teks besar dan grafis yang bergerak mengikuti suara.' : 'Teks, grafik, dan diagram bergerak dari naskah.'}</span>
     </div>}
-    <Modal open={open} onClose={() => setOpen(false)} title="Animasi dari naskah" subtitle="AI menyusun animasi, lalu komputer ini merendernya menjadi video MP4 tanpa suara." width={720}>
+    <Modal open={open} onClose={() => setOpen(false)} title={editorial ? 'Motion graphic editorial' : 'Animasi dari naskah'} subtitle={editorial ? 'Teks besar bergerak mengikuti suara. AI menyusun geraknya, lalu komputer ini merendernya jadi MP4 tanpa suara.' : 'AI menyusun animasi, lalu komputer ini merendernya menjadi video MP4 tanpa suara.'} width={720}>
       <div className="flex min-h-0 flex-col gap-2">
       <div className="scroll-thin flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto pr-1">
       <div className="rounded-xl bg-sand px-4 py-2 text-sm leading-relaxed">
         <p className="font-semibold">{clip?.title || 'Bagian yang dipilih'} · {secLabel(durationMs)} · {project?.aspectRatio}</p>
         <p className="mt-1 line-clamp-2 text-ink-2">{clip?.narration || clip?.story}</p>
         <p className="mt-1 break-words text-xs text-muted">{model}</p>
-        {project?.editor.explainer && <p className="mt-1 text-xs text-ink-2">Gaya proyek: {explainerStyle(project.editor.explainer.style).label}. Rekomendasi mengikuti objek dan alur penjelasannya.</p>}
+        {requestEditorial ? <p className="mt-1 text-xs text-ink-2">Gaya klip ini: Editorial kinetik, apa pun gaya proyeknya.</p> : project?.editor.explainer && <p className="mt-1 text-xs text-ink-2">Gaya proyek: {explainerStyle(project.editor.explainer.style).label}. Rekomendasi mengikuti objek dan alur penjelasannya.</p>}
       </div>
+      {tooLong && <p role="alert" className="rounded-xl bg-sun-soft px-4 py-2 text-[13px] text-sun-ink">Total semua klip {secLabel(totalMs)}, melewati batas {EDITORIAL_MAX_SECONDS} detik gaya ini. Sebaiknya persingkat naskah dulu, karena suara tidak dipercepat atau dipotong.</p>}
       {!!referenceId && <div role="status" aria-label="Acuan visual animasi" className="rounded-xl border border-line bg-paper p-3 text-xs">
         {referenceBlocked ? <p className="text-sun-ink">Referensi perlu dianalisis untuk brief terbaru. Buka Ide → Video referensi → Analisis adegan sebelum menyusun animasi.</p> : <>
           <p className="font-semibold">Referensi aktif · {selectedReferenceShots(referenceAnalysis!).length} adegan acuan · hingga {referenceSamples.reduce((n, s) => n + s.frames.length, 0)} contoh frame</p>

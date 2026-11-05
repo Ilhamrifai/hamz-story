@@ -63,7 +63,7 @@ export function AboutSection() {
       </p>
       <p>
         Logo Gemini, OpenRouter, Groq, ElevenLabs, dan Higgsfield adalah merek milik pemiliknya masing-masing, dipakai hanya untuk menandai layanan yang
-        terhubung. Ikon penyedia berasal dari LobeHub Icons (lisensi MIT).
+        terhubung. Ikon penyedia berasal dari LobeHub Icons (lisensi MIT). Motion graphic editorial mengikuti panduan Motion Graphics by Nalarka. Motion kartun 3D memakai three.js dan postprocessing, serta modul tampilan dari claude-animated-shorts karya Mr omi (semuanya lisensi MIT/Zlib).
       </p>
     </section>
   )
