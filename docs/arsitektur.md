@@ -84,6 +84,7 @@ F:\Bang Story\
   projects\<id-proyek>\
     images\  videos\  audio\  music\  overlays\     file hasil generate dan unggahan
   models\whisper\ggml-small.bin                     model Whisper (diunduh dari Pengaturan)
+  style-refs\<id-gaya>\                             gambar contoh gaya (berlaku untuk semua proyek)
   tmp\                                              file sementara render/Whisper (dihapus setelah selesai)
   exports\                                          tujuan MP4 dan paket upload bawaan
 ```

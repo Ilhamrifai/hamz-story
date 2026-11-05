@@ -23,7 +23,7 @@ export function prepareDataFolder(): void {
   // The single-instance lock must be held so no other app can write the source during this copy.
   const previous = process.platform === 'win32' && existsSync('D:\\Bang Story\\studio.db') ? 'D:\\Bang Story' : profile
   const staging = mkdtempSync(join(dirname(target), 'Bang Story-migration-'))
-  for (const name of ['studio.db', 'studio.db-wal', 'studio.db-shm', 'projects', 'presets', 'models', 'tools', 'tmp', 'exports']) {
+  for (const name of ['studio.db', 'studio.db-wal', 'studio.db-shm', 'projects', 'presets', 'models', 'tools', 'tmp', 'exports', 'style-refs']) {
     const source = join(previous, name)
     if (existsSync(source)) cpSync(source, join(staging, name), { recursive: true, errorOnExist: true, force: false })
   }
