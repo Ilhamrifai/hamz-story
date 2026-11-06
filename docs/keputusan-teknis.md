@@ -377,6 +377,24 @@ saja tidak dilindungi, tetapi menyebut nama pembuat bisa menjadi bukti ketergant
 `style_id` lama (`ghibliCooking`) dipertahankan karena tersimpan di proyek dan tidak pernah dikirim ke penyedia; prompt klip yang tersimpan
 diperbarui lewat migrasi.
 
+## Suasana Desa Masak Anime ikut di style_id, satu aksi per segmen
+
+Suasana Desa Indonesia 2D disimpan sebagai `style_id` sendiri (`villageCooking`), bukan kolom baru: gambar pembuka sudah mengambil gaya dari
+`style_id`, jadi gambar dan prompt video selalu sepakat tanpa migrasi. `cookingScene()` di `shared/cooking.ts` menurunkan suasana dari id itu.
+
+Mengikuti panduan animasi 2D pedesaan (Google Cloud dan Runway: satu momen per video pendek, prompt image-to-video fokus pada gerak),
+segmen desa berisi satu shot berkelanjutan dengan satu aksi utama, paling banyak 2 baris aksi, bukan 3 sampai 5 potongan seperti suasana hutan.
+Panduan itu juga menyarankan gambar awal baru saat lokasi berpindah, sedangkan rantai Masak Anime selalu memakai frame terakhir. Karena itu
+rencana desa dikunci di satu tungku dan meja, dan suasana desanya dibawa oleh pemandangan jendela.
+
+## Suasana "Dari alam, potong cepat" boleh pindah tempat di dalam segmen
+
+Klip contohnya 5 detik dengan 5 shot (0,9, 0,8, 1,4, 1,4 detik, lalu shot kelima yang terpotong), diukur dengan deteksi
+adegan FFmpeg. Karena itu satu segmen berisi sekitar 1,1 sampai 1,6 detik per shot (`wildShotRange`, 5 sampai 7 shot untuk 8 detik),
+dan potongannya jatuh tepat di benturan aksi (cipratan, kelapa pecah, golok jatuh). Potongan keras menyembunyikan perpindahan tempat,
+jadi shot di dalam segmen boleh pindah dari rawa ke pohon kelapa ke tunggul kayu. Yang harus sama hanya shot terakhir satu segmen dan
+shot pertama segmen berikutnya, karena segmen berikutnya mulai dari frame terakhir.
+
 ## Prompt Flow selalu diketik satu baris
 
 Playwright `keyboard.type` menekan Enter untuk setiap baris baru, dan Enter mengirim prompt di Flow. Prompt masak punya 8 baris, jadi satu

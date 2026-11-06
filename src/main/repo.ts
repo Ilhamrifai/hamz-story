@@ -1,4 +1,4 @@
-import { COOKING_STYLE_ID } from '@shared/cooking'
+import { COOKING_STYLE_ID, isCookingStyle } from '@shared/cooking'
 import { GEO_STYLE_ID } from '@shared/geo'
 import { explainerSettings } from '@shared/explainer'
 import { randomUUID } from 'node:crypto'
@@ -212,7 +212,7 @@ export function createProject(input: NewProjectInput, extras: ProjectExtras = {}
       input.durationSec ?? (affiliate ? 30 : 60),
       input.language ?? s.defaultLanguage,
       input.aspectRatio ?? (affiliate || input.cartoon || input.cooking || input.geo ? '9:16' : '16:9'),
-      input.cooking && !affiliate ? COOKING_STYLE_ID : input.geo && !affiliate ? GEO_STYLE_ID : input.styleId ?? (affiliate ? 'cinematic' : 'stickman'),
+      input.cooking && !affiliate ? (isCookingStyle(input.styleId) ? input.styleId : COOKING_STYLE_ID) : input.geo && !affiliate ? GEO_STYLE_ID : input.styleId ?? (affiliate ? 'cinematic' : 'stickman'),
       tts,
       extras.ttsVoice ?? (tts === 'gemini' ? 'Charon' : ''),
       extras.imageModel ?? s.imageModel,

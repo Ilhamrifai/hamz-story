@@ -1,4 +1,4 @@
-import { COOKING_IMAGE_STYLE, COOKING_STYLE_ID } from './cooking'
+import { COOKING_IMAGE_STYLE, COOKING_STYLE_ID, VILLAGE_COOKING_IMAGE_STYLE, VILLAGE_COOKING_STYLE_ID, WILD_COOKING_IMAGE_STYLE, WILD_COOKING_STYLE_ID } from './cooking'
 import { GEO_IMAGE_STYLE, GEO_STYLE_ID } from './geo'
 
 export type StyleCategory = '2d' | '3d' | 'realistis'
@@ -130,6 +130,26 @@ export const VISUAL_STYLES: VisualStyle[] = [
     ink: '#1F1D1A',
     prompt: COOKING_IMAGE_STYLE,
     characterHint: 'only hands in a hand-painted anime look, never a face or a full person'
+  },
+  {
+    id: VILLAGE_COOKING_STYLE_ID,
+    name: 'Anime lukis desa',
+    category: '2d',
+    niche: 'Masak, desa, ASMR',
+    swatch: '#D9C9A3',
+    ink: '#1F1D1A',
+    prompt: VILLAGE_COOKING_IMAGE_STYLE,
+    characterHint: 'only hands in rolled cream sleeves in a hand-painted 2D look, never a face or a full person'
+  },
+  {
+    id: WILD_COOKING_STYLE_ID,
+    name: 'Anime lukis alam liar',
+    category: '2d',
+    niche: 'Masak, berburu bahan, ASMR',
+    swatch: '#7FA27A',
+    ink: '#1F1D1A',
+    prompt: WILD_COOKING_IMAGE_STYLE,
+    characterHint: 'only hands, forearms or bare lower legs in a hand-painted anime look, never a face or a full person'
   },
   {
     id: 'anime',

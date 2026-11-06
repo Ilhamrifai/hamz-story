@@ -23,7 +23,7 @@ import { ResearchPanel } from './ResearchPanel'
 import { VideoReferencePanel } from './VideoReferencePanel'
 import { ExplainerOptions } from './ExplainerOptions'
 import { CARTOON_SCENE_SEC } from '@shared/cartoon'
-import { COOKING_DURATIONS, cookingSegmentCount, cookingSegmentSec } from '@shared/cooking'
+import { COOKING_DURATIONS, COOKING_SCENES, cookingScene, cookingSegmentCount, cookingSegmentSec } from '@shared/cooking'
 import { GEO_DURATIONS } from '@shared/geo'
 import { EDITORIAL_MAX_SECONDS } from '@shared/editorial'
 import { explainerPlan } from '@shared/explainer'
@@ -278,7 +278,20 @@ export function IdeaStep() {
             </div>
 
             {cooking
-              ? <p className="rounded-2xl border border-line bg-surface p-4 text-sm leading-relaxed text-ink-2"><span className="font-semibold text-ink">Masak Anime aktif.</span> Tanpa narator dan tanpa caption. AI membagi masakan menjadi {clipCount} segmen {segmentSec} detik, dari bahan mentah sampai hidangan jadi.</p>
+              ? <>
+                <div className="flex flex-col gap-2">
+                  <span className="text-sm font-semibold">Suasana</span>
+                  <div className="flex flex-wrap gap-2">
+                    {COOKING_SCENES.map((c) => (
+                      <Chip key={c.styleId} on={cookingScene(project.styleId) === cookingScene(c.styleId)} onClick={() => updateProject({ styleId: c.styleId })} className="h-10 px-4">
+                        {c.label}
+                      </Chip>
+                    ))}
+                  </div>
+                  <span className="text-[13px] text-muted">{COOKING_SCENES.find((c) => cookingScene(c.styleId) === cookingScene(project.styleId))?.hint} Berlaku saat rencana masak disusun.</span>
+                </div>
+                <p className="rounded-2xl border border-line bg-surface p-4 text-sm leading-relaxed text-ink-2"><span className="font-semibold text-ink">Masak Anime aktif.</span> Tanpa narator dan tanpa caption. AI membagi masakan menjadi {clipCount} segmen {segmentSec} detik, dari bahan mentah sampai hidangan jadi.</p>
+              </>
               : geo
               ? <p className="rounded-2xl border border-line bg-surface p-4 text-sm leading-relaxed text-ink-2"><span className="font-semibold text-ink">Peta geografi aktif.</span> AI menulis narasi dokumenter untuk {clipCount} adegan peta {segmentSec} detik: pembuka yang mengejutkan, konteks, twist, lalu penutup. Hanya adegan pertama yang dibuat dari gambar baru; adegan berikutnya mulai dari frame terakhir video sebelumnya. Nyalakan riset di atas supaya angka dan klaimnya bersumber.</p>
               : cartoon

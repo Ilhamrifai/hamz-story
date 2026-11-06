@@ -4,7 +4,7 @@ import { DURATIONS, LANGUAGES, llmKeyOf, llmName } from '@shared/models'
 import { getStyle } from '@shared/styles'
 import { affiliateBriefError, emptyAffiliateBrief, MAX_PRODUCT_PHOTOS } from '@shared/affiliate'
 import { EDITORIAL_MAX_SECONDS } from '@shared/editorial'
-import { COOKING_DURATIONS, COOKING_IDEAS, COOKING_STYLE_ID } from '@shared/cooking'
+import { COOKING_DURATIONS, COOKING_SCENES, COOKING_STYLE_ID, cookingIdeas } from '@shared/cooking'
 import { GEO_DEFAULT_SEC, GEO_DURATIONS, GEO_IDEAS, GEO_STYLE_ID, geoIdeaSynopsis, type GeoIdea } from '@shared/geo'
 import type { ApiProvider, AppSettings, AspectRatio, ChannelPreset, KeyStatus, PickedProductPhoto, ProjectStatus, ProjectSummary, TtsProvider } from '@shared/types'
 import { Logo } from '../components/Logo'
@@ -325,6 +325,7 @@ export function Home() {
                   }
                 />
               )}
+              {kind === 'cooking' && <Select variant="pill" label="Suasana" value={styleId} onChange={setStyleId} options={COOKING_SCENES.map((c) => ({ value: c.styleId, label: c.label, note: c.hint }))} menuWidth={340} />}
               <Select
                 variant="pill"
                 label="Durasi"
@@ -355,14 +356,15 @@ export function Home() {
           {(kind === 'story' || kind === 'cooking' || kind === 'geo') && <div className="flex flex-wrap items-center gap-2 text-[13px] text-ink-2">
             <span>Coba ide ini:</span>
             {kind === 'geo' && <Button size="sm" variant="accent" loading={geoIdeasBusy} icon={<Sparkles className="size-4" />} onClick={() => void askGeoIdeas()}>{geoIdeas.length ? 'Minta 10 ide lain' : 'Minta 10 ide dari AI'}</Button>}
-            {(kind === 'cooking' ? COOKING_IDEAS : kind === 'geo' ? GEO_IDEAS : SUGGESTIONS).map((s) => (
+            {(kind === 'cooking' ? cookingIdeas(styleId) : (kind === 'geo' ? GEO_IDEAS : SUGGESTIONS).map((text) => ({ label: text, text }))).map((s) => (
               <button
-                key={s}
+                key={s.label}
                 type="button"
-                onClick={() => setSynopsis(s)}
+                onClick={() => setSynopsis(s.text)}
                 className="h-9 rounded-full border border-dashed border-line-3 px-3.5 text-[13px] text-ink-2 hover:border-ink-2 hover:text-ink"
+                title={s.text === s.label ? undefined : s.text}
               >
-                {s}
+                {s.label}
               </button>
             ))}
           </div>}
