@@ -48,7 +48,8 @@ async function main() {
     'src/main/services/llm.ts': 'export const generateJson=req=>globalThis.__pacingGenerate(req);',
     'src/main/events.ts': 'export const emit={progress:()=>{}};',
     'src/main/research.ts': 'export const usableFacts=()=>[];',
-    'src/main/cooking.ts': "export const generateCookingPlan=()=>{throw Error('Unexpected cooking planner')};"
+    'src/main/cooking.ts': "export const generateCookingPlan=()=>{throw Error('Unexpected cooking planner')};",
+    'src/main/geo.ts': "export const generateGeoPlan=()=>{throw Error('Unexpected geo planner')};export const suggestGeoIdeas=()=>{throw Error('Unexpected geo ideas')};"
   })
   await story.generateScript('p')
   assert.equal(global.__pacingClips.length, 60)
