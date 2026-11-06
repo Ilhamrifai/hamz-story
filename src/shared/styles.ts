@@ -1,4 +1,5 @@
 import { COOKING_IMAGE_STYLE, COOKING_STYLE_ID } from './cooking'
+import { GEO_IMAGE_STYLE, GEO_STYLE_ID } from './geo'
 
 export type StyleCategory = '2d' | '3d' | 'realistis'
 
@@ -234,6 +235,16 @@ export const VISUAL_STYLES: VisualStyle[] = [
       'Realistic documentary photograph, natural light, authentic details, candid composition, high detail, true-to-life colors. ' +
       NO_TEXT,
     characterHint: 'a realistic documentary portrait of a person'
+  },
+  {
+    id: GEO_STYLE_ID,
+    name: 'Peta satelit neon',
+    category: 'realistis',
+    niche: 'Geografi, fakta peta, rute',
+    swatch: '#3D7FB8',
+    ink: '#FAF7F2',
+    prompt: GEO_IMAGE_STYLE,
+    characterHint: 'no people; a map icon instead of a person'
   },
   {
     id: 'archival',

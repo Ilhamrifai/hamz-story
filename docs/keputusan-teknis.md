@@ -396,3 +396,21 @@ menyamakan puncaknya ke -2 dB. Tanpa itu, waktu bunyi meleset dari kejadiannya d
 Setiap proyek menyimpan salinan sendiri agar tetap bisa diekspor saat folder berubah. File yang keluar dari folder ditandai
 `motionSoundRetired`, bukan dihapus, karena bisa kembali lagi. Varian diurutkan dan digilir di `allSoundEffects`, sehingga pratinjau
 dan ekspor memilih file yang sama. Jenis tanpa bunyi sintetis hanya ditawarkan ke AI saat filenya ada, supaya tidak ada bunyi yang hilang.
+
+## Peta geografi memakai rantai Masak Anime, tapi suaranya dari narator aplikasi
+
+Format "Geography Videos" meminta narasi dokumenter dan efek suara di dalam prompt video. Suara buatan model video berbeda di setiap
+segmen dan ikut terbuang saat ekspor (`-an`), jadi narasi dibuat oleh Gemini atau ElevenLabs lewat jalur narasi biasa. Dengan begitu
+suaranya konsisten dan caption bisa dibuat. Prompt video hanya meminta efek suara, sedangkan bunyi di timeline datang dari analisis
+video (`subdrop`, `scan`, `beep`) dan perpustakaan bunyi grup `peta`.
+
+Rencana (`main/geo.ts`) menulis narasi dan prompt video sekaligus, sehingga langkah visual tidak dipakai dan `generateVisuals`
+menolak proyek geo agar prompt berantai tidak tertimpa. Video dibuat dengan rantai frame terakhir yang sama (`makeCookingVideos`).
+
+Durasi klip bersuara tidak pernah lebih pendek dari `editor.geo.segmentSec` (`minVoicedClipMs`). Kalau lebih pendek, akhir video
+terpotong dan potongan ke adegan berikutnya melompat, padahal adegan itu dimulai dari frame terakhir video penuh. Batas kata narasi
+(`geoNarrationWords`, sekitar 2,1 kata per detik) menjaga suara selesai sebelum videonya habis, karena frame terakhir akan ditahan
+kalau suaranya lebih panjang.
+
+Prompt peta melarang teks, label, dan angka di layar karena huruf buatan model video hampir selalu rusak. Nama tempat ditampilkan
+lewat caption dari narasi. Prompt juga tidak menyebut nama channel, merek, atau produk peta, dengan alasan yang sama seperti Masak Anime.

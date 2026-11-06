@@ -1,5 +1,6 @@
 import type { SoundLibraryEntry } from './soundLibrary'
 import type { FlowVideoFile } from './flowKit'
+import type { GeoIdea } from './geo'
 import type { MotionDraft } from './motionScene'
 import type { CartoonDraft } from './cartoon'
 import type { VisualLayout } from './layouts'
@@ -93,6 +94,8 @@ export interface StudioApi {
   story: {
     /** Idea → scene-by-scene script (story and voice-over). */
     script(projectId: string): Promise<ProjectBundle>
+    /** Ten Peta geografi concepts from the story model, before a project exists. */
+    geoIdeas(language: string): Promise<GeoIdea[]>
     /** Script → one image plan per scene; "missing" skips scenes whose plan still matches their story. */
     visuals(projectId: string, mode: 'missing' | 'all'): Promise<ProjectBundle>
     /**

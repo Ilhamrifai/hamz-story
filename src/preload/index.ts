@@ -62,7 +62,8 @@ const api: StudioApi = {
     hooks: call('story:hooks'),
     factCheck: call('story:factCheck'),
     research: call('story:research'),
-    readSource: call('story:readSource')
+    readSource: call('story:readSource'),
+    geoIdeas: call('story:geoIdeas')
   },
   generate: {
     clipImage: call('generate:clipImage'),

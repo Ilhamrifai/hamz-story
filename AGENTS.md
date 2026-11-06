@@ -31,6 +31,7 @@ src/
     story.ts       naskah, rencana visual, prompt musik (LLM)
     pictures.ts    susun alur beberapa gambar dalam satu klip, lalu gambar ulang
     cooking.ts     format Masak Anime: rencana segmen, rantai frame terakhir ke video berikutnya
+    geo.ts         format Peta geografi: narasi + prompt peta per segmen, 10 ide; videonya memakai rantai cooking.ts
     videoSounds.ts cari bunyi video AI (puncak gerak + model), pakai suara asli video
     soundLibrary.ts file bunyi milik pengguna per jenis efek (daftarnya di shared/soundLibrary.ts)
     generation.ts  gambar/video Higgsfield, lembar karakter, TTS per klip, estimasi kredit

@@ -930,8 +930,8 @@ export function StoryboardStep() {
         <Button
           className="border-[1.5px] border-ink font-semibold"
           icon={<ImageIcon className="size-[17px]" />}
-          disabled={!stats.needImg || !!project.editor.cooking}
-          title={project.editor.cooking ? 'Di Masak Anime, gambar tiap klip diambil dari frame terakhir video sebelumnya.' : undefined}
+          disabled={!stats.needImg || !!project.editor.cooking || !!project.editor.geo}
+          title={project.editor.cooking ? 'Di Masak Anime, gambar tiap klip diambil dari frame terakhir video sebelumnya.' : project.editor.geo ? 'Di Peta geografi, gambar tiap adegan setelah yang pertama diambil dari frame terakhir video sebelumnya.' : undefined}
           onClick={() => void bulk(() => window.api.generate.missingImages(project.id))}
         >
           Generate {stats.needImg} gambar
@@ -968,8 +968,8 @@ export function StoryboardStep() {
             </Button>
           </div>
           {project.editor.cartoon && !project.editor.affiliate && <CartoonPanel selected={sel ?? null} />}
-          {project.editor.cooking && !project.editor.affiliate && <CookingPanel />}
-          {stale > 0 && !project.editor.cartoon && (
+          {(project.editor.cooking || project.editor.geo) && !project.editor.affiliate && <CookingPanel />}
+          {stale > 0 && !project.editor.cartoon && !project.editor.geo && (
             <div className="flex items-center gap-3 rounded-2xl border border-sun bg-sun-soft px-4 py-3 text-sm text-sun-ink">
               <Sparkles className="size-[18px] shrink-0" />
               <span className="flex-1">

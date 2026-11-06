@@ -88,6 +88,7 @@ import { removeMediaVersion } from './mediaVersions'
 import { isIsolatedRenderer } from './isolatedRenderer'
 import { generateCartoon, getCartoonDraft, planCartoon } from './cartoon'
 import { makeCookingVideos } from './cooking'
+import { suggestGeoIdeas } from './geo'
 import { prepareMotionSounds } from './motionSounds'
 import { ensureSoundLibrary, soundLibraryStatus, useLibrarySound } from './soundLibrary'
 import { analyzeProjectVideoSounds } from './videoSounds'
@@ -183,6 +184,7 @@ export function registerIpc(): void {
   handle('story:factCheck', (projectId: string) => generateFactCheck(projectId))
   handle('story:research', (projectId: string) => researchIdea(projectId))
   handle('story:readSource', (projectId: string, url: string) => readResearchSource(projectId, url))
+  handle('story:geoIdeas', (language: string) => suggestGeoIdeas(language))
   handle('generate:thumbnail', (projectId: string, prompt: string, characterIds: string[], aspect?: string) =>
     generateThumbnailImage(projectId, String(prompt ?? ''), Array.isArray(characterIds) ? characterIds.map(String) : [], aspect === '9:16' ? '9:16' : '16:9')
   )

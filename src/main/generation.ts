@@ -858,7 +858,7 @@ export function generateClipTts(clipId: string): Job {
       meta: { words, estimatedTimings: estimated, voice }
     })
     emit.asset(asset)
-    const durationMs = Math.max(minVoicedClipMs(p.clipSec), audioMs + VOICE_PAD_MS)
+    const durationMs = Math.max(minVoicedClipMs(p.clipSec, p.editor), audioMs + VOICE_PAD_MS)
     const patch = { audioAssetId: asset.id, durationMs, voiceInMs: 0, voiceOutMs: null, voiceStartMs: 0 }
     patchClip(clipId, patch)
     emit.clip({ clipId, patch })
@@ -922,7 +922,7 @@ export async function setActiveAsset(clipId: string, assetId: string): Promise<v
         : asset.kind === 'audio'
           ? {
               audioAssetId: asset.id,
-              durationMs: Math.max(minVoicedClipMs(getProject(asset.projectId).clipSec), (asset.durationMs ?? 0) + VOICE_PAD_MS),
+              durationMs: Math.max(minVoicedClipMs(getProject(asset.projectId).clipSec, getProject(asset.projectId).editor), (asset.durationMs ?? 0) + VOICE_PAD_MS),
               voiceInMs: 0,
               voiceOutMs: null,
               voiceStartMs: 0

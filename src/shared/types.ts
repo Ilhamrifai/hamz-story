@@ -133,6 +133,11 @@ export interface EditorSettings {
   cartoon?: Record<string, never>
   /** Present only for Masak Anime projects: no narrator, and each clip is one generation continuing the last. */
   cooking?: Record<string, never>
+  /**
+   * Present only for Peta geografi projects: narrated, and each clip is one generation continuing the last, as in Masak
+   * Anime. segmentSec is the generation length the plan was timed for; a voiced clip never gets shorter than it.
+   */
+  geo?: { segmentSec: number }
   captionStyle: CaptionStyleId
   captionPosition: CaptionPosition
   captionSize: CaptionSize
@@ -535,6 +540,8 @@ export interface NewProjectInput {
   cartoon?: boolean
   /** Start a Masak Anime project. */
   cooking?: boolean
+  /** Start a Peta geografi project. */
+  geo?: boolean
   /** Start a motion graphics project with these settings. */
   explainer?: ExplainerSettings
   /** Temporary IDs returned by the product photo picker; converted to project assets on creation. */

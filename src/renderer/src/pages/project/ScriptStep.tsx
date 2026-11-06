@@ -255,7 +255,9 @@ export function ScriptStep() {
             <p className="text-[13px] font-semibold text-accent">Langkah 2 dari 5</p>
             <h1 className="mt-1.5 font-display text-[40px] font-bold leading-tight tracking-[-0.02em]">Naskah</h1>
             <p className="mt-2 text-[15px] text-ink-2">
-              Baca alurnya dulu. Ubah, tambah, hapus, atau urutkan adegannya sesukamu, lalu AI membuat visual tiap adegan dari naskah ini.
+              {project.editor.geo
+                ? 'Baca narasinya dulu. Tiap adegan dibacakan dalam satu segmen video, jadi jaga narasinya tetap pendek supaya gambarnya tidak berhenti menunggu suara. Prompt peta tiap adegan sudah ada di Storyboard.'
+                : 'Baca alurnya dulu. Ubah, tambah, hapus, atau urutkan adegannya sesukamu, lalu AI membuat visual tiap adegan dari naskah ini.'}
             </p>
           </div>
 
@@ -333,7 +335,12 @@ export function ScriptStep() {
         <Button size="lg" disabled={!!busy} onClick={() => updateProject({ step: 1 })}>
           Kembali ke ide
         </Button>
-        {!planned ? (
+        {project.editor.geo ? (
+          <Button variant="primary" size="lg" className="h-[50px]" onClick={() => updateProject({ step: 3, status: project.status === 'draft' || project.status === 'script' ? 'storyboard' : project.status })}>
+            Lanjut ke storyboard
+            <ArrowRight className="size-[18px]" />
+          </Button>
+        ) : !planned ? (
           <Button variant="primary" size="lg" className="h-[50px]" loading={busy === 'missing'} icon={!busy && <Sparkles className="size-[18px]" />} onClick={() => void makeVisuals('missing')}>
             {busy === 'missing' ? visualsLabel(visualsProgress, elapsed) : 'Buat visual'}
           </Button>

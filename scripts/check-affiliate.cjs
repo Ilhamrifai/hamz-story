@@ -97,7 +97,8 @@ async function main() {
   const story = await bundle('src/main/story.ts', 'story', {
     'src/main/repo.ts': repo + `export const clipsOf=()=>[globalThis.__affiliateClip];export const getBundle=()=>({project:globalThis.__affiliateProject});export const replaceScript=(...args)=>globalThis.__affiliateScript=args;export const charactersOf=()=>[];export const applyVisuals=(...args)=>globalThis.__affiliateVisuals=args;export const patchEditor=()=>{};export const setShots=()=>{};export const patchClip=()=>{};export const patchClipText=()=>{};`,
     'src/main/services/llm.ts': llm, 'src/main/events.ts': 'export const emit={progress:()=>{}};',
-    'src/main/cooking.ts': "export const generateCookingPlan=async()=>{throw new Error('Only cooking projects may reach the cooking planner')};"
+    'src/main/cooking.ts': "export const generateCookingPlan=async()=>{throw new Error('Only cooking projects may reach the cooking planner')};",
+    'src/main/geo.ts': "export const generateGeoPlan=async()=>{throw new Error('Only geo projects may reach the geo planner')};"
   })
   await check('affiliate script uses product brief even without synopsis; ordinary stories keep their prompt', async () => {
     global.__affiliateProject.editor.affiliate.salesPrompt = 'Show one close-up before the CTA'

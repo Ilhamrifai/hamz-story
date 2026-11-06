@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useState } from 'react'
-import { AlertTriangle, ArrowRight, Copy, FolderOpen, MoreHorizontal, Plus, Search, SlidersHorizontal, Trash2 } from 'lucide-react'
+import { AlertTriangle, ArrowRight, Copy, FolderOpen, MoreHorizontal, Plus, Search, SlidersHorizontal, Sparkles, Trash2 } from 'lucide-react'
 import { DURATIONS, LANGUAGES, llmKeyOf, llmName } from '@shared/models'
 import { getStyle } from '@shared/styles'
 import { affiliateBriefError, emptyAffiliateBrief, MAX_PRODUCT_PHOTOS } from '@shared/affiliate'
 import { EDITORIAL_MAX_SECONDS } from '@shared/editorial'
 import { COOKING_DURATIONS, COOKING_IDEAS, COOKING_STYLE_ID } from '@shared/cooking'
+import { GEO_DEFAULT_SEC, GEO_DURATIONS, GEO_IDEAS, GEO_STYLE_ID, geoIdeaSynopsis, type GeoIdea } from '@shared/geo'
 import type { ApiProvider, AppSettings, AspectRatio, ChannelPreset, KeyStatus, PickedProductPhoto, ProjectStatus, ProjectSummary, TtsProvider } from '@shared/types'
 import { Logo } from '../components/Logo'
 import { AffiliateBriefFields } from '../components/AffiliateBriefFields'
@@ -56,7 +57,9 @@ export function Home() {
   const [filter, setFilter] = useState<(typeof FILTERS)[number]['id']>('all')
   const [query, setQuery] = useState('')
   const [synopsis, setSynopsis] = useState('')
-  const [kind, setKind] = useState<'story' | 'affiliate' | 'motion' | 'cartoon' | 'cooking'>('story')
+  const [kind, setKind] = useState<'story' | 'affiliate' | 'motion' | 'cartoon' | 'cooking' | 'geo'>('story')
+  const [geoIdeas, setGeoIdeas] = useState<GeoIdea[]>([])
+  const [geoIdeasBusy, setGeoIdeasBusy] = useState(false)
   const [affiliate, setAffiliate] = useState(emptyAffiliateBrief)
   const [productPhotos, setProductPhotos] = useState<PickedProductPhoto[]>([])
   const [storyFormat, setStoryFormat] = useState({ durationSec: 60, aspectRatio: '16:9' as AspectRatio, styleId: 'stickman' })
@@ -69,7 +72,18 @@ export function Home() {
   const [presets, setPresets] = useState<ChannelPreset[]>([])
   const [presetId, setPresetId] = useState('')
 
-  const pickKind = (value: 'story' | 'affiliate' | 'motion' | 'cartoon' | 'cooking'): void => {
+  const askGeoIdeas = async (): Promise<void> => {
+    setGeoIdeasBusy(true)
+    try {
+      setGeoIdeas(await window.api.story.geoIdeas(language))
+    } catch (e) {
+      toast('error', errorText(e))
+    } finally {
+      setGeoIdeasBusy(false)
+    }
+  }
+
+  const pickKind = (value: 'story' | 'affiliate' | 'motion' | 'cartoon' | 'cooking' | 'geo'): void => {
     if (value === kind) return
     if (kind === 'story') setStoryFormat({ durationSec, aspectRatio, styleId })
     if (value === 'affiliate') {
@@ -80,6 +94,10 @@ export function Home() {
       setDurationSec(30)
       setAspectRatio('9:16')
       setStyleId(COOKING_STYLE_ID)
+    } else if (value === 'geo') {
+      setDurationSec(GEO_DEFAULT_SEC)
+      setAspectRatio('9:16')
+      setStyleId(GEO_STYLE_ID)
     } else if (value === 'cartoon') {
       setDurationSec(60)
       setAspectRatio('9:16')
@@ -184,7 +202,7 @@ export function Home() {
     }
     setCreating(true)
     try {
-      const b = await window.api.projects.create({ synopsis, durationSec, language, aspectRatio, styleId, ttsProvider: tts, presetId: presetId || undefined, ...(kind === 'affiliate' ? { affiliate, affiliatePhotoIds: productPhotos.map((p) => p.id) } : {}), ...(kind === 'cartoon' ? { cartoon: true } : {}), ...(kind === 'cooking' ? { cooking: true } : {}), ...(kind === 'motion' ? { explainer: { style: 'editorial', scenes: 'auto' } } : {}) })
+      const b = await window.api.projects.create({ synopsis, durationSec, language, aspectRatio, styleId, ttsProvider: tts, presetId: presetId || undefined, ...(kind === 'affiliate' ? { affiliate, affiliatePhotoIds: productPhotos.map((p) => p.id) } : {}), ...(kind === 'cartoon' ? { cartoon: true } : {}), ...(kind === 'cooking' ? { cooking: true } : {}), ...(kind === 'geo' ? { geo: true } : {}), ...(kind === 'motion' ? { explainer: { style: 'editorial', scenes: 'auto' } } : {}) })
       go({ name: 'project', id: b.project.id })
     } catch (e) {
       toast('error', errorText(e))
@@ -252,11 +270,11 @@ export function Home() {
           <div>
             <h1 className="font-display text-[46px] font-bold leading-[1.08] tracking-[-0.025em]">Mau bikin video apa hari ini?</h1>
             <p className="mt-3 text-[17px] text-ink-2">
-              {kind === 'cooking' ? 'Tulis masakannya. AI menyusun video masak bergaya anime lukisan tanpa narator, dari bahan mentah sampai hidangan jadi.' : kind === 'motion' ? 'Tulis topiknya. AI menyusun naskah maksimal 60 detik, lalu teks besar dan grafis bergerak mengikuti suara narator.' : kind === 'cartoon' ? 'Tulis kisah nyata yang mengejutkan. AI menyusun naskah dan adegan, lalu komputer ini merender tokoh kartun di dunia 3D tanpa pembuat video AI.' : kind === 'affiliate' ? 'Kenalkan produkmu. AI menyusun pembuka, manfaat, demonstrasi, dan ajakan membeli.' : 'Tulis idenya. AI menyusun klip, naskah, dan suaranya, lalu kamu tinggal merapikan di editor.'}
+              {kind === 'geo' ? 'Tulis fakta geografinya. AI menyusun narasi dokumenter dan adegan peta satelit 3D dengan garis neon, lalu tiap video lanjut dari frame terakhir video sebelumnya.' : kind === 'cooking' ? 'Tulis masakannya. AI menyusun video masak bergaya anime lukisan tanpa narator, dari bahan mentah sampai hidangan jadi.' : kind === 'motion' ? 'Tulis topiknya. AI menyusun naskah maksimal 60 detik, lalu teks besar dan grafis bergerak mengikuti suara narator.' : kind === 'cartoon' ? 'Tulis kisah nyata yang mengejutkan. AI menyusun naskah dan adegan, lalu komputer ini merender tokoh kartun di dunia 3D tanpa pembuat video AI.' : kind === 'affiliate' ? 'Kenalkan produkmu. AI menyusun pembuka, manfaat, demonstrasi, dan ajakan membeli.' : 'Tulis idenya. AI menyusun klip, naskah, dan suaranya, lalu kamu tinggal merapikan di editor.'}
             </p>
           </div>
           <div className="flex flex-col gap-3 rounded-[18px] border-[1.5px] border-ink bg-surface py-5 pl-6 pr-5 shadow-ink-lg">
-            <Segmented value={kind} onChange={pickKind} options={[{ id: 'story', label: 'Cerita / edukasi' }, { id: 'affiliate', label: 'Video affiliate' }, { id: 'motion', label: 'Motion graphics' }, { id: 'cartoon', label: 'Motion kartun 3D' }, { id: 'cooking', label: 'Masak Anime' }]} className="self-start" />
+            <Segmented value={kind} onChange={pickKind} options={[{ id: 'story', label: 'Cerita / edukasi' }, { id: 'affiliate', label: 'Video affiliate' }, { id: 'motion', label: 'Motion graphics' }, { id: 'cartoon', label: 'Motion kartun 3D' }, { id: 'cooking', label: 'Masak Anime' }, { id: 'geo', label: 'Peta geografi' }]} className="self-start" />
             {kind === 'affiliate' && <>
               <ProductPhotoPicker photos={productPhotos} disabled={creating} onAdd={async () => {
                 const picked = await window.api.affiliate.pickPhotos()
@@ -265,7 +283,7 @@ export function Home() {
               <AffiliateBriefFields value={affiliate} onChange={setAffiliate} />
             </>}
             <label htmlFor="ide" className="text-[13px] font-semibold text-ink-2">
-              {kind === 'affiliate' ? 'Arahan tambahan (opsional)' : kind === 'motion' ? 'Topik video' : kind === 'cooking' ? 'Ingin membuat masakan apa?' : 'Ide cerita atau sinopsis'}
+              {kind === 'affiliate' ? 'Arahan tambahan (opsional)' : kind === 'motion' ? 'Topik video' : kind === 'cooking' ? 'Ingin membuat masakan apa?' : kind === 'geo' ? 'Fakta peta apa yang mau diceritakan?' : 'Ide cerita atau sinopsis'}
             </label>
             <textarea
               id="ide"
@@ -273,7 +291,7 @@ export function Home() {
               maxLength={4000}
               value={synopsis}
               onChange={(e) => setSynopsis(e.target.value)}
-              placeholder={kind === 'cooking' ? 'Contoh: lele goreng + nasi hangat + sambal ulek' : kind === 'motion' ? 'Contoh: kenapa langit berwarna biru, tapi senja berwarna jingga…' : kind === 'cartoon' ? 'Contoh: 74 tentara merobohkan jembatan besi hanya dengan berbaris di atasnya…' : kind === 'affiliate' ? 'Contoh: gaya santai, buka dengan masalah membawa botol yang merepotkan, fokus ke bentuk dan cara pakainya.' : 'Contoh: Gajah Mada bersumpah tidak akan menikmati palapa sebelum Nusantara bersatu. Para menteri menertawakannya, tapi dia membuktikannya…'}
+              placeholder={kind === 'geo' ? 'Contoh: kenapa pesawat jarang terbang lurus di atas Tibet?' : kind === 'cooking' ? 'Contoh: lele goreng + nasi hangat + sambal ulek' : kind === 'motion' ? 'Contoh: kenapa langit berwarna biru, tapi senja berwarna jingga…' : kind === 'cartoon' ? 'Contoh: 74 tentara merobohkan jembatan besi hanya dengan berbaris di atasnya…' : kind === 'affiliate' ? 'Contoh: gaya santai, buka dengan masalah membawa botol yang merepotkan, fokus ke bentuk dan cara pakainya.' : 'Contoh: Gajah Mada bersumpah tidak akan menikmati palapa sebelum Nusantara bersatu. Para menteri menertawakannya, tapi dia membuktikannya…'}
               className="resize-none bg-transparent text-lg leading-relaxed outline-none placeholder:text-muted/70"
             />
             <div className="flex flex-wrap items-center gap-2 border-t border-dashed border-line pt-3.5">
@@ -312,7 +330,7 @@ export function Home() {
                 label="Durasi"
                 value={durationSec}
                 onChange={setDurationSec}
-                options={(kind === 'cooking' ? COOKING_DURATIONS : DURATIONS.filter((d) => kind !== 'motion' || d.sec <= EDITORIAL_MAX_SECONDS)).map((d) => ({ value: d.sec, label: d.label }))}
+                options={(kind === 'cooking' ? COOKING_DURATIONS : kind === 'geo' ? GEO_DURATIONS : DURATIONS.filter((d) => kind !== 'motion' || d.sec <= EDITORIAL_MAX_SECONDS)).map((d) => ({ value: d.sec, label: d.label }))}
               />
               <Select
                 variant="pill"
@@ -324,7 +342,7 @@ export function Home() {
               />
               {kind !== 'cooking' && <>
                 <Select variant="pill" label="Format" value={aspectRatio} onChange={setAspectRatio} options={ASPECTS} menuWidth={200} />
-                <StyleMenu value={styleId} onChange={setStyleId} />
+                {kind !== 'geo' && <StyleMenu value={styleId} onChange={setStyleId} />}
                 <Select variant="pill" label="Suara narator" value={tts} onChange={setTts} options={ttsOptions} menuWidth={280} />
               </>}
               <div className="flex-1" />
@@ -334,9 +352,10 @@ export function Home() {
               </Button>
             </div>
           </div>
-          {(kind === 'story' || kind === 'cooking') && <div className="flex flex-wrap items-center gap-2 text-[13px] text-ink-2">
+          {(kind === 'story' || kind === 'cooking' || kind === 'geo') && <div className="flex flex-wrap items-center gap-2 text-[13px] text-ink-2">
             <span>Coba ide ini:</span>
-            {(kind === 'cooking' ? COOKING_IDEAS : SUGGESTIONS).map((s) => (
+            {kind === 'geo' && <Button size="sm" variant="accent" loading={geoIdeasBusy} icon={<Sparkles className="size-4" />} onClick={() => void askGeoIdeas()}>{geoIdeas.length ? 'Minta 10 ide lain' : 'Minta 10 ide dari AI'}</Button>}
+            {(kind === 'cooking' ? COOKING_IDEAS : kind === 'geo' ? GEO_IDEAS : SUGGESTIONS).map((s) => (
               <button
                 key={s}
                 type="button"
@@ -344,6 +363,20 @@ export function Home() {
                 className="h-9 rounded-full border border-dashed border-line-3 px-3.5 text-[13px] text-ink-2 hover:border-ink-2 hover:text-ink"
               >
                 {s}
+              </button>
+            ))}
+          </div>}
+          {kind === 'geo' && geoIdeas.length > 0 && <div aria-label="Ide peta dari AI" className="grid grid-cols-2 gap-2.5">
+            {geoIdeas.map((idea, i) => (
+              <button
+                key={`${i}-${idea.topic}`}
+                type="button"
+                onClick={() => setSynopsis(geoIdeaSynopsis(idea))}
+                className="flex flex-col gap-1 rounded-2xl border border-line bg-surface px-4 py-3 text-left hover:border-ink-2"
+              >
+                <span className="text-sm font-semibold">{i + 1}. {idea.topic}</span>
+                <span className="text-[13px] leading-relaxed text-ink-2">{idea.hook}</span>
+                <span className="text-xs leading-relaxed text-muted">Twist: {idea.twist}</span>
               </button>
             ))}
           </div>}

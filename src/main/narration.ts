@@ -234,7 +234,7 @@ function store(p: Project, s: Segment, voice: string, takeId: string, bytes: Buf
   })
   emit.asset(asset)
   // Each piece already carries half of the pause on either side, so the pieces play back as the one take.
-  const durationMs = Math.max(minVoicedClipMs(p.clipSec), s.durationMs)
+  const durationMs = Math.max(minVoicedClipMs(p.clipSec, p.editor), s.durationMs)
   // A new take starts untrimmed at the clip's start.
   const patch = { audioAssetId: asset.id, durationMs, voiceInMs: 0, voiceOutMs: null, voiceStartMs: 0 }
   patchClip(s.clip.id, patch)

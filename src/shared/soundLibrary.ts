@@ -58,7 +58,15 @@ export const SOUND_LIBRARY: SoundLibraryEntry[] = [
   entry('masak', 'bubble', 'Air mendidih', 'boiling water, bubbling pot', 1),
   entry('masak', 'crackle', 'Api kayu', 'fire crackle, campfire', 1),
   entry('masak', 'pour', 'Menuang cairan', 'pouring liquid, pouring water', 2, 'liquid being poured'),
-  entry('masak', 'scrape', 'Spatula menggores', 'spatula scrape, wok stir', 2, 'a spatula scraping a pan')
+  entry('masak', 'scrape', 'Spatula menggores', 'spatula scrape, wok stir', 2, 'a spatula scraping a pan'),
+  entry('peta', 'subdrop', 'Bass dalam, zoom menukik', 'sub drop, deep bass whoosh, cinematic boom', 1),
+  entry('peta', 'scan', 'Pindai digital, garis tergambar', 'digital scan, hud scanning, futuristic scan', 1),
+  entry('peta', 'beep', 'Bip radar, pin muncul', 'radar beep, sonar ping, hud beep', 1),
+  entry('peta', 'drone', 'Dengung latar misterius', 'dark ambient drone, documentary drone, tension drone', 1, 'a low atmospheric drone under a tense map scene; place it once at the start of each scene'),
+  entry('peta', 'glitch', 'Glitch digital', 'digital glitch, data glitch, hud glitch', 2, 'a digital glitch or data distortion on screen'),
+  entry('peta', 'alarm', 'Alarm peringatan', 'warning alarm, alert beep, danger siren', 2, 'a warning sign or danger zone flashing'),
+  entry('peta', 'plane', 'Pesawat lewat', 'airplane flyby, jet pass by', 2, 'an airplane flying past'),
+  entry('peta', 'ship', 'Klakson kapal', 'ship horn, cargo ship horn', 2, 'a large ship sounding its horn')
 ]
 
 export function libraryEntryFor(kind: MotionSoundKind): SoundLibraryEntry | undefined {
