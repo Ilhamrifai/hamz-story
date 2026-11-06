@@ -131,7 +131,23 @@ const RECIPES: Record<SynthSoundKind, () => Float32Array> = {
   },
   // A rising slide with fast vibrato is the classic cartoon double take.
   shock: () => render(0.5, (t) => Math.sin(Math.PI * Math.min(1, t / 0.5)) ** 0.5 * Math.sin(2 * Math.PI * (480 * t + 1000 * t * t + 2.2 * Math.sin(2 * Math.PI * 16 * t)))),
-  pop: () => render(0.14, (t) => attack(t, 0.001) * decay(t, 0.03) * Math.sin(sweep(t, 980, 280, 0.022))),
+  // Map sounds: they start at full strength so the cue lands on the frame where the zoom, line or pin begins.
+  scan: () => {
+    const low = lowpass()
+    let phase = 0
+    return render(0.9, (t) => {
+      phase += (520 + 2200 * (t / 0.9)) / RATE
+      // A fast gate over a rising soft square reads as a digital sweep rather than a plain tone.
+      const gate = Math.sin(2 * Math.PI * 28 * t) > -0.2 ? 1 : 0.15
+      return Math.sin(Math.PI * Math.min(1, t / 0.9)) ** 0.6 * gate * low(Math.sign(Math.sin(2 * Math.PI * phase)), 3000)
+    })
+  },
+  beep: () => render(0.55, (t) => attack(t, 0.002) * decay(t, 0.13) * (Math.sin(2 * Math.PI * 1250 * t) + 0.3 * Math.sin(2 * Math.PI * 2500 * t) * decay(t, 0.05))),
+  subdrop: () => {
+    const noise = noiseFrom(89), low = lowpass()
+    return render(1.5, (t) => attack(t, 0.004) * (decay(t, 0.5) * Math.sin(sweep(t, 115, 32, 0.35)) + 0.35 * decay(t, 0.18) * low(noise(), 260 + 900 * decay(t, 0.12))))
+  },
+  pop: () => render(0.14,(t) => attack(t, 0.001) * decay(t, 0.03) * Math.sin(sweep(t, 980, 280, 0.022))),
   tick: () => render(0.07, (t) => attack(t, 0.0005) * decay(t, 0.009) * Math.sin(2 * Math.PI * 2100 * t))
 }
 

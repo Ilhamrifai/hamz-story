@@ -355,7 +355,7 @@ Unggahan pertama pada profil Chrome Flow meminta pemiliknya menyatakan punya hak
 pernyataan pengguna sendiri, jadi aplikasi hanya melaporkannya (`FLOW_UPLOAD_CONSENT`) dan meminta pengguna menyetujuinya lewat
 Buka Flow. Dialog dikenali dari perannya, bukan teksnya, karena bahasa akun bisa mengalahkan `hl=es-419`.
 
-## Masak Ghibli memakai frame terakhir, bukan Extend, dan segmennya mengikuti model
+## Masak Anime memakai frame terakhir, bukan Extend, dan segmennya mengikuti model
 
 Format aslinya menulis segmen 10 detik dan fitur Extend di Flow. Aplikasi hanya mengendalikan gambar ke video, jadi kontinuitas dibuat
 dari frame terakhir video sebelumnya sebagai frame awal video berikutnya (`main/cooking.ts`). Rantainya berhenti saat satu video gagal,
@@ -368,6 +368,26 @@ Veo lewat Flow hanya merender 8 detik, sehingga tanda waktu 10 detik akan terpot
 Ekspor membuang audio video (`-an`), jadi suara asli video disalin ke file sendiri dan diputar lewat track efek suara (`ownAudioOf`).
 Video Flow yang diperiksa ternyata tidak punya track audio, sehingga cadangannya adalah bunyi masak sintetis dari analisis video.
 
+## Gaya Masak Anime dideskripsikan, bukan menyebut nama studio
+
+Blok gaya menyebut tekniknya (cel, gouache, tinta, grain film), bukan studio atau seniman, dan rencana AI dilarang menulis nama semacam
+itu. Kebijakan Google melarang pelanggaran hak kekayaan intelektual, dan menurut ringkasan panduan Badan Urusan Kebudayaan Jepang, gaya
+saja tidak dilindungi, tetapi menyebut nama pembuat bisa menjadi bukti ketergantungan pada karyanya.
+
+`style_id` lama (`ghibliCooking`) dipertahankan karena tersimpan di proyek dan tidak pernah dikirim ke penyedia; prompt klip yang tersimpan
+diperbarui lewat migrasi.
+
+## Prompt Flow selalu diketik satu baris
+
+Playwright `keyboard.type` menekan Enter untuk setiap baris baru, dan Enter mengirim prompt di Flow. Prompt masak punya 8 baris, jadi satu
+klip terkirim berkali-kali sebagai potongan: baris gaya tanpa bahan dan arahan shot, baris AUDIO, baris NO, dan seterusnya. Akibatnya kredit
+cepat habis, kartu "actividad inusual" muncul berderet, dan video yang tersimpan tidak berisi kepiting. Tandanya: videonya tidak mengikuti
+frame awal. `one_line` di `flow_provider/prompt.py` menggabungkan semua baris sebelum diketik.
+
+Kartu "actividad inusual" kini langsung menghentikan job (`FLOW_UNUSUAL_ACTIVITY`) tanpa dicoba lagi, karena sebelumnya teksnya tidak
+dikenali dan job menunggu sampai batas waktu. File di `resources/flow-skill/` diperiksa dengan `manifest.json`, jadi hash-nya harus ikut
+diperbarui, dan aplikasi perlu dibuka ulang karena manifest ikut dibundel.
+
 ## Perpustakaan bunyi diproses saat disalin, dan proyek menyimpan salinannya
 
 File unduhan sering diawali hening dan volumenya beragam, jadi `main/soundLibrary.ts` membuang hening awal, memotong ke 8 detik, dan
@@ -376,3 +396,21 @@ menyamakan puncaknya ke -2 dB. Tanpa itu, waktu bunyi meleset dari kejadiannya d
 Setiap proyek menyimpan salinan sendiri agar tetap bisa diekspor saat folder berubah. File yang keluar dari folder ditandai
 `motionSoundRetired`, bukan dihapus, karena bisa kembali lagi. Varian diurutkan dan digilir di `allSoundEffects`, sehingga pratinjau
 dan ekspor memilih file yang sama. Jenis tanpa bunyi sintetis hanya ditawarkan ke AI saat filenya ada, supaya tidak ada bunyi yang hilang.
+
+## Peta geografi memakai rantai Masak Anime, tapi suaranya dari narator aplikasi
+
+Format "Geography Videos" meminta narasi dokumenter dan efek suara di dalam prompt video. Suara buatan model video berbeda di setiap
+segmen dan ikut terbuang saat ekspor (`-an`), jadi narasi dibuat oleh Gemini atau ElevenLabs lewat jalur narasi biasa. Dengan begitu
+suaranya konsisten dan caption bisa dibuat. Prompt video hanya meminta efek suara, sedangkan bunyi di timeline datang dari analisis
+video (`subdrop`, `scan`, `beep`) dan perpustakaan bunyi grup `peta`.
+
+Rencana (`main/geo.ts`) menulis narasi dan prompt video sekaligus, sehingga langkah visual tidak dipakai dan `generateVisuals`
+menolak proyek geo agar prompt berantai tidak tertimpa. Video dibuat dengan rantai frame terakhir yang sama (`makeCookingVideos`).
+
+Durasi klip bersuara tidak pernah lebih pendek dari `editor.geo.segmentSec` (`minVoicedClipMs`). Kalau lebih pendek, akhir video
+terpotong dan potongan ke adegan berikutnya melompat, padahal adegan itu dimulai dari frame terakhir video penuh. Batas kata narasi
+(`geoNarrationWords`, sekitar 2,1 kata per detik) menjaga suara selesai sebelum videonya habis, karena frame terakhir akan ditahan
+kalau suaranya lebih panjang.
+
+Prompt peta melarang teks, label, dan angka di layar karena huruf buatan model video hampir selalu rusak. Nama tempat ditampilkan
+lewat caption dari narasi. Prompt juga tidak menyebut nama channel, merek, atau produk peta, dengan alasan yang sama seperti Masak Anime.

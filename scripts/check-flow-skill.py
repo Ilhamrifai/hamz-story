@@ -332,6 +332,44 @@ class SecurityChecks(unittest.TestCase):
                 asyncio.run(prompt.submit_prompt("p"))
             button.first.click.assert_awaited_once()
 
+    def test_multi_line_prompt_is_typed_without_newlines(self):
+        # A typed newline presses Enter and sends the prompt, so one clip would pay for one generation per line.
+        typed = prompt.one_line("STYLE: a\nAUDIO: b\r\n\n  NO: c\t(0-2 s) d\n")
+        self.assertEqual(typed, "STYLE: a AUDIO: b NO: c (0-2 s) d")
+        self.assertEqual(prompt.one_line("one line stays  as it is"), "one line stays  as it is")
+        page = MagicMock()
+        page.keyboard.press = AsyncMock()
+        page.keyboard.type = AsyncMock()
+        page.wait_for_timeout = AsyncMock()
+        box, button = MagicMock(), MagicMock()
+        box.count = AsyncMock(return_value=1)
+        box.first.click = AsyncMock()
+        button.first.wait_for = AsyncMock()
+        button.first.click = AsyncMock()
+        page.locator.side_effect = [box, button]
+        with patch.object(prompt, "get_page", new=AsyncMock(return_value=page)), patch.object(prompt, "require_direct_composer", new=AsyncMock()), patch.object(prompt, "close_overlays", new=AsyncMock()), patch.object(prompt, "read_planned_cost", new=AsyncMock(return_value=10)):
+            asyncio.run(prompt.submit_prompt("line one\nline two"))
+        page.keyboard.type.assert_awaited_once_with("line one line two", delay=5)
+        button.first.click.assert_awaited_once()
+
+    def test_unusual_activity_card_stops_the_wait_at_once(self):
+        page = MagicMock()
+        page.wait_for_timeout = AsyncMock()
+        page.evaluate = AsyncMock(return_value=[])
+        unusual = iter([0, 1])
+        def locate(selector):
+            found = MagicMock()
+            if selector == wait.SEL_UNUSUAL_TEXT:
+                found.count = AsyncMock(side_effect=lambda: next(unusual))
+            else:
+                found.count = AsyncMock(return_value=0)
+            return found
+        page.locator.side_effect = locate
+        with patch.object(wait, "get_page", new=AsyncMock(return_value=page)):
+            with self.assertRaisesRegex(RuntimeError, "FLOW_UNUSUAL_ACTIVITY"):
+                asyncio.run(wait.wait_for_new_assets([], expected=1, is_video=True))
+        self.assertEqual(bridge.classify(RuntimeError("FLOW_UNUSUAL_ACTIVITY")), "unusual_activity")
+
     def test_price_change_after_typing_prevents_submit(self):
         page = MagicMock()
         page.keyboard.press = AsyncMock()

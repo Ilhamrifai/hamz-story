@@ -24,6 +24,7 @@ import { VideoReferencePanel } from './VideoReferencePanel'
 import { ExplainerOptions } from './ExplainerOptions'
 import { CARTOON_SCENE_SEC } from '@shared/cartoon'
 import { COOKING_DURATIONS, cookingSegmentCount, cookingSegmentSec } from '@shared/cooking'
+import { GEO_DURATIONS } from '@shared/geo'
 import { EDITORIAL_MAX_SECONDS } from '@shared/editorial'
 import { explainerPlan } from '@shared/explainer'
 
@@ -147,15 +148,18 @@ export function IdeaStep() {
   // with Motion kartun 3D. Clearing them also repairs a project that already has the explainer switch on.
   const cartoon = !!project?.editor.cartoon && !project.editor.affiliate
   const cooking = !!project?.editor.cooking && !project.editor.affiliate
+  const geo = !!project?.editor.geo && !project.editor.affiliate
+  // Both formats chain fixed-length generations, each starting from the last frame of the one before.
+  const chain = cooking || geo
   const [segmentSec, setSegmentSec] = useState(8)
   useEffect(() => {
-    if (cooking) void window.api.settings.get().then((s) => setSegmentSec(cookingSegmentSec(s)))
-  }, [cooking])
+    if (chain) void window.api.settings.get().then((s) => setSegmentSec(cookingSegmentSec(s)))
+  }, [chain])
   useEffect(() => {
-    if (!cartoon && !cooking) return
+    if (!cartoon && !chain) return
     if (project?.editor.explainer) updateEditor({ explainer: undefined })
     if (project?.clipSec) updateProject({ clipSec: null })
-  }, [cartoon, cooking, project?.id, !!project?.editor.explainer, project?.clipSec])
+  }, [cartoon, chain, project?.id, !!project?.editor.explainer, project?.clipSec])
 
   if (!project) return null
   const ready = ttsReadiness(keys)
@@ -165,7 +169,7 @@ export function IdeaStep() {
     go({ name: 'settings', back: { name: 'project', id: project.id } })
   }
 
-  const clipCount = cooking
+  const clipCount = chain
     ? cookingSegmentCount(project.durationSec, segmentSec)
     : cartoon
     ? Math.max(2, Math.round(project.durationSec / CARTOON_SCENE_SEC))
@@ -180,12 +184,12 @@ export function IdeaStep() {
       const error = affiliateBriefError(project.editor.affiliate)
       if (error) { toast('error', error); return }
     } else if (!project.synopsis.trim()) {
-      toast('error', cooking ? 'Tulis masakan yang mau dibuat dulu.' : 'Tulis ide cerita atau sinopsis dulu.')
+      toast('error', cooking ? 'Tulis masakan yang mau dibuat dulu.' : geo ? 'Tulis topik geografinya dulu.' : 'Tulis ide cerita atau sinopsis dulu.')
       return
     }
     if (clips.length) {
       const ok = await confirmDialog({
-        title: cooking ? 'Susun ulang rencana?' : 'Susun ulang naskah?',
+        title: chain ? 'Susun ulang rencana?' : 'Susun ulang naskah?',
         body: `Proyek ini sudah punya ${clips.length} adegan. Menyusun ulang akan mengganti semua adegan beserta naskahnya. Pemeran tetap ada, sedangkan gambar dan suara lama tersimpan di riwayat tapi tidak lagi terpasang.`,
         confirm: 'Susun ulang'
       })
@@ -196,7 +200,7 @@ export function IdeaStep() {
       await flush()
       const bundle = await window.api.story.script(project.id)
       load(bundle)
-      toast('success', cooking ? `${bundle.clips.length} segmen siap. Lanjutkan dari Storyboard.` : `${bundle.clips.length} adegan siap. Baca dan rapikan naskahnya dulu.`)
+      toast('success', cooking ? `${bundle.clips.length} segmen siap. Lanjutkan dari Storyboard.` : geo ? `${bundle.clips.length} adegan peta siap. Narasinya bisa dirapikan di panel kanan, lalu buat suara dan videonya.` : `${bundle.clips.length} adegan siap. Baca dan rapikan naskahnya dulu.`)
     } catch (e) {
       toast('error', errorText(e))
     } finally {
@@ -217,7 +221,7 @@ export function IdeaStep() {
               </p>
             </div>
 
-            {!cooking && <Segmented value={project.editor.affiliate ? 'affiliate' : 'story'} onChange={(kind) => {
+            {!chain && <Segmented value={project.editor.affiliate ? 'affiliate' : 'story'} onChange={(kind) => {
               if ((kind === 'affiliate') === !!project.editor.affiliate) return
               updateEditor({ affiliate: kind === 'affiliate' ? emptyAffiliateBrief() : undefined, ...(kind === 'affiliate' ? { explainer: undefined } : {}) })
             }} options={[{ id: 'story', label: 'Cerita / edukasi' }, { id: 'affiliate', label: 'Video affiliate' }]} className="self-start" />}
@@ -243,7 +247,7 @@ export function IdeaStep() {
 
             <div className="flex flex-col gap-2 rounded-2xl border-[1.5px] border-ink bg-surface px-[18px] pb-3 pt-4 shadow-ink-md">
               <label htmlFor="sinopsis" className="text-[13px] font-semibold text-ink-2">
-                {project.editor.affiliate ? 'Arahan tambahan (opsional)' : 'Ide cerita atau sinopsis'}
+                {project.editor.affiliate ? 'Arahan tambahan (opsional)' : geo ? 'Topik geografi' : 'Ide cerita atau sinopsis'}
               </label>
               <textarea
                 id="sinopsis"
@@ -251,7 +255,7 @@ export function IdeaStep() {
                 value={project.synopsis}
                 maxLength={4000}
                 onChange={(e) => updateProject({ synopsis: e.target.value })}
-                placeholder="Tahun 1336 di istana Majapahit. Gajah Mada bersumpah tidak akan menikmati palapa sebelum Nusantara bersatu…"
+                placeholder={geo ? 'Kenapa pesawat jarang terbang lurus di atas Tibet?' : 'Tahun 1336 di istana Majapahit. Gajah Mada bersumpah tidak akan menikmati palapa sebelum Nusantara bersatu…'}
                 className="resize-none bg-transparent text-base leading-relaxed outline-none placeholder:text-muted/70"
               />
               <div className="flex items-center justify-between text-xs text-muted">
@@ -265,7 +269,7 @@ export function IdeaStep() {
             <div className="flex flex-col gap-2">
               <span className="text-sm font-semibold">Target durasi seluruh video</span>
               <div className="flex flex-wrap gap-2">
-                {(cooking ? COOKING_DURATIONS : DURATIONS).filter((d) => cooking || cartoon || project.editor.affiliate || project.editor.explainer?.style !== 'editorial' || d.sec <= EDITORIAL_MAX_SECONDS).map((d) => (
+                {(cooking ? COOKING_DURATIONS : geo ? GEO_DURATIONS : DURATIONS).filter((d) => chain || cartoon || project.editor.affiliate || project.editor.explainer?.style !== 'editorial' || d.sec <= EDITORIAL_MAX_SECONDS).map((d) => (
                   <Chip key={d.sec} on={project.durationSec === d.sec} onClick={() => updateProject({ durationSec: d.sec })} className="h-10 px-4">
                     {d.label}
                   </Chip>
@@ -274,12 +278,14 @@ export function IdeaStep() {
             </div>
 
             {cooking
-              ? <p className="rounded-2xl border border-line bg-surface p-4 text-sm leading-relaxed text-ink-2"><span className="font-semibold text-ink">Masak Ghibli aktif.</span> Tanpa narator dan tanpa caption. AI membagi masakan menjadi {clipCount} segmen {segmentSec} detik, dari bahan mentah sampai hidangan jadi.</p>
+              ? <p className="rounded-2xl border border-line bg-surface p-4 text-sm leading-relaxed text-ink-2"><span className="font-semibold text-ink">Masak Anime aktif.</span> Tanpa narator dan tanpa caption. AI membagi masakan menjadi {clipCount} segmen {segmentSec} detik, dari bahan mentah sampai hidangan jadi.</p>
+              : geo
+              ? <p className="rounded-2xl border border-line bg-surface p-4 text-sm leading-relaxed text-ink-2"><span className="font-semibold text-ink">Peta geografi aktif.</span> AI menulis narasi dokumenter untuk {clipCount} adegan peta {segmentSec} detik: pembuka yang mengejutkan, konteks, twist, lalu penutup. Hanya adegan pertama yang dibuat dari gambar baru; adegan berikutnya mulai dari frame terakhir video sebelumnya. Nyalakan riset di atas supaya angka dan klaimnya bersumber.</p>
               : cartoon
               ? <p className="rounded-2xl border border-line bg-surface p-4 text-sm leading-relaxed text-ink-2"><span className="font-semibold text-ink">Motion kartun 3D aktif.</span> Setelah naskah siap, buat adegannya di Storyboard. Gambarnya dirender di komputer ini, jadi tidak butuh pembuat gambar atau video AI.</p>
               : <ExplainerOptions disabled={busy} onReferenceBusy={setReferenceBusy} />}
 
-            {!cartoon && !cooking && (!project.editor.explainer || project.editor.affiliate) && <div className="flex flex-col gap-2">
+            {!cartoon && !chain && (!project.editor.explainer || project.editor.affiliate) && <div className="flex flex-col gap-2">
               <span className="text-sm font-semibold">Panjang per klip</span>
               <div className="flex flex-wrap gap-2">
                 {CLIP_PACES.map((c) => (
@@ -385,7 +391,7 @@ export function IdeaStep() {
               <span className="text-[13px] text-muted">{getStyle(project.styleId).name}</span>
             </div>
             <p className="-mt-1.5 text-[13px] text-ink-2">
-              {cooking ? 'Dipakai untuk gambar pembuka. Gaya videonya sudah terkunci di setiap prompt.' : cartoon || (project.editor.explainer && !project.editor.affiliate)
+              {chain ? 'Dipakai untuk gambar pembuka. Gaya videonya sudah terkunci di setiap prompt.' : cartoon || (project.editor.explainer && !project.editor.affiliate)
                 ? 'Video motion di proyek ini punya tampilannya sendiri. Gaya ini hanya dipakai untuk gambar buatan AI, misalnya thumbnail.'
                 : 'Dipakai untuk semua gambar di proyek ini, termasuk lembar karakter.'}
             </p>
@@ -397,7 +403,7 @@ export function IdeaStep() {
       <footer className="absolute inset-x-0 bottom-0 flex h-[84px] items-center gap-4 border-t border-line bg-surface px-14">
         <div className="flex flex-col gap-0.5">
           <span className="text-[15px] font-semibold">
-            ± {clipCount} adegan · {cooking ? `segmen ${segmentSec} detik tanpa narator` : cartoon ? 'motion kartun 3D dari naskah' : project.editor.explainer && !project.editor.affiliate ? 'motion graphics dari naskah' : `gambar ${externalImage ?? model.name}`}
+            ± {clipCount} adegan · {cooking ? `segmen ${segmentSec} detik tanpa narator` : geo ? `segmen ${segmentSec} detik peta satelit dengan narator` : cartoon ? 'motion kartun 3D dari naskah' : project.editor.explainer && !project.editor.affiliate ? 'motion graphics dari naskah' : `gambar ${externalImage ?? model.name}`}
           </span>
           <span className="flex items-center gap-1.5 text-[13px] text-muted">
             <Bot className="size-3.5" />
@@ -419,8 +425,8 @@ export function IdeaStep() {
           {busy
             ? `${scriptProgress ? (scriptProgress.done ? `Naskah ${scriptProgress.done}/${scriptProgress.total}` : 'Menyusun kerangka') : 'Menyusun naskah'}${composeElapsed ? ` · ${composeElapsed}` : ''}`
             : clips.length
-              ? cooking ? 'Susun ulang rencana' : 'Susun ulang naskah'
-              : cooking ? 'Susun rencana masak' : 'Susun naskah'}
+              ? chain ? 'Susun ulang rencana' : 'Susun ulang naskah'
+              : cooking ? 'Susun rencana masak' : geo ? 'Susun rencana peta' : 'Susun naskah'}
         </Button>
       </footer>
     </div>

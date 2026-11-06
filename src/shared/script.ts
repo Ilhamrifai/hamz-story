@@ -18,7 +18,9 @@ export function estimateNarrationMs(narration: string, maxSeconds = 15): number 
  * The shortest a voiced clip is made. Scenes split into short pieces (`clipSec` set) are pieces of one flowing take,
  * so they keep their real length: a floor would add silence between the words.
  */
-export function minVoicedClipMs(clipSec: number | null): number {
+export function minVoicedClipMs(clipSec: number | null, editor?: { geo?: { segmentSec: number } }): number {
+  // A chained segment shows its whole video, because the next one starts from its last frame.
+  if (editor?.geo) return editor.geo.segmentSec * 1000
   return clipSec ? 300 : 1500
 }
 

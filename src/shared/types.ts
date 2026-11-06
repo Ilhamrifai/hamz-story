@@ -131,8 +131,13 @@ export interface EditorSettings {
   affiliate?: AffiliateBrief
   /** Present only for Motion kartun 3D projects: the script follows that format and clips animate from a scene plan. */
   cartoon?: Record<string, never>
-  /** Present only for Masak Ghibli projects: no narrator, and each clip is one generation continuing the last. */
+  /** Present only for Masak Anime projects: no narrator, and each clip is one generation continuing the last. */
   cooking?: Record<string, never>
+  /**
+   * Present only for Peta geografi projects: narrated, and each clip is one generation continuing the last, as in Masak
+   * Anime. segmentSec is the generation length the plan was timed for; a voiced clip never gets shorter than it.
+   */
+  geo?: { segmentSec: number }
   captionStyle: CaptionStyleId
   captionPosition: CaptionPosition
   captionSize: CaptionSize
@@ -533,8 +538,10 @@ export interface NewProjectInput {
   affiliate?: AffiliateBrief
   /** Start a Motion kartun 3D project. */
   cartoon?: boolean
-  /** Start a Masak Ghibli project. */
+  /** Start a Masak Anime project. */
   cooking?: boolean
+  /** Start a Peta geografi project. */
+  geo?: boolean
   /** Start a motion graphics project with these settings. */
   explainer?: ExplainerSettings
   /** Temporary IDs returned by the product photo picker; converted to project assets on creation. */

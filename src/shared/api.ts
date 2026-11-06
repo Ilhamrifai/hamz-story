@@ -1,5 +1,6 @@
 import type { SoundLibraryEntry } from './soundLibrary'
 import type { FlowVideoFile } from './flowKit'
+import type { GeoIdea } from './geo'
 import type { MotionDraft } from './motionScene'
 import type { CartoonDraft } from './cartoon'
 import type { VisualLayout } from './layouts'
@@ -93,6 +94,8 @@ export interface StudioApi {
   story: {
     /** Idea → scene-by-scene script (story and voice-over). */
     script(projectId: string): Promise<ProjectBundle>
+    /** Ten Peta geografi concepts from the story model, before a project exists. */
+    geoIdeas(language: string): Promise<GeoIdea[]>
     /** Script → one image plan per scene; "missing" skips scenes whose plan still matches their story. */
     visuals(projectId: string, mode: 'missing' | 'all'): Promise<ProjectBundle>
     /**
@@ -139,7 +142,7 @@ export interface StudioApi {
     flowVideo(clipId: string, shotId?: string | null): Promise<Job>
     /** Generates Canvas animation code with the active story LLM and renders a silent MP4 locally. */
     animation(clipId: string, direction: string, shotId?: string | null, draft?: MotionDraft, editorial?: boolean): Promise<Job>
-    /** Makes the missing Masak Ghibli videos in order; resolves when they finish or one fails. */
+    /** Makes the missing Masak Anime videos in order; resolves when they finish or one fails. */
     cookingVideos(projectId: string): Promise<{ made: number; remaining: number; error: string | null }>
     /** Renders the saved cartoon plan locally into a silent MP4. Uses no AI. */
     cartoon(clipId: string, shotId?: string | null): Promise<Job>

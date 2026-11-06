@@ -5,6 +5,7 @@ import { affiliateBriefError, affiliateContext, AFFILIATE_SCRIPT_RULES, AFFILIAT
 import { FAST_CUT_SEC, LANGUAGES, clipCountFor } from '@shared/models'
 import { CARTOON_SCENE_SEC, CARTOON_SCRIPT_RULES } from '@shared/cartoon'
 import { generateCookingPlan } from './cooking'
+import { generateGeoPlan } from './geo'
 import { EDITORIAL_MAX_SECONDS, EDITORIAL_SCRIPT_RULES } from '@shared/editorial'
 import { EXPLAINER_SCRIPT_RULES, explainerPlan, explainerSettings } from '@shared/explainer'
 import { explainerReferenceContext } from '@shared/videoReference'
@@ -252,6 +253,7 @@ async function writeLongScript(
 export async function generateScript(projectId: string): Promise<ProjectBundle> {
   const project = getProject(projectId)
   if (project.editor.cooking && !project.editor.affiliate) return generateCookingPlan(projectId)
+  if (project.editor.geo && !project.editor.affiliate) return generateGeoPlan(projectId)
   const affiliate = normalizeAffiliateBrief(project.editor.affiliate)
   if (affiliate) {
     const error = affiliateBriefError(affiliate)
@@ -537,6 +539,8 @@ function visualText(a: VisualScene, creative: boolean): string {
  * script. "missing" only covers scenes without a plan or whose story changed since; "all" redoes every scene.
  */
 export async function generateVisuals(projectId: string, mode: 'missing' | 'all'): Promise<ProjectBundle> {
+  // The geo plan already wrote each segment's chained video prompt; a visual pass would replace it with a stand-alone one.
+  if (getProject(projectId).editor.geo) throw new Error('Peta geografi tidak memakai langkah visual. Prompt tiap adegan sudah ada di Storyboard; klik Susun ulang rencana di Ide cerita kalau mau mengganti semuanya.')
   const clips = clipsOf(projectId)
   if (!clips.length) throw new Error('Naskah masih kosong. Tambahkan adegan dulu.')
   const empty = clips.findIndex((c) => !c.story.trim() && !c.narration.trim())
