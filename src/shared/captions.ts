@@ -245,6 +245,34 @@ export const CAPTION_POSITIONS: { id: CaptionPosition; label: string }[] = [
   { id: 'bawah', label: 'Bawah' }
 ]
 
+/** Gap between the frame edge and the caption text for the top and bottom positions, as a fraction of the height. */
+export const CAPTION_MARGIN = 0.07
+
+/** A spot the user dragged the caption to: the centre of its text block, as fractions of the frame. */
+export interface CaptionPlace {
+  x: number
+  y: number
+}
+
+export function toCaptionPlace(value: unknown): CaptionPlace | null {
+  const v = value as Partial<CaptionPlace> | null
+  if (!v || !Number.isFinite(v.x) || !Number.isFinite(v.y)) return null
+  return { x: Math.min(1, Math.max(0, v.x!)), y: Math.min(1, Math.max(0, v.y!)) }
+}
+
+/**
+ * Top-left corner of a dragged caption's text block (box padding excluded), in pixels. The block is pushed back inside
+ * the frame, box included, so a caption dragged to an edge never gets cut off in the preview or the export.
+ */
+export function captionBlockAt(place: CaptionPlace, block: { w: number; h: number; pad: number }, frame: { w: number; h: number }): { left: number; top: number } {
+  const fit = (centre: number, size: number, room: number): number => {
+    const lo = block.pad
+    const hi = room - size - block.pad
+    return hi < lo ? (room - size) / 2 : Math.min(hi, Math.max(lo, centre - size / 2))
+  }
+  return { left: fit(place.x * frame.w, block.w, frame.w), top: fit(place.y * frame.h, block.h, frame.h) }
+}
+
 export function getCaptionStyle(id: CaptionStyleId): CaptionStyle | null {
   return CAPTION_STYLES.find((c) => c.id === id) ?? null
 }

@@ -284,6 +284,7 @@ export function EditorStep() {
           assets={assets}
           editOverlays={tab === 'overlay'}
           editCrop={tab === 'klip'}
+          editCaption={tab === 'caption'}
         />
         <Inspector tab={tab} clip={sel} index={selIndex} total={total} transitionId={transitionId} />
       </div>

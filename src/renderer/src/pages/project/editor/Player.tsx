@@ -3,10 +3,13 @@ import { Pause, Play, SkipBack, SkipForward } from 'lucide-react'
 import {
   CAPTION_BOX_PAD,
   CAPTION_BOX_RADIUS,
+  CAPTION_MARGIN,
   CAPTION_MAX_WIDTH,
   POPPINS_CELL,
+  captionBlockAt,
   captionScaleOf,
   captionAt,
+  toCaptionPlace,
   displayWord,
   layoutCaptionLines,
   resolveCaption,
@@ -220,7 +223,12 @@ function textWidth(font: string, text: string): number {
   return measureCtx.measureText(text).width
 }
 
-function Caption({ chunks, t, editor, width, height }: { chunks: CaptionChunk[]; t: number; editor: EditorSettings; width: number; height: number }) {
+/** Within this distance of the frame's vertical centre line, a dragged caption snaps onto it. */
+const CAPTION_SNAP = 0.02
+
+function Caption({ chunks, t, editor, width, height, editable }: { chunks: CaptionChunk[]; t: number; editor: EditorSettings; width: number; height: number; editable: boolean }) {
+  const drag = useRef<{ px: number; py: number; x: number; y: number } | null>(null)
+  const updateEditor = useProject((s) => s.updateEditor)
   const style = resolveCaption(editor)
   if (!style) return null
   const hit = captionAt(chunks, t)
@@ -228,21 +236,53 @@ function Caption({ chunks, t, editor, width, height }: { chunks: CaptionChunk[];
   const size = style.size * height * captionScaleOf(editor)
   // As in libass, the margin places the text line and the box grows outward by its padding.
   const pad = style.box ? size * CAPTION_BOX_PAD : 0
-  const pos: CSSProperties =
-    editor.captionPosition === 'atas'
-      ? { top: height * 0.07 - pad, left: '50%', transform: 'translateX(-50%)' }
-      : editor.captionPosition === 'tengah'
-        ? { top: '50%', left: '50%', transform: 'translate(-50%, -50%)' }
-        : { bottom: height * 0.07 - pad, left: '50%', transform: 'translateX(-50%)' }
   const highlight = style.highlight.toLowerCase() !== style.color.toLowerCase()
   const family = `'${style.fontInfo.family}', sans-serif`
   const words = hit.chunk.words.map((w) => displayWord(w.text, style))
   const font = `${style.weight} ${size}px ${family}`
   const lines = layoutCaptionLines(words, (s) => textWidth(font, s), width * CAPTION_MAX_WIDTH)
+  const place = toCaptionPlace(editor.captionPlace)
+  const block = { w: Math.max(...lines.map((l) => textWidth(font, l.join(' ')))), h: lines.length * size * style.fontInfo.cell, pad }
+  const at = place ? captionBlockAt(place, block, { w: width, h: height }) : null
+  const pos: CSSProperties = at
+    ? { left: at.left - pad, top: at.top - pad }
+    : editor.captionPosition === 'atas'
+      ? { top: height * CAPTION_MARGIN - pad, left: '50%', transform: 'translateX(-50%)' }
+      : editor.captionPosition === 'tengah'
+        ? { top: '50%', left: '50%', transform: 'translate(-50%, -50%)' }
+        : { bottom: height * CAPTION_MARGIN - pad, left: '50%', transform: 'translateX(-50%)' }
+  // Where the text block's centre sits now, so a drag from a preset position starts from what is on screen.
+  const centre = (): { x: number; y: number } => {
+    if (at) return { x: (at.left + block.w / 2) / width, y: (at.top + block.h / 2) / height }
+    const top = editor.captionPosition === 'atas' ? height * CAPTION_MARGIN : editor.captionPosition === 'tengah' ? (height - block.h) / 2 : height - height * CAPTION_MARGIN - block.h
+    return { x: 0.5, y: (top + block.h / 2) / height }
+  }
+  const handlers = editable
+    ? {
+        onPointerDown: (e: PointerEvent<HTMLDivElement>) => {
+          e.stopPropagation()
+          e.preventDefault()
+          drag.current = { px: e.clientX, py: e.clientY, ...centre() }
+          e.currentTarget.setPointerCapture(e.pointerId)
+        },
+        onPointerMove: (e: PointerEvent<HTMLDivElement>) => {
+          const d = drag.current
+          if (!d) return
+          const x = clamp01(d.x + (e.clientX - d.px) / width)
+          const y = clamp01(d.y + (e.clientY - d.py) / height)
+          updateEditor({ captionPlace: { x: Math.abs(x - 0.5) < CAPTION_SNAP ? 0.5 : x, y } })
+        },
+        onPointerUp: () => {
+          drag.current = null
+        },
+        onClick: (e: React.MouseEvent) => e.stopPropagation()
+      }
+    : {}
   let index = 0
   return (
     <div
-      className="absolute whitespace-nowrap text-center"
+      {...handlers}
+      className={cx('absolute select-none whitespace-nowrap text-center', editable ? 'cursor-move outline-dashed outline-1 outline-offset-4 outline-paper/80 hover:outline-2' : 'pointer-events-none')}
       style={{
         ...pos,
         fontFamily: family,
@@ -361,7 +401,8 @@ export function Player({
   editor,
   assets,
   editOverlays,
-  editCrop = false
+  editCrop = false,
+  editCaption = false
 }: {
   items: TimelineItem[]
   total: number
@@ -373,6 +414,8 @@ export function Player({
   editOverlays: boolean
   /** The Klip tab is open: the picture on screen can be dragged to choose which part of it the frame shows. */
   editCrop?: boolean
+  /** The Caption tab is open: the caption can be dragged anywhere in the frame. */
+  editCaption?: boolean
 }) {
   const { t, playing, toggle, seek } = usePlayback()
   const audition = useAudition((s) => s.audition)
@@ -471,7 +514,12 @@ export function Player({
           .map((o) => (
             <OverlayItem key={o.id} o={o} asset={o.kind === 'image' ? (assets[o.assetId] ?? null) : null} box={box} editable={editOverlays} />
           ))}
-        <Caption chunks={chunks} t={viewT} editor={editor} width={box.w} height={box.h} />
+        <Caption chunks={chunks} t={viewT} editor={editor} width={box.w} height={box.h} editable={editCaption && !audition} />
+        {editCaption && !audition && (
+          <span className="pointer-events-none absolute left-2.5 top-2.5 rounded-full bg-ink/75 px-2.5 py-1 text-[11px] font-medium text-paper">
+            Seret caption untuk menggesernya
+          </span>
+        )}
         {shown
           .filter((o) => o.kind === 'text')
           .map((o) => (

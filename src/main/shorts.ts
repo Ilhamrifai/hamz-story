@@ -62,6 +62,7 @@ export async function suggestShorts(projectId: string): Promise<ShortsPlan> {
 const CAPTION_KEYS: (keyof EditorSettings)[] = [
   'captionStyle',
   'captionPosition',
+  'captionPlace',
   'captionSize',
   'captionScale',
   'captionFont',

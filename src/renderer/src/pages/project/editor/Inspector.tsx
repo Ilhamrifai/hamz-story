@@ -17,7 +17,7 @@ import { geminiVoiceName } from '@shared/models'
 import { narrationChange } from '@shared/narrationSync'
 import { voiceSpan } from '@shared/timeline'
 import { VOICE_FX, getVoiceFx } from '@shared/voiceFx'
-import type { Asset, Clip, WordTiming } from '@shared/types'
+import type { Asset, CaptionPosition, Clip, WordTiming } from '@shared/types'
 import { Select } from '../../../components/Select'
 import { AutoTextarea } from '../../../components/AutoTextarea'
 import { FocusPicker } from '../../../components/FocusPicker'
@@ -715,7 +715,16 @@ function CaptionTab() {
       </Section>
       {e.captionStyle !== 'none' && <CaptionCustom />}
       <Section title="Posisi">
-        <Segmented value={e.captionPosition} onChange={(v) => updateEditor({ captionPosition: v })} options={CAPTION_POSITIONS} />
+        <Segmented
+          value={e.captionPlace ? ('bebas' as CaptionPosition) : e.captionPosition}
+          onChange={(v) => updateEditor({ captionPosition: v, captionPlace: null })}
+          options={CAPTION_POSITIONS}
+        />
+        <span className="text-xs text-muted">
+          {e.captionPlace
+            ? 'Posisi bebas dipakai. Klik Atas, Tengah, atau Bawah untuk kembali ke posisi tetap.'
+            : 'Mau di tempat lain? Seret caption di pratinjau ke mana saja.'}
+        </span>
       </Section>
       <Section title="Kata per caption">
         <Segmented

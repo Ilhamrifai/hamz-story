@@ -17,6 +17,7 @@ const presetDir = (id: string): string => join(dataDir(), 'presets', id)
 const EDITOR_KEYS: (keyof PresetEditor)[] = [
   'captionStyle',
   'captionPosition',
+  'captionPlace',
   'captionSize',
   'captionScale',
   'captionFont',

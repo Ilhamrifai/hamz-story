@@ -171,6 +171,11 @@ Aturan edit (`renderer/src/pages/project/editor/Timeline.tsx`):
   (`captionWordsOf`, bawaan `CAPTION_MAX_WORDS` = 5). Pratinjau (`useTimeline`) dan ekspor sama-sama mengirimnya ke
   `timelineChunks`. Pilihan **1 kata** dipakai untuk gaya video pendek yang cepat. File `.srt` sengaja tetap memakai
   potongan 5 kata, karena subtitle YouTube berisi satu kata per baris tidak bisa dibaca.
+- **Posisi bebas** (`EditorSettings.captionPlace`, tab Caption): saat tab Caption terbuka, caption di pratinjau bisa diseret
+  ke mana saja (menempel ke garis tengah dalam 2%). Yang disimpan adalah titik tengah blok teks dalam pecahan frame, dan
+  `captionBlockAt` (`shared/captions.ts`) mendorong blok, kotak termasuk, kembali ke dalam frame. Pratinjau menaruh
+  `div`-nya di titik itu, ekspor memakai `\an5\pos` di tengah blok dan menggambar kotak rounded di tempat yang sama.
+  Memilih Atas/Tengah/Bawah menghapus `captionPlace`.
 - **Label adegan** (`EditorSettings.sceneLabels`, tab Overlay): judul tiap klip tampil dalam kotak kecil di atas
   gambar. `sceneLabelOverlays` (`shared/overlays.ts`) mengubahnya jadi teks overlay biasa, jadi pratinjau dan ekspor
   menggambarnya seperti overlay teks lain, tapi label ini tidak disimpan di `overlays` dan tidak bisa diseret.

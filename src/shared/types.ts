@@ -140,6 +140,8 @@ export interface EditorSettings {
   geo?: { segmentSec: number }
   captionStyle: CaptionStyleId
   captionPosition: CaptionPosition
+  /** Where the caption was dragged in the preview (centre of the text, fractions of the frame); overrides captionPosition. */
+  captionPlace?: { x: number; y: number } | null
   captionSize: CaptionSize
   /** Caption size as a multiple of the style's size (0.5–1.8); overrides captionSize when set. */
   captionScale?: number
@@ -583,7 +585,7 @@ export interface PickedProductPhoto {
 /** The editor settings a channel keeps the same in every video (caption look and sound levels). */
 export type PresetEditor = Pick<
   EditorSettings,
-  'captionStyle' | 'captionPosition' | 'captionSize' | 'captionScale' | 'captionFont' | 'captionColor' | 'captionHighlight' | 'captionBg' | 'musicVolumeDb' | 'musicFadeInMs' | 'musicFadeOutMs' | 'duckMusic' | 'voiceVolumeDb' | 'voiceFx'
+  'captionStyle' | 'captionPosition' | 'captionPlace' | 'captionSize' | 'captionScale' | 'captionFont' | 'captionColor' | 'captionHighlight' | 'captionBg' | 'musicVolumeDb' | 'musicFadeInMs' | 'musicFadeOutMs' | 'duckMusic' | 'voiceVolumeDb' | 'voiceFx'
 >
 
 /** A channel's look and voice, saved from a project and reused for new ones (stored in app settings). */

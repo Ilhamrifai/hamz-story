@@ -5,7 +5,9 @@ import ffmpegStatic from 'ffmpeg-static'
 import {
   CAPTION_BOX_PAD,
   CAPTION_BOX_RADIUS,
+  CAPTION_MARGIN,
   CAPTION_MAX_WIDTH,
+  captionBlockAt,
   captionFontFile,
   captionScaleOf,
   captionWordsOf,
@@ -15,7 +17,9 @@ import {
   displayWord,
   resolveCaption,
   timelineChunks,
+  toCaptionPlace,
   type CaptionChunk,
+  type CaptionPlace,
   type ResolvedCaption
 } from '@shared/captions'
 import { cameraPerspective, cropOffset, TRANSITIONS, transitionSecOf } from '@shared/motion'
@@ -141,6 +145,8 @@ interface CaptionTrack {
   chunks: CaptionChunk[]
   style: ResolvedCaption
   pos: string
+  /** A dragged spot; when set it replaces pos. */
+  place: CaptionPlace | null
   sizeScale: number
 }
 
@@ -204,7 +210,7 @@ function buildAss(captions: CaptionTrack | null, texts: TextOverlay[], total: nu
 /** Caption size in pixels (one em), the vertical margin and the box padding for a frame of height h. */
 function captionMetrics({ style, sizeScale }: CaptionTrack, h: number): { px: number; marginV: number; pad: number } {
   const px = style.size * h * sizeScale
-  return { px, marginV: Math.round(h * 0.07), pad: style.box ? px * CAPTION_BOX_PAD : 0 }
+  return { px, marginV: Math.round(h * CAPTION_MARGIN), pad: style.box ? px * CAPTION_BOX_PAD : 0 }
 }
 
 function captionStyleLines(track: CaptionTrack, w: number, h: number): string[] {
@@ -227,7 +233,7 @@ function captionStyleLines(track: CaptionTrack, w: number, h: number): string[] 
 }
 
 function captionEvents(track: CaptionTrack, w: number, h: number): string[] {
-  const { chunks, style, pos } = track
+  const { chunks, style, pos, place } = track
   const { px, marginV, pad } = captionMetrics(track, h)
   const measure = fontMeasure(join(fontsDir(), captionFontFile(style)))
   const lineH = px * style.fontInfo.cell
@@ -245,14 +251,18 @@ function captionEvents(track: CaptionTrack, w: number, h: number): string[] {
     let count = 0
     for (const l of layout.slice(0, -1)) breaks.add((count += l.length))
     const words = shown.map((t) => escapeAss(t))
+    const textW = Math.max(...layout.map((l) => measure(l.join(' ')) * px))
+    const textH = layout.length * lineH
+    // A dragged caption is centred on its block with \an5, the way the preset middle position already lines up.
+    const at = place ? captionBlockAt(place, { w: textW, h: textH, pad }, { w, h }) : null
+    const anchor = at ? `{\\an5\\pos(${Math.round(at.left + textW / 2)},${Math.round(at.top + textH / 2)})}` : ''
     const textOf = (color: (k: number) => string): string =>
-      words.map((_, k) => `${k === 0 ? '' : breaks.has(k) ? '\\N' : ' '}${color(k)}`).join('')
+      anchor + words.map((_, k) => `${k === 0 ? '' : breaks.has(k) ? '\\N' : ' '}${color(k)}`).join('')
 
     if (style.box) {
-      const textW = Math.max(...layout.map((l) => measure(l.join(' ')) * px))
-      const textH = layout.length * lineH
-      const top = pos === 'atas' ? marginV : pos === 'tengah' ? (h - textH) / 2 : h - marginV - textH
-      const path = roundedRectPath(w / 2 - textW / 2 - pad, top - pad, w / 2 + textW / 2 + pad, top + textH + pad, px * CAPTION_BOX_RADIUS)
+      const top = at ? at.top : pos === 'atas' ? marginV : pos === 'tengah' ? (h - textH) / 2 : h - marginV - textH
+      const left = at ? at.left : w / 2 - textW / 2
+      const path = roundedRectPath(left - pad, top - pad, left + textW + pad, top + textH + pad, px * CAPTION_BOX_RADIUS)
       lines.push(`Dialogue: 0,${assTime(c.start)},${assTime(holdUntil)},CapBox,,0,0,0,,{\\an7\\pos(0,0)\\p1}${path}`)
     }
     if (!highlight) {
@@ -744,6 +754,7 @@ async function renderProject(ctx: TaskCtx, projectId: string, opts: ExportOption
             chunks,
             style: style!,
             pos: bundle.project.editor.captionPosition,
+            place: toCaptionPlace(bundle.project.editor.captionPlace),
             sizeScale: captionScaleOf(bundle.project.editor)
           }
         : null
