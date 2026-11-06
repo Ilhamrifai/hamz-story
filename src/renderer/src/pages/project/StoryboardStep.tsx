@@ -220,11 +220,17 @@ function MotionCards({ value, onChange }: { value: MotionType; onChange: (v: Mot
 
 /**
  * Motion of one of the clip's further pictures: its own camera move over the image (or the automatic one), or a
- * video imported for it, with the prompt to make that video elsewhere.
+ * video generated from its image or imported for it.
  */
 function ShotMotion({ clip, shot, n, span }: { clip: Clip; shot: ClipShot; n: number; span: ShotSpan | undefined }) {
-  const { project, assets, flush } = useProject()
+  const { project, assets, jobs, flush } = useProject()
   const { toast } = useApp()
+  const videoMaker = useVideoProvider()
+  const videoJob = jobFor(jobs, 'video', { clipId: clip.id, shotId: shot.id })
+  const pending = useRef(false)
+  const [submitting, setSubmitting] = useState(false)
+  const busy = submitting || isRunning(videoJob)
+  const elapsed = useElapsed(busy, isRunning(videoJob) ? videoJob?.createdAt : undefined)
   const video = shot.videoAssetId ? (assets[shot.videoAssetId] ?? null) : null
   const showMs = span ? Math.round((span.end - span.start) * 1000) : 0
   const auto = CAMERA_PRESETS.find((p) => p.id === shotCamera(clip.cameraPreset, n - 1))?.label
@@ -243,6 +249,22 @@ function ShotMotion({ clip, shot, n, span }: { clip: Clip; shot: ClipShot; n: nu
       await window.api.assets.importClip(clip.id, 'video', shot.id)
     } catch (e) {
       toast('error', errorText(e))
+    }
+  }
+  const generateVideo = async (): Promise<void> => {
+    if (pending.current || isRunning(videoJob)) return
+    pending.current = true
+    setSubmitting(true)
+    try {
+      await flush()
+      if (useProject.getState().saveState === 'error') throw new Error('Perubahan belum tersimpan. Coba simpan lagi sebelum membuat video.')
+      if (!(await flushShots(clip.id))) return
+      await window.api.generate.clipVideo(clip.id, shot.id)
+    } catch (e) {
+      toast('error', errorText(e))
+    } finally {
+      pending.current = false
+      setSubmitting(false)
     }
   }
 
@@ -289,8 +311,7 @@ function ShotMotion({ clip, shot, n, span }: { clip: Clip; shot: ClipShot; n: nu
         <div className="flex flex-col gap-2">
           {!video ? (
             <p className="rounded-lg bg-sun-soft px-2.5 py-1.5 text-xs text-sun-ink">
-              Gambar {n} belum punya video. Salin prompt-nya, buat videonya di AI video pilihanmu, lalu impor di sini. Sampai itu, gambarnya
-              tampil diam.
+              Gambar {n} belum punya video. Buat video AI dari gambar ini atau impor video kamu. Sementara itu, gambarnya tampil diam.
             </p>
           ) : (
             video.durationMs != null &&
@@ -308,7 +329,14 @@ function ShotMotion({ clip, shot, n, span }: { clip: Clip; shot: ClipShot; n: nu
               Gambar {n} tampil {secLabel(showMs)}, jadi buat video minimal {Math.ceil(showMs / 1000)} detik.
             </div>
           )}
-          <CreativeVideoMenu key={shot.id} clipId={clip.id} shotId={shot.id} />
+          {project && (
+            <p className="text-xs text-ink-2">
+              {videoMaker.provider === 'gflow'
+                ? `Google Flow · ${gflowModel(videoMaker.gflowModel).label}`
+                : `Higgsfield · ${getVideoModel(project.videoModel).name}`}
+            </p>
+          )}
+          <CreativeVideoMenu key={shot.id} clipId={clip.id} shotId={shot.id} disabled={busy} />
           <AutoTextarea
             minRows={2}
             value={shot.videoPrompt}
@@ -317,12 +345,21 @@ function ShotMotion({ clip, shot, n, span }: { clip: Clip; shot: ClipShot; n: nu
             aria-label={`Arahan gerak video gambar ${n}`}
             className={cx(inputCls, 'py-2 text-[13px] leading-relaxed')}
           />
-          <div className="flex items-center gap-2">
-            <Button size="sm" variant={video ? 'secondary' : 'accent'} icon={<Upload className="size-4" />} onClick={() => void importVideo()}>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button size="sm" variant={video ? 'secondary' : 'accent'} icon={<Clapperboard className="size-4" />}
+              loading={busy} disabled={!shot.imageAssetId || busy} onClick={() => void generateVideo()}>
+              {busy ? `Membuat video${elapsed ? ` · ${elapsed}` : ''}` : video ? 'Buat ulang video AI' : 'Buat video AI'}
+            </Button>
+            <Button size="sm" variant="secondary" disabled={busy} icon={<Upload className="size-4" />} onClick={() => void importVideo()}>
               {video ? 'Ganti video' : 'Impor video'}
             </Button>
             <CopyVideoPrompt n={n} text={pasteableVideoPrompt(shot.prompt || clip.visualPrompt, shot.videoPrompt)} />
           </div>
+          {!shot.imageAssetId && <p className="text-xs text-muted">Buat atau impor gambar {n} dulu.</p>}
+          {isRunning(videoJob) && (
+            <p role="status" className="text-xs text-sun-ink">{videoJob!.message ?? 'Memproses'} · {Math.round(videoJob!.progress * 100)}%</p>
+          )}
+          {!busy && videoJob?.status === 'failed' && <p role="alert" className="break-words text-xs text-bad-ink">{videoJob.error}</p>}
         </div>
       )}
     </>
@@ -669,7 +706,7 @@ function ClipPanel({ clip, index, total }: { clip: Clip; index: number; total: n
             )}
           </div>
           {pic > 0 ? (
-            <ShotMotion clip={clip} shot={clip.shots[pic - 1]} n={pic + 1} span={plannedSpans(clip, assets)[pic]} />
+            <ShotMotion key={clip.shots[pic - 1].id} clip={clip} shot={clip.shots[pic - 1]} n={pic + 1} span={plannedSpans(clip, assets)[pic]} />
           ) : (
           <>
           <MotionAdvisor key={`advisor:${clip.id}`} clipId={clip.id} />

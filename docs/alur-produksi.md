@@ -149,7 +149,11 @@ layer/keyframe asli atau menjamin hasil identik dengan video sumber.
   `<long pause>`, `<chuckles>`, `<sigh>`, `<gasp>`, `<whispers>`). Daftar tag: `VOICE_TAGS` di `shared/speech.ts`.
 - Hasil disimpan dengan `replaceScript`. Durasi awal tiap klip diperkirakan dari jumlah kata
   (`estimateNarrationMs`: sekitar 2,6 kata per detik).
-- **Panjang per klip** (`projects.clip_sec`, pilihan `CLIP_PACES` di langkah Ide: 3, 2, 1, 0,5 detik): LLM tetap
+- **Panjang per klip** (`projects.clip_sec`, pilihan `CLIP_PACES` di langkah Ide: 10, 3, 2, 1, 0,5 detik):
+  pilihan 10 detik meminta lebih sedikit adegan utuh, dengan sekitar 24 kata narasi per adegan (10 menit sekitar
+  60 klip). Rencana visual memakai satu aksi yang berkembang sepanjang klip. Ini target saat menyusun naskah,
+  bukan pengaturan durasi generator video eksternal; durasi akhir tetap mengikuti rekaman narator.
+  Untuk pilihan pendek (3, 2, 1, 0,5 detik), LLM tetap
   menulis adegan normal, lalu narasi tiap adegan dipotong di antara kata jadi beberapa klip (`splitNarration`,
   `shared/script.ts`; tanda baca diutamakan kalau potongannya minimal 3 kata, tag suara ikut kata sesudahnya). Semua
   potongan memakai `story` adegannya, judulnya diberi `(k/n)`, dan durasi awalnya dibagi menurut jumlah kata.
@@ -261,7 +265,7 @@ seperlima bawah bingkai karena area itu dipakai caption. Label maksimal 3 buah, 
   pilihan Biar AI pilih, Footage sinematik, Gerak kamera, Aksi karakter, Gerak halus, Perbandingan, Peta, dan Diagram menyusun
   prompt gerak berbahasa Inggris melalui AI penyusun cerita yang aktif. `main/videoCreative.ts` memakai
   deskripsi gambar terpilih, narasi, gaya, dan label sumber. Menu hanya mengubah `videoPrompt` gambar itu;
-  pembuatan video tetap lewat tombol Buat video AI (gambar 1), atau alur salin prompt dan impor video (gambar 2/3).
+  pembuatan video tetap lewat tombol Buat video AI pada gambar terpilih (gambar 1/2/3), atau salin prompt dan impor video.
   Peta/diagram/perbandingan mempertahankan isi dan label gambar sumber; menu tidak menggambar ulang layout.
   Ini memakai kuota/model penyusun cerita, tanpa memulai generasi atau memakai kredit video Flow/Higgsfield.
   Simpan yang tertunda dikirim dulu; hasil AI dibuang jika target, prompt, deskripsi, narasi, atau format sudah
@@ -344,8 +348,12 @@ seperlima bawah bingkai karena area itu dipakai caption. Label maksimal 3 buah, 
   dan video klipnya menjadi gambar 1 saja.
   Klik gambar di panel *Gambar dalam klip* membuka *Gerak gambar N* (Storyboard `ShotMotion`): gambar 2/3 punya
   `motionType`, gerak kamera (atau *Otomatis* = `shotCamera`), dan kekuatan sendiri; jadwal per gambar
-  (`ShotSpan.cameraPreset`/`motionStrength`) dipakai pratinjau dan ekspor. Video AI gambar 1 di klip seperti ini
-  hanya sepanjang giliran gambar 1 (`videoSeconds`).
+  (`ShotSpan.cameraPreset`/`motionStrength`) dipakai pratinjau dan ekspor. Tombol **Buat video AI** tersedia untuk
+  setiap gambar yang sudah punya gambar sumber, memakai penyedia video aktif (Flow/Higgsfield). IPC
+  `generate:clipVideo(clipId, shotId?)` memilih sumber, prompt, dan durasi giliran gambar itu (`videoSeconds`),
+  lalu memasang hasil hanya ke target tersebut. Job dideduplikasi per gambar; perubahan prompt tertunda disimpan
+  sebelum generasi. Perubahan sumber saat mengantre membatalkan permintaan sebelum generasi; hasil yang selesai
+  setelah sumber diedit atau dilepas tetap disimpan sebagai aset tanpa menimpa pilihan terbaru.
 - **Susun alur gambar** (`src/main/pictures.ts`, `writePictureStory` di `story.ts`, IPC `story:pictures` /
   `story:allPictures`): LLM menulis ulang Action/Framing/gerak video gambar 1–3 sekaligus sebagai satu urutan
   (pembuka → detail → penutup). Narasi tiap gambar diambil dari kata-kata suara di dalam gilirannya (`plannedShots` +

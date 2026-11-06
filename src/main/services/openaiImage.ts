@@ -41,7 +41,15 @@ async function request(e: Endpoint, path: string, init: RequestInit): Promise<Re
   }
 }
 
+function imageAccessRefusal(detail: string): Error | null {
+  if (!/no account entitled to image generation|chatgpt free plans? (?:are |is )?not supported/i.test(detail)) return null
+  // The router's aggregate error can mention Free even when a paid connection is stale or unavailable.
+  return new Error('Router belum menemukan akun yang lolos pemeriksaan akses gambar. Jika akunmu Plus/Pro, periksa koneksi dan sambungkan ulang akun itu di dashboard router agar status paket diperbarui.')
+}
+
 function friendly(status: number, detail: string): Error {
+  const accessError = imageAccessRefusal(detail)
+  if (accessError) return accessError
   // Google asks the owner of an account used through Antigravity to confirm it in a browser before it may draw again.
   if (/VALIDATION_REQUIRED|verify your account/i.test(detail)) {
     const link = detail
@@ -130,7 +138,7 @@ export async function testEndpoint(baseOverride?: string, keyOverride?: string |
     const e = endpoint(baseOverride, keyOverride)
     const refused = await keyRefusal(`${e.base}/images/generations`, e.key, { prompt: '.', n: 1 })
     if (refused) return { ok: false, message: refused }
-    return { ok: true, message: `Terhubung · ${models.length} model gambar` }
+    return { ok: true, message: `Endpoint terhubung · ${models.length} model terdaftar. Akses generasi akun belum diuji.` }
   } catch (err) {
     return { ok: false, message: (err as Error).message }
   }
@@ -209,8 +217,10 @@ export async function generate(
     const framed = framedModel(model, aspect)
     if (framed) {
       const res = await send(framed, false)
+      // Changing the aspect suffix cannot grant account access or repair credentials.
+      if (res.status === 401 || res.status === 403) throw friendly(res.status, await readError(res))
       // A router or provider that refuses the framed name gets the plain one, with a size as for any other model.
-      if (![400, 401, 403, 404, 422].includes(res.status)) return res
+      if (![400, 404, 422].includes(res.status)) return res
     }
     const res = await send(model, true)
     if (res.status !== 400) return res
@@ -221,6 +231,9 @@ export async function generate(
   }
   let res = await attempt()
   if (res.status >= 500) {
+    // Some routers wrap an upstream permission failure in a server error; retrying cannot enable the account.
+    const accessError = imageAccessRefusal(await readError(res))
+    if (accessError) throw accessError
     // Gemini through 9router often answers a single "Internal error"; the next try may go through another account.
     await new Promise((r) => setTimeout(r, 3000))
     res = await attempt()

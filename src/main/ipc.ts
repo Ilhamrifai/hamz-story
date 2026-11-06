@@ -244,7 +244,7 @@ export function registerIpc(): void {
     generateClipImage(clipId, aspect === '16:9' || aspect === '9:16' ? aspect : undefined)
   )
   handle('generate:shotImage', (clipId: string, shotId: string) => generateShotImage(clipId, String(shotId)))
-  handle('generate:clipVideo', (clipId: string) => generateClipVideo(clipId))
+  handle('generate:clipVideo', (clipId: string, shotId?: string | null) => generateClipVideo(clipId, shotId))
   handle('generate:flowVideo', generateFlowVideo)
   handle('generate:animation', generateAnimation)
   handle('generate:cartoon', generateCartoon)

@@ -559,6 +559,9 @@ function OpenAiImageCard({ settings, status, onChanged, onSettings }: { settings
           if (r.ok) void models.refresh()
         }}
       />
+      <p className="text-[13px] leading-relaxed text-muted">
+        Tes koneksi memeriksa endpoint dan kunci, tanpa membuat gambar. Model yang terdaftar belum menjamin akses generasi. Jika muncul “No account entitled” padahal akunmu Plus/Pro, periksa koneksi dan sambungkan ulang akun itu di dashboard 9router agar status paket diperbarui. Pesan router ini tidak memastikan paket langgananmu.
+      </p>
       {status?.configured && (
         <div className="flex flex-col gap-1.5 border-t border-dashed border-line pt-4">
           <span className="text-sm font-semibold">Model gambar</span>

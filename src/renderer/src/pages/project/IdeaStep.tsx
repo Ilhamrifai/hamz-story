@@ -290,7 +290,8 @@ export function IdeaStep() {
               </div>
               <span className="text-[13px] text-muted">
                 Sekitar {clipCount.toLocaleString('id-ID')} klip, masing-masing kurang lebih {perClip.toLocaleString('id-ID')} detik. {project.editor.explainer && project.clipSec === null ? 'Durasi tiap klip boleh berbeda sesuai penjelasannya. ' : ''}Durasi akhir mengikuti panjang suara narasi.
-                {project.clipSec ? ' Narasi tiap adegan dipotong per beberapa kata, dan tiap potongan dapat gambarnya sendiri.' : ''}
+                {project.clipSec && project.clipSec <= 3 ? ' Narasi tiap adegan dipotong per beberapa kata, dan tiap potongan dapat gambarnya sendiri.' : ''}
+                {project.clipSec === 10 ? ' Cocok untuk footage video 10 detik. Pakai satu aksi utama per klip; ubah sudut atau detail di dalam adegan agar tetap menarik. Pilihan ini diterapkan saat menyusun naskah baru.' : ''}
               </span>
             </div>}
 

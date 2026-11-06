@@ -130,22 +130,22 @@ async function main() {
   global.__affiliateExisting = null
   const generation = await bundle('src/main/generation.ts', 'generation', {
     'src/main/generation.ts': fs.readFileSync(path.join(root, 'src/main/generation.ts'), 'utf8') + '\nexport { pictureRefs as fixtureRefs, clipPrompt as fixturePrompt };',
-    'src/main/repo.ts': repo + `export const activeJobFor=target=>{globalThis.__affiliateLookup=target;return globalThis.__affiliateExisting};export const insertJob=value=>({...value,id:'job'});export const insertAsset=value=>{const a={...value,id:'result'};globalThis.__affiliateAssets.push(a);return a};export const patchClip=(id,patch)=>{globalThis.__affiliateAttachments.push([id,patch]);Object.assign(globalThis.__affiliateClip,patch)};export const touchProject=()=>{};export const clipsOf=()=>[];export const updateJob=()=>{};export const unfinishedJobs=()=>[];export const getJob=()=>{};export const updateAssetMeta=()=>{};export const charactersOf=()=>[];export const getCharacter=()=>({id:'presenter',name:'Presenter',sheetAssetId:'sheet'});export const setCharacterSheet=()=>{};`,
+    'src/main/repo.ts': repo + `export const activeJobFor=target=>{globalThis.__affiliateLookup=target;return globalThis.__affiliateExisting};export const insertJob=value=>({...value,id:'job'});export const insertAsset=value=>{const a={...value,meta:value.meta??{},id:'result'};globalThis.__affiliateAssets.push(a);return a};export const patchClip=(id,patch)=>{globalThis.__affiliateAttachments.push([id,patch]);Object.assign(globalThis.__affiliateClip,patch)};export const touchProject=()=>{};export const clipsOf=()=>[];export const updateJob=()=>{};export const unfinishedJobs=()=>[];export const getJob=()=>{};export const updateAssetMeta=()=>{};export const charactersOf=()=>[];export const getCharacter=()=>({id:'presenter',name:'Presenter',sheetAssetId:'sheet'});export const setCharacterSheet=()=>{};`,
     'src/main/jobs.ts': 'export const runJob=(job,queue,task)=>{globalThis.__affiliateQueue.push({job,queue,task});return job};',
     'src/main/paths.ts': `export const assetAbsPath=(id,file)=>${JSON.stringify(work)}+'/'+file;`,
     'src/main/events.ts': 'export const emit={job:()=>{},asset:()=>{},clip:()=>{}};',
     'src/main/videoSounds.ts': 'export const queueVideoSounds=()=>{};',
-    'src/main/settings.ts': "export const getSettings=()=>({videoProvider:'higgsfield',gflowModel:'veo-fast'});export const dropCache=()=>{};export const readCache=()=>null;export const writeCache=()=>{};",
+    'src/main/settings.ts': "export const getSettings=()=>({videoProvider:globalThis.__affiliateVideoProvider??'higgsfield',gflowModel:'veo-fast'});export const dropCache=()=>{};export const readCache=()=>null;export const writeCache=()=>{};",
     'src/main/services/gflow.ts': 'export const imageToVideo=async opts=>{globalThis.__affiliateFlow.push(opts);globalThis.__affiliateDuringFlow?.()};',
     'src/main/services/audio.ts': 'export const probeSize=async()=>({width:720,height:1280});export const probeDurationMs=async()=>8000;',
-    'src/main/services/higgsfield.ts': 'export const uploadFile=()=>{};export const waitForResult=()=>{};export const submit=()=>{};export const estimate=()=>{};',
+    'src/main/services/higgsfield.ts': `export const uploadFile=async file=>{globalThis.__affiliateDuringUpload?.();return 'https://fixture/'+file.split('/').at(-1)};export const waitForResult=async()=>{globalThis.__affiliateDuringHf?.();return {video:{url:'https://fixture/result.mp4'}}};export const submit=async(endpoint,body)=>{globalThis.__affiliateHf.push({endpoint,body});return 'remote'};export const estimate=()=>{};`,
     'src/main/services/gemini.ts': 'export const speak=()=>{};', 'src/main/services/elevenlabs.ts': 'export const speak=()=>{};',
     'src/main/services/openaiImage.ts': 'export const generate=()=>{};export const referenceLimit=()=>{};',
-    'src/main/services/flowSkill.ts': 'export const skillGenerateImage=()=>{};', 'src/main/services/http.ts': 'export const downloadTo=()=>{};export const sleep=()=>{};',
+    'src/main/services/flowSkill.ts': 'export const skillGenerateImage=()=>{};', 'src/main/services/http.ts': "export const downloadTo=async()=>({bytes:Buffer.from('fixture'),contentType:'video/mp4'});export const sleep=()=>{};",
     'src/main/styleRefs.ts': 'export const styleRefDataUrl=()=>{};export const styleRefPaths=()=>globalThis.__affiliateStyles??[];export const styleRefPublicUrl=()=>{};',
-    'src/main/story.ts': 'export const writeShotPrompts=()=>{};', 'src/main/db/index.ts': 'export const getDb=()=>{};'
+    'src/main/story.ts': 'export const writeShotPrompts=()=>{};', 'src/main/db/index.ts': 'export const getDb=()=>({prepare:()=>({run:()=>{}})});'
   })
-  const run = () => global.__affiliateQueue.at(-1).task({ signal: new AbortController().signal, progress: () => {} })
+  const run = () => global.__affiliateQueue.at(-1).task({ signal: new AbortController().signal, progress: () => {}, setRemote:()=>{} })
   await check('explicit Flow ignores global provider, deduplicates by picture, and refuses missing targets', async () => {
     global.__affiliateClip = fixture()
     const j = generation.generateFlowVideo('clip', 'shot-2')
@@ -201,6 +201,76 @@ async function main() {
     global.__affiliateResponse = advice()
     await planner.recommendMotion('clip', 'shot-2')
     assert.equal(JSON.parse(global.__affiliateCalls.at(-1).prompt).durationSeconds, 4.5)
+  })
+  await check('selected-provider video routes secondary and third pictures to Flow without changing picture 1', async () => {
+    global.__affiliateVideoProvider = 'gflow'
+    global.__affiliateClip = fixture()
+    global.__affiliateClip.videoAssetId = 'primary-video'
+    generation.generateClipVideo('clip', 'shot-2')
+    assert.equal(global.__affiliateQueue.at(-1).job.shotId, 'shot-2')
+    assert.equal(global.__affiliateQueue.at(-1).queue, 'gflow')
+    await run()
+    assert.match(global.__affiliateFlow.at(-1).image, /image-2.png$/)
+    assert.equal(global.__affiliateClip.videoAssetId, 'primary-video')
+    global.__affiliateClip.shots.push({...global.__affiliateClip.shots[0],id:'shot-3',imageAssetId:'image-3',videoAssetId:null,videoPrompt:'Third motion'})
+    generation.generateClipVideo('clip', 'shot-3')
+    await run()
+    assert.match(global.__affiliateFlow.at(-1).image, /image-3.png$/)
+    assert.match(global.__affiliateFlow.at(-1).prompt, /Third motion/)
+    assert.equal(global.__affiliateClip.shots[0].videoAssetId, 'result')
+    assert.equal(global.__affiliateClip.shots[1].videoAssetId, 'result')
+    assert.throws(()=>generation.generateClipVideo('clip','deleted'), /sudah tidak ada/)
+    assert.throws(()=>generation.generateClipVideo('clip',3), /tidak valid/)
+    global.__affiliateClip.shots[0].imageAssetId = null
+    assert.throws(()=>generation.generateClipVideo('clip','shot-2'), /impor gambar/)
+    global.__affiliateVideoProvider = 'higgsfield'
+  })
+  await check('Higgsfield uses secondary image, prompt and span; deduplication is scoped to that picture', async () => {
+    global.__affiliateHf = []
+    global.__affiliateClip = fixture()
+    global.__affiliateClip.videoAssetId = 'primary-video'
+    const job = generation.generateClipVideo('clip', 'shot-2')
+    assert.equal(job.shotId, 'shot-2'); assert.equal(job.provider, 'higgsfield')
+    assert.deepEqual(global.__affiliateLookup, {clipId:'clip',shotId:'shot-2'})
+    const count = global.__affiliateQueue.length
+    global.__affiliateExisting = job
+    assert.equal(generation.generateClipVideo('clip', 'shot-2'), job)
+    assert.equal(global.__affiliateQueue.length, count)
+    global.__affiliateExisting = null
+    await run()
+    const req = global.__affiliateHf.at(-1).body
+    assert.match(JSON.stringify(req), /image-2.png/)
+    assert.match(req.prompt, /Lift the bottle slowly/)
+    assert.doesNotMatch(req.prompt, /Old primary/)
+    assert.equal(req.duration, 5)
+    assert.equal(global.__affiliateClip.videoAssetId, 'primary-video')
+    assert.equal(global.__affiliateClip.shots[0].videoAssetId, 'result')
+    assert.equal(global.__affiliateAssets.at(-1).meta.shot, true)
+    generation.generateClipVideo('clip')
+    await run()
+    assert.match(JSON.stringify(global.__affiliateHf.at(-1).body), /image-1.png/)
+    assert.equal(global.__affiliateClip.videoAssetId, 'result')
+  })
+  await check('Higgsfield refuses queued or uploading source edits and preserves edits made during generation', async () => {
+    const count = global.__affiliateHf.length
+    global.__affiliateClip = fixture()
+    generation.generateClipVideo('clip', 'shot-2')
+    global.__affiliateClip.shots[0].videoPrompt = 'New prompt'
+    await assert.rejects(run(), /menunggu antrean/)
+    global.__affiliateClip = fixture()
+    generation.generateClipVideo('clip', 'shot-2')
+    global.__affiliateDuringUpload = ()=>{global.__affiliateClip.shots[0].imageAssetId='new-image'}
+    await assert.rejects(run(), /menyiapkan video/)
+    global.__affiliateDuringUpload = null
+    assert.equal(global.__affiliateHf.length, count)
+    global.__affiliateClip = fixture()
+    generation.generateClipVideo('clip', 'shot-2')
+    const attached = global.__affiliateAttachments.length
+    global.__affiliateDuringHf = ()=>{global.__affiliateClip.shots=[]}
+    await run()
+    assert.equal(global.__affiliateAttachments.length, attached)
+    assert.equal(global.__affiliateAssets.at(-1).provider, 'higgsfield')
+    global.__affiliateDuringHf = null
   })
   await check('product references obey provider limits, preserve a presenter, and remain out of unrelated images', async () => {
     global.__affiliateProject.editor.affiliate.productAssetIds = ['product-1', 'product-2', 'product-3']

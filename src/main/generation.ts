@@ -299,6 +299,8 @@ interface HfPayload {
   prompt: string
   /** Frame format of a picture; a clip picture in another format than the project's is kept as a version only. */
   aspect?: AspectRatio
+  /** Preserve newer source edits even if a queued video finishes after an app restart. */
+  videoRevision?: string
 }
 
 async function finishHiggsfield(ctx: TaskCtx, job: Job, requestId: string, payload: HfPayload): Promise<string> {
@@ -334,7 +336,7 @@ async function finishHiggsfield(ctx: TaskCtx, job: Job, requestId: string, paylo
     meta: imageMeta(job, payload.aspect)
   })
   emit.asset(asset)
-  attachResult(job, asset)
+  if (!payload.videoRevision || videoSourceMatches(getClip(job.clipId!), job.shotId ?? null, payload.videoRevision)) attachResult(job, asset)
   if (isVideo) queueVideoSounds(asset.id)
   return asset.id
 }
@@ -689,22 +691,27 @@ function videoSeconds(clip: Clip, shotId: string | null = null): number {
   return span ? span.end - span.start : clip.durationMs / 1000
 }
 
-/**
- * The clip's AI video from the selected Google Flow backend: its picture is the first frame, its motion direction the
- * prompt. gflow reports no progress while Flow renders (one to three minutes), so the bar creeps on its own.
- */
-function startGflowVideo(clip: Clip, shotId: string | null = null): Job {
-  const sourceOf = (current: Clip): string => JSON.stringify([
-    creativeVideoTarget(current, shotId),
-    shotId === null ? current.videoAssetId : current.shots.find((s) => s.id === shotId)?.videoAssetId
+/** Track only this picture's source so other pictures can generate independently. */
+function videoSourceOf(clip: Clip, shotId: string | null): string {
+  return JSON.stringify([
+    creativeVideoTarget(clip, shotId),
+    shotId === null ? clip.videoAssetId : clip.shots.find((s) => s.id === shotId)?.videoAssetId
   ])
-  const revision = sourceOf(clip)
+}
+
+function videoSourceMatches(clip: Clip, shotId: string | null, revision: string): boolean {
+  return (shotId === null || clip.shots.some((s) => s.id === shotId)) && videoSourceOf(clip, shotId) === revision
+}
+
+/** Flow reports no progress during rendering, so the bar creeps on its own. */
+function startGflowVideo(clip: Clip, shotId: string | null = null): Job {
+  const revision = videoSourceOf(clip, shotId)
   const job = insertJob({ projectId: clip.projectId, clipId: clip.id, shotId, kind: 'video', provider: 'gflow' })
   emit.job(job)
   return runJob(job, 'gflow', async (ctx) => {
     const fresh = getClip(clip.id)
     const target = creativeVideoTarget(fresh, shotId)
-    if (sourceOf(fresh) !== revision) throw new Error('Gambar atau arahan berubah saat menunggu antrean. Periksa bagian ini lalu buat video lagi.')
+    if (!videoSourceMatches(fresh, shotId, revision)) throw new Error('Gambar atau arahan berubah saat menunggu antrean. Periksa bagian ini lalu buat video lagi.')
     const image = getAsset(target.imageAssetId)
     if (!image) throw new Error('Gambar klip tidak ditemukan')
     const project = getProject(fresh.projectId)
@@ -747,7 +754,7 @@ function startGflowVideo(clip: Clip, shotId: string | null = null): Job {
     emit.asset(asset)
     const latest = getClip(clip.id)
     // Keep a result as a version when the user edited or removed its source while Flow was rendering.
-    if ((shotId === null || latest.shots.some((s) => s.id === shotId)) && sourceOf(latest) === revision) attachResult(job, asset)
+    if (videoSourceMatches(latest, shotId, revision)) attachResult(job, asset)
     queueVideoSounds(asset.id)
     return asset.id
   })
@@ -788,28 +795,34 @@ export function useAffiliateProductPhoto(clipId: string, assetId: string, shotId
   return asset
 }
 
-export function generateClipVideo(clipId: string): Job {
-  const existing = activeJobFor({ clipId }, 'video')
-  if (existing) return existing
+export function generateClipVideo(clipId: string, shotId: string | null = null): Job {
+  if (typeof clipId !== 'string' || !clipId || (shotId !== null && (typeof shotId !== 'string' || !shotId))) throw new Error('Gambar yang dipilih tidak valid.')
   const clip = getClip(clipId)
-  if (!clip.imageAssetId) throw new Error('Buat gambar klip ini dulu sebelum membuat video AI.')
-  if (getSettings().videoProvider === 'gflow') return startGflowVideo(clip)
-  const job = insertJob({ projectId: clip.projectId, clipId, kind: 'video', provider: 'higgsfield' })
+  const target = creativeVideoTarget(clip, shotId)
+  if (!target.imageAssetId) throw new Error('Buat atau impor gambar bagian ini dulu sebelum membuat video AI.')
+  const existing = activeJobFor({ clipId, shotId }, 'video')
+  if (existing) return existing
+  if (getSettings().videoProvider === 'gflow') return startGflowVideo(clip, shotId)
+  const revision = videoSourceOf(clip, shotId)
+  const job = insertJob({ projectId: clip.projectId, clipId, shotId, kind: 'video', provider: 'higgsfield' })
   return startHiggsfield(job, async (ctx) => {
     const fresh = getClip(clipId)
-    const image = getAsset(fresh.imageAssetId)
+    const source = creativeVideoTarget(fresh, shotId)
+    if (!videoSourceMatches(fresh, shotId, revision)) throw new Error('Gambar atau arahan berubah saat menunggu antrean. Periksa bagian ini lalu buat video lagi.')
+    const image = getAsset(source.imageAssetId)
     if (!image) throw new Error('Gambar klip tidak ditemukan')
     const project = getProject(fresh.projectId)
     const model = getVideoModel(project.videoModel)
     ctx.progress(0.05, 'Menyiapkan gambar awal')
     const url = await publicUrlFor(image, ctx.signal)
-    let prompt = videoPromptFor(fresh.visualPrompt, fresh.videoPrompt)
+    if (!videoSourceMatches(getClip(clipId), shotId, revision)) throw new Error('Gambar atau arahan berubah saat menyiapkan video. Periksa bagian ini lalu buat video lagi.')
+    let prompt = videoPromptFor(source.visualPrompt, source.videoPrompt)
     if (model.input.mode === 'reference')
       prompt = `Open on the exact scene of the reference image and keep its art style, characters and composition. ${prompt}`
     return {
       endpoint: model.id,
-      body: videoBody(model, prompt, url, videoSeconds(fresh), project.aspectRatio, project.videoResolution),
-      payload: { target: 'clip-video', model: model.id, prompt }
+      body: videoBody(model, prompt, url, videoSeconds(fresh, shotId), project.aspectRatio, project.videoResolution),
+      payload: { target: 'clip-video', model: model.id, prompt, videoRevision: revision }
     }
   })
 }

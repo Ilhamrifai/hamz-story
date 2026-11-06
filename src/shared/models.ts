@@ -156,14 +156,16 @@ export const DURATIONS: { sec: number; label: string }[] = [
   { sec: 600, label: '10 menit' }
 ]
 
-/** Roughly one clip every ~5.5 seconds of narration. */
-export function clipCountFor(durationSec: number): number {
-  return Math.max(3, Math.min(120, Math.round(durationSec / 5.5)))
+/** Short paces split full scenes later; longer paces need fewer, longer scripted scenes. */
+export function clipCountFor(durationSec: number, clipSec: number | null = null): number {
+  const automatic = Math.max(3, Math.min(120, Math.round(durationSec / 5.5)))
+  return clipSec ? Math.min(automatic, Math.max(1, Math.round(durationSec / clipSec))) : automatic
 }
 
 /** Seconds per clip the user can ask for; null keeps one clip per scripted scene (about 5 seconds). */
 export const CLIP_PACES: { sec: number | null; label: string }[] = [
   { sec: null, label: 'Otomatis' },
+  { sec: 10, label: '10 detik' },
   { sec: 3, label: '3 detik' },
   { sec: 2, label: '2 detik' },
   { sec: 1, label: '1 detik' },
@@ -175,5 +177,5 @@ export const FAST_CUT_SEC = 1
 
 /** Clips a video of this length ends up with: the scripted scenes, or the pieces they are split into. */
 export function clipEstimateFor(durationSec: number, clipSec: number | null): number {
-  return clipSec ? Math.max(clipCountFor(durationSec), Math.round(durationSec / clipSec)) : clipCountFor(durationSec)
+  return clipSec ? Math.max(clipCountFor(durationSec, clipSec), Math.round(durationSec / clipSec)) : clipCountFor(durationSec)
 }

@@ -134,7 +134,7 @@ export interface StudioApi {
     clipImage(clipId: string, aspect?: AspectRatio): Promise<Job>
     /** One of the clip's further pictures; its description is written first when it has none. */
     shotImage(clipId: string, shotId: string): Promise<Job>
-    clipVideo(clipId: string): Promise<Job>
+    clipVideo(clipId: string, shotId?: string | null): Promise<Job>
     /** Explicit Flow generation for one picture, independent of the global video provider. */
     flowVideo(clipId: string, shotId?: string | null): Promise<Job>
     /** Generates Canvas animation code with the active story LLM and renders a silent MP4 locally. */

@@ -262,10 +262,12 @@ export async function generateScript(projectId: string): Promise<ProjectBundle> 
   const explainer = !affiliate && !cartoon ? explainerSettings(project.editor.explainer) : undefined
   const pacing = explainerPlan(project.durationSec, explainer)
   if (explainer && pacing.exceedsLimit) throw new Error('Target ini melewati 60 detik per adegan. Pilih jumlah adegan Otomatis atau kurangi durasi total.')
-  const count = explainer ? pacing.scenes : cartoon ? Math.max(2, Math.round(project.durationSec / CARTOON_SCENE_SEC)) : clipCountFor(project.durationSec)
+  const longClips = !explainer && !cartoon && project.clipSec !== null && project.clipSec > 5.5
+  const count = explainer ? pacing.scenes : cartoon ? Math.max(2, Math.round(project.durationSec / CARTOON_SCENE_SEC)) : clipCountFor(project.durationSec, project.clipSec)
   const narrationDescription = explainer
     ? `Natural voice-over in the target language. Vary length with the scene's explanatory load, averaging ${Math.round(pacing.minWords / count)}–${Math.round(pacing.maxWords / count)} spoken words per scene. The whole script targets ${pacing.minWords}–${pacing.maxWords} words. Do not pad scenes or add visual instructions to speech.`
     : cartoon ? `Spoken narration for this beat, about ${Math.round(CARTOON_SCENE_SEC * 2.6)} words, in short plain sentences that flow straight into the next scene.`
+    : longClips ? `Natural voice-over in the target language, about ${Math.round((project.clipSec! - 0.6) * 2.6)} spoken words per scene, targeting about ${project.clipSec} seconds including a short breath. Use complete sentences and one clear visual action per scene. May contain one or two English vocal tags in angle brackets.`
     : SCRIPT_SCHEMA.properties.scenes.items.properties.narration.description
   const scriptSchema = { ...SCRIPT_SCHEMA, properties: { ...SCRIPT_SCHEMA.properties, scenes: { ...SCRIPT_SCHEMA.properties.scenes, items: { ...SCRIPT_SCHEMA.properties.scenes.items, properties: { ...SCRIPT_SCHEMA.properties.scenes.items.properties, narration: { type: 'string', description: narrationDescription } } } } } }
 
@@ -322,12 +324,11 @@ export async function generateScript(projectId: string): Promise<ProjectBundle> 
   if (explainer && (scenes.length < pacing.minScenes || scenes.length > pacing.maxScenes))
     throw new Error(`AI menghasilkan ${scenes.length} adegan, di luar pilihan kamu (${pacing.minScenes === pacing.maxScenes ? pacing.scenes : `${pacing.minScenes}–${pacing.maxScenes}`}). Naskah sebelumnya tetap tersimpan; coba Susun naskah lagi.`)
 
-  // Fast cuts: the model still writes whole scenes, so the voice-over reads as full sentences; each scene is then
-  // cut into short pieces between words, all sharing the scene's story.
+  // Short paces split full sentences into shots; longer paces already have their own scripted scenes.
   const pieces = scenes.flatMap((c, i) => {
     const name = str(c.title) || `Adegan ${i + 1}`
     const narration = str(c.narration)
-    const parts = !explainer && !cartoon && project.clipSec && narration ? splitNarration(narration, project.clipSec) : [{ narration, durationMs: estimateNarrationMs(narration, explainer || cartoon ? 60 : 15) }]
+    const parts = !explainer && !cartoon && !longClips && project.clipSec && narration ? splitNarration(narration, project.clipSec) : [{ narration, durationMs: estimateNarrationMs(narration, explainer || cartoon ? 60 : 15) }]
     return parts.map((p, k) => ({
       title: parts.length > 1 ? `${name} (${k + 1}/${parts.length})` : name,
       story: str(c.story),
@@ -603,10 +604,13 @@ async function visualBatch(projectId: string, clips: Clip[], targets: { clip: Cl
     '5. Keep every recurring character visually consistent: reuse the existing characters exactly as given (same name, identity and outfit) and only add characters that are missing. Characters are only people who appear in several scenes; one-off people are extras described inside the scene.',
     '6. Vary shot sizes, angles and camera moves across scenes so the video never feels repetitive.',
     ...textRules(creative, force, languageOf(project.language)),
-    ...(project.clipSec
+    ...(project.clipSec && project.clipSec <= 3
       ? [
           `10. This video uses fast cuts: every scene lasts only about ${project.clipSec} seconds and carries a few words of a longer sentence. Consecutive scenes with the same story are one moment seen in quick shots: give each its own picture (another angle, subject or close-up detail) that shows its own words, never the same image twice.`
         ]
+      : []),
+    ...(project.clipSec && project.clipSec > 3
+      ? [`Each scene targets about ${project.clipSec} seconds. Design one coherent visual action with a clear beginning and result. Its motion direction should progress naturally throughout the shot, with subtle secondary movement to sustain interest.`]
       : []),
     'Write "world", "identity", "outfit", "setting", "action", "wardrobe", "framing", "avoid" and "motion" in English.',
     ...(project.editor.affiliate ? [AFFILIATE_VISUAL_RULES] : [])

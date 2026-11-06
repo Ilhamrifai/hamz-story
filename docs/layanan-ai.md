@@ -206,6 +206,13 @@ ChatGPT/Codex) maupun API resmi OpenAI (`https://api.openai.com/v1`).
   (jalur Codex di 9router). `response_format` sengaja tidak dikirim, karena model GPT Image menolaknya.
 - Daftar model: `GET {base}/models/image` (9router), kalau tidak ada `GET {base}/models` yang disaring ke
   model gambar. Model juga bisa diketik manual. Tes kunci = mengambil daftar model (tanpa biaya).
+  Tes koneksi juga memeriksa kunci dengan nama model yang tidak ada; keberhasilannya belum menguji akses
+  generasi akun. Balasan `No account entitled to image generation` atau `ChatGPT Free plans are not supported`
+  diberi arahan memeriksa koneksi dan menyambungkan ulang akun Plus/Pro di dashboard router. Pesan agregat
+  tersebut tidak membuktikan paket pengguna Free: sesi lama atau akun berbayar yang tidak tersedia juga
+  perlu diperiksa. Bang Story tidak menebak paket akun dan tidak mengganti penyedia otomatis. Penolakan
+  tersebut tidak dicoba ulang, termasuk bila router membungkusnya dalam HTTP 5xx. Angka reset pada balasan
+  router tidak dianggap bukti bahwa izin akun akan terbuka setelah menunggu.
 - Lembar karakter sebagai referensi, sama seperti Higgsfield: kemampuan model dibaca dari
   `GET {base}/models/info?id=…` (khusus 9router): `multiImage` → maks. 4 referensi, `edit` → 1, selain itu 0
   (`referenceLimit`). Kalau > 0, `generateMissingImages` membuat lembar karakter dulu, dan gambar klip menunggu

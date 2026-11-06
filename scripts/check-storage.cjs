@@ -17,6 +17,8 @@ async function main() {
   const originalOverride = process.env.STUDIO_USER_DATA
   delete process.env.STUDIO_USER_DATA
   const mapped = p => {
+    // The workspace can share F: with the simulated target; fixture paths must not be mapped twice.
+    if (p === work || p.startsWith(work + path.sep)) return p
     if (/^F:[\\/]/i.test(p)) return path.join(root, 'ssd', p.slice(3))
     if (/^D:[\\/]Bang Story(?:[\\/]|$)/i.test(p)) return path.join(root, 'old-drive', p.slice(3))
     return p

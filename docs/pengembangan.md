@@ -33,6 +33,8 @@ Electron 44 mengunduh programnya saat pertama dipakai. Kalau `node_modules/elect
 | `node scripts/check-video-selection.cjs` | regresi offline rekomendasi klip, ID pilihan, duplikasi, hasil AI tidak valid, dan perlindungan klip yang sudah punya video |
 | `node scripts/check-research.cjs` | regresi offline pembacaan artikel, validasi kutipan, fallback, dan batas akses jaringan |
 | `node scripts/check-claude.cjs` | regresi offline autentikasi Anthropic, daftar model, JSON terstruktur, streaming, fallback, dan pembatalan |
+| `node scripts/check-image-access.cjs` | regresi offline izin akun gambar, penolakan Free, pembungkus 5xx, jumlah permintaan, fallback model dan batas tes koneksi; tanpa akun/kredit |
+| `node scripts/check-image-access-ui.cjs` | setelah build: Electron/IPC dengan 403 tiruan, pesan tes koneksi, toast solusi, pelestarian gambar lama, dan satu permintaan generasi; data sementara |
 | `node scripts/check-animation.cjs` | regresi offline rekomendasi ide tanpa render, durasi animasi, deduplikasi job, hasil basi, pembatalan, dan pemasangan per gambar |
 | `node scripts/check-animation.cjs --render` | ditambah render Electron/FFmpeg sungguhan, pemeriksaan MP4 landscape/portrait, frame bergerak, serta penghentian kode macet |
 | `node scripts/check-research.cjs --live` | ditambah pembacaan API publikasi dan halaman NOAA; tanpa panggilan AI atau data pengguna |
@@ -216,6 +218,13 @@ gambar; uji orkestrasi memeriksa desain bersama dan detail yang melewati batas p
 Memeriksa ikon hapus tiap versi pada 1180×720, pembatalan, penghapusan versi aktif/tidak aktif/terakhir,
 fallback gambar/video dan sampul, persistensi setelah reload, penolakan aset milik klip lain dan versi yang
 sudah dihapus, serta pelestarian file yang dibagi dengan klip salinan. Hasil ada di `tmp/media-versions-ui-*`.
+
+`node scripts/check-shot-video-ui.cjs` menguji tombol video AI gambar kedua lewat Electron/SQLite/IPC asli di
+1180×720 dengan media dan respons Higgsfield lokal. Memeriksa tombol untuk gambar kosong, prompt yang belum
+selesai autosave, klik ganda, status proses, dan pemasangan hasil tanpa mengganti video gambar pertama.
+Screenshot dan log ada di `tmp/shot-video-ui-*`; tidak memakai akun, kredit, atau data pengguna.
+`node scripts/check-affiliate.cjs` juga memeriksa pemilihan gambar 2/3 lewat penyedia aktif, durasi per gambar,
+deduplikasi, dan perlindungan sumber Flow/Higgsfield tanpa jaringan.
 
 ## Versi dan rilis
 
