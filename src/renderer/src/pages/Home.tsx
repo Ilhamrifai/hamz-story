@@ -256,7 +256,7 @@ export function Home() {
             </p>
           </div>
           <div className="flex flex-col gap-3 rounded-[18px] border-[1.5px] border-ink bg-surface py-5 pl-6 pr-5 shadow-ink-lg">
-            <Segmented value={kind} onChange={pickKind} options={[{ id: 'story', label: 'Cerita / edukasi' }, { id: 'affiliate', label: 'Video affiliate' }, { id: 'motion', label: 'Motion graphics' }, { id: 'cartoon', label: 'Motion kartun 3D' }, { id: 'cooking', label: 'Masak Ghibli' }]} className="self-start" />
+            <Segmented value={kind} onChange={pickKind} options={[{ id: 'story', label: 'Cerita / edukasi' }, { id: 'affiliate', label: 'Video affiliate' }, { id: 'motion', label: 'Motion graphics' }, { id: 'cartoon', label: 'Motion kartun 3D' }, { id: 'cooking', label: 'Masak Anime' }]} className="self-start" />
             {kind === 'affiliate' && <>
               <ProductPhotoPicker photos={productPhotos} disabled={creating} onAdd={async () => {
                 const picked = await window.api.affiliate.pickPhotos()

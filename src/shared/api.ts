@@ -139,7 +139,7 @@ export interface StudioApi {
     flowVideo(clipId: string, shotId?: string | null): Promise<Job>
     /** Generates Canvas animation code with the active story LLM and renders a silent MP4 locally. */
     animation(clipId: string, direction: string, shotId?: string | null, draft?: MotionDraft, editorial?: boolean): Promise<Job>
-    /** Makes the missing Masak Ghibli videos in order; resolves when they finish or one fails. */
+    /** Makes the missing Masak Anime videos in order; resolves when they finish or one fails. */
     cookingVideos(projectId: string): Promise<{ made: number; remaining: number; error: string | null }>
     /** Renders the saved cartoon plan locally into a silent MP4. Uses no AI. */
     cartoon(clipId: string, shotId?: string | null): Promise<Job>

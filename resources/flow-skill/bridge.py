@@ -35,6 +35,8 @@ def classify(error):
         return "upload_consent"
     if "flow_setting_unavailable" in text:
         return "setting_unavailable"
+    if "flow_unusual_activity" in text:
+        return "unusual_activity"
     if "flow_price_over_limit" in text:
         return "price_limit"
     if "flow_price_unavailable" in text:

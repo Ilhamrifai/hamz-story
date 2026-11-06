@@ -147,7 +147,7 @@ Narasi dianggap **basi** (perlu direkam ulang) kalau `asset.prompt` berbeda dari
 | `musicAssetId`, `musicVolumeDb`, `duckMusic` | musik latar, volume, dan turun otomatis saat narasi |
 | `musicStartMs`, `musicEndMs`, `musicInMs` | posisi musik di timeline dan titik mulainya di dalam lagu |
 | `voiceVolumeDb` | volume semua narasi |
-| `cooking` | proyek Masak Ghibli: tanpa narator, tiap klip satu generasi video yang melanjutkan klip sebelumnya (lihat `shared/cooking.ts`) |
+| `cooking` | proyek Masak Anime: tanpa narator, tiap klip satu generasi video yang melanjutkan klip sebelumnya (lihat `shared/cooking.ts`) |
 | `motionSound` | bunyi yang mengikuti video (animasi, Higgsfield, Flow, impor): `off` mematikan semuanya, `edits` per `videoAssetId:cueId` berisi `shiftMs`, volume, fade, atau `removed` (lihat `shared/motionSound.ts`) |
 | `voiceFx` | efek suara narator: `natural` (bawaan), `jernih`, `podcast`, `dramatis` (lihat `shared/voiceFx.ts`) |
 | `overlays` | logo/gambar dan teks di atas video (`Overlay[]`) |

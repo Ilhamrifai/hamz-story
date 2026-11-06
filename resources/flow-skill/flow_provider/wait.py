@@ -34,6 +34,14 @@ SEL_LIMIT_TEXT = (
 )
 
 
+# This card has its own wording, so the generic error text above never matched it and a
+# run waited out the whole timeout on a generation that had already been refused.
+SEL_UNUSUAL_TEXT = (
+    ':text("actividad inusual"), '
+    ':text("unusual activity")'
+)
+
+
 class UsageLimitReached(RuntimeError):
     """The model hit its own usage cap. Credits were not charged."""
 
@@ -81,6 +89,13 @@ async def _count_errors(page) -> int:
         return 0
 
 
+async def _count_unusual(page) -> int:
+    try:
+        return await page.locator(SEL_UNUSUAL_TEXT).count()
+    except Exception:
+        return 0
+
+
 async def wait_for_new_assets(
     before: list[dict],
     expected: int = 1,
@@ -101,6 +116,7 @@ async def wait_for_new_assets(
     before_ids = {a["id"] for a in before}
     kind = "video" if is_video else "image"
     baseline_errors = await _count_errors(page)
+    baseline_unusual = await _count_unusual(page)
 
     for attempt in range(max_retries + 1):
         elapsed = 0
@@ -111,6 +127,9 @@ async def wait_for_new_assets(
                     "charged. Wait for it to reset, or switch model (for images, "
                     "Nano Banana 2 has a much larger allowance than Pro)."
                 )
+            # Never retried: sending more right after this refusal is the opposite of what it asks.
+            if await _count_unusual(page) > baseline_unusual:
+                raise RuntimeError("FLOW_UNUSUAL_ACTIVITY")
             current = await snapshot_assets()
             fresh = [a for a in current if a["id"] not in before_ids and a["ready"]]
             # Flow labels some results as video thumbnails even when they are

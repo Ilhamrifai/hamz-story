@@ -22,6 +22,7 @@ const MESSAGES: Record<string, string> = {
   profile_busy: 'Profil Chrome ini sedang dipakai. Tutup jendela Flow lalu coba lagi.',
   chrome_missing: 'Google Chrome belum ditemukan. Pasang Chrome terlebih dahulu.',
   quota: 'Batas penggunaan model Flow tercapai. Tunggu sampai pulih atau pilih model lain.',
+  unusual_activity: 'Flow menolak pembuatan ini karena mendeteksi aktivitas tidak biasa. Jangan langsung mencoba lagi: tunggu dulu, matikan ekstensi browser yang mengubah halaman, lalu coba satu video.',
   credits_unknown: 'Saldo Flow tidak terbaca. Periksa login dan popup sambutan lewat Buka Flow.',
   timeout: 'Flow terlalu lama merespons. Periksa hasil di Buka Flow sebelum mencoba lagi agar kredit tidak terpakai dua kali.',
   flow_changed: 'Flow gagal atau tampilannya berubah. Periksa Buka Flow; hasil mungkin sudah dibuat. Kamu juga bisa memakai Video manual.'

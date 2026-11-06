@@ -274,7 +274,7 @@ export function IdeaStep() {
             </div>
 
             {cooking
-              ? <p className="rounded-2xl border border-line bg-surface p-4 text-sm leading-relaxed text-ink-2"><span className="font-semibold text-ink">Masak Ghibli aktif.</span> Tanpa narator dan tanpa caption. AI membagi masakan menjadi {clipCount} segmen {segmentSec} detik, dari bahan mentah sampai hidangan jadi.</p>
+              ? <p className="rounded-2xl border border-line bg-surface p-4 text-sm leading-relaxed text-ink-2"><span className="font-semibold text-ink">Masak Anime aktif.</span> Tanpa narator dan tanpa caption. AI membagi masakan menjadi {clipCount} segmen {segmentSec} detik, dari bahan mentah sampai hidangan jadi.</p>
               : cartoon
               ? <p className="rounded-2xl border border-line bg-surface p-4 text-sm leading-relaxed text-ink-2"><span className="font-semibold text-ink">Motion kartun 3D aktif.</span> Setelah naskah siap, buat adegannya di Storyboard. Gambarnya dirender di komputer ini, jadi tidak butuh pembuat gambar atau video AI.</p>
               : <ExplainerOptions disabled={busy} onReferenceBusy={setReferenceBusy} />}

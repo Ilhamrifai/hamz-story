@@ -131,7 +131,7 @@ export interface EditorSettings {
   affiliate?: AffiliateBrief
   /** Present only for Motion kartun 3D projects: the script follows that format and clips animate from a scene plan. */
   cartoon?: Record<string, never>
-  /** Present only for Masak Ghibli projects: no narrator, and each clip is one generation continuing the last. */
+  /** Present only for Masak Anime projects: no narrator, and each clip is one generation continuing the last. */
   cooking?: Record<string, never>
   captionStyle: CaptionStyleId
   captionPosition: CaptionPosition
@@ -533,7 +533,7 @@ export interface NewProjectInput {
   affiliate?: AffiliateBrief
   /** Start a Motion kartun 3D project. */
   cartoon?: boolean
-  /** Start a Masak Ghibli project. */
+  /** Start a Masak Anime project. */
   cooking?: boolean
   /** Start a motion graphics project with these settings. */
   explainer?: ExplainerSettings

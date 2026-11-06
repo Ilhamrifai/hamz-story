@@ -931,7 +931,7 @@ export function StoryboardStep() {
           className="border-[1.5px] border-ink font-semibold"
           icon={<ImageIcon className="size-[17px]" />}
           disabled={!stats.needImg || !!project.editor.cooking}
-          title={project.editor.cooking ? 'Di Masak Ghibli, gambar tiap klip diambil dari frame terakhir video sebelumnya.' : undefined}
+          title={project.editor.cooking ? 'Di Masak Anime, gambar tiap klip diambil dari frame terakhir video sebelumnya.' : undefined}
           onClick={() => void bulk(() => window.api.generate.missingImages(project.id))}
         >
           Generate {stats.needImg} gambar

@@ -150,6 +150,15 @@ const MIGRATIONS: string[] = [
   // Which part of a picture shows when it does not fit the frame (JSON {x, y}), e.g. a 16:9 picture in a Short.
   `
   ALTER TABLE clips ADD COLUMN crop_pos TEXT;
+  `,
+  // Painted anime look: saved cooking clips stop naming a studio, or a later retry would still send it. The inner REPLACE
+  // covers untouched prompts, the outer one prompts the user reworded around that phrase.
+  `
+  UPDATE clips SET video_prompt = REPLACE(REPLACE(video_prompt,
+    'Hand-painted Japanese anime cooking scene in the style of Studio Ghibli food animation. Soft painterly watercolor-gouache textures, visible gentle brush strokes, rich saturated yet natural food colors, glossy appetizing highlights on food, crisp clean outlines.',
+    'Hand-painted Japanese anime cooking scene in the look of a 1990s traditional cel-animated feature film. Food and hands are cel-painted with crisp clean ink outlines and simple hard-edged shadow shapes, set over a richly detailed background painted in gouache with soft wet-into-wet watercolor washes. Visible gentle brush strokes, subtle paper grain and soft film grain, soft glow on bright edges. Rich saturated yet natural food colors, glossy appetizing highlights painted as soft shapes on the food.'),
+    'in the style of Studio Ghibli food animation', 'in the look of a 1990s traditional cel-animated feature film')
+  WHERE video_prompt LIKE '%in the style of Studio Ghibli food animation%';
   `
 ]
 

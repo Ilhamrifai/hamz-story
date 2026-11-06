@@ -34,10 +34,10 @@ export function CookingPanel() {
   }
 
   return (
-    <div aria-label="Panel masak Ghibli" className="flex flex-wrap items-center gap-3 rounded-2xl border border-line bg-sun-soft px-4 py-3 text-sm">
+    <div aria-label="Panel masak anime" className="flex flex-wrap items-center gap-3 rounded-2xl border border-line bg-sun-soft px-4 py-3 text-sm">
       <CookingPot className="size-[18px] shrink-0" />
       <span className="min-w-0 flex-1 leading-relaxed">
-        <strong>Masak Ghibli.</strong>{' '}
+        <strong>Masak Anime.</strong>{' '}
         {missing ? `${missing} video belum dibuat. Klip pertama dibuat dari gambar baru, lalu frame terakhir tiap video jadi frame awal video berikutnya. Tidak perlu suara narasi.` : 'Semua video sudah dibuat. Kamu bisa merapikannya di Editor.'}
       </span>
       <Button size="sm" variant="accent" loading={busy} disabled={!missing} icon={<Sparkles className="size-4" />} onClick={() => void start()}>
