@@ -2,11 +2,11 @@ import { useEffect, useMemo, useRef } from 'react'
 import { create } from 'zustand'
 import { captionWordsOf, timelineChunks, type CaptionChunk } from '@shared/captions'
 import { transitionSecOf } from '@shared/motion'
-import { audioEnvelope, type AudioSpan } from '@shared/audioMix'
+import { audioEnvelope, soundEffectSpan, type AudioSpan } from '@shared/audioMix'
 import { duckDbAt, type DuckPoint } from '@shared/ducking'
 import { allSoundEffects } from '@shared/motionSound'
 import { clipCaptionWords, clipShots, usesShots, voiceSpan, type ShotSpan } from '@shared/timeline'
-import type { Asset, Clip, Overlay, SoundEffect, TransitionId } from '@shared/types'
+import type { Asset, Clip, EditorSettings, Overlay, SoundEffect, TransitionId } from '@shared/types'
 import { useProject } from '../../../store/project'
 
 export interface TimelineItem {
@@ -59,7 +59,7 @@ const NO_EFFECTS: PlaybackEffect[] = []
 /** Chromium refuses new media players past about 75 per page, and a long motion video can have hundreds of sounds. */
 const EFFECT_LOAD_AHEAD_SEC = 3
 
-/** The whole effects track: what the user added, plus the sounds of the motion videos on screen. */
+/** The whole effects track: manual sounds, video events and transition cues. */
 export function useAllSoundEffects(): SoundEffect[] {
   const clips = useProject((s) => s.clips)
   const assets = useProject((s) => s.assets)
@@ -71,7 +71,7 @@ export function useAllSoundEffects(): SoundEffect[] {
 /**
  * A part of the timeline played in the preview only, on a loop, while a setting is being chosen: one clip
  * (camera move) or the joint after a clip (transition, optionally trying another type). The playhead and
- * the audio stay where they are.
+ * narration and music stay where they are; transition auditions can play the joint's whoosh.
  */
 export type Audition =
   | { kind: 'clip'; clipId: string }
@@ -100,6 +100,52 @@ export function auditionWindow(a: Audition, items: TimelineItem[]): { from: numb
   const clip = a.kind === 'transition' && a.override ? { ...it.clip, ...a.override } : it.clip
   const sec = Math.min(transitionSecOf(clip), it.end - it.start, next.end - next.start)
   return { from: Math.max(it.start, next.start - 0.8), to: Math.min(next.end, next.start + sec + 0.8) }
+}
+
+/** Audition only the joint's whoosh; narration, music and the real playhead remain untouched. */
+export function useTransitionSoundAudition(audition: Audition | null, t: number, items: TimelineItem[], editor: EditorSettings, assets: Record<string, Asset>, total: number): void {
+  const audio = useRef(new Map<string, HTMLAudioElement>())
+  const effects = useMemo(() => {
+    if (audition?.kind !== 'transition') return []
+    const clips = items.map((it) => it.clip.id === audition.clipId && audition.override ? { ...it.clip, ...audition.override } : it.clip)
+    const i = clips.findIndex((c) => c.id === audition.clipId)
+    const next = clips[i + 1]
+    if (i < 0 || !next || !['slideleft', 'zoomin'].includes(clips[i].transition)) return []
+    const key = `transition:${clips[i].id}:${next.id}`
+    return allSoundEffects(editor, clips, assets).flatMap((e) => {
+      const asset = assets[e.assetId]
+      // A video event may replace the generated joint cue to avoid two whooshes at the same moment.
+      const joint = e.auto?.key === key || (e.auto && asset?.meta.motionSound === 'whoosh' && Math.abs(e.startMs - items[i + 1].start * 1000) < 120)
+      const span = joint && asset ? soundEffectSpan(e, asset.durationMs, total) : null
+      return span ? [{ effect: e, asset, span }] : []
+    })
+  }, [audition, items, editor.motionSound, editor.soundEffects, assets, total])
+  useEffect(() => {
+    const map = audio.current
+    for (const e of effects) {
+      const a = new Audio(e.asset.url)
+      a.preload = 'auto'
+      map.set(e.effect.id, a)
+    }
+    return () => {
+      for (const a of map.values()) a.pause()
+      map.clear()
+    }
+  }, [effects])
+  useEffect(() => {
+    for (const e of effects) {
+      const a = audio.current.get(e.effect.id)
+      if (!a) continue
+      if (t >= e.span.startSec && t < e.span.endSec) {
+        const target = e.span.inSec + t - e.span.startSec
+        a.volume = Math.min(1, Math.pow(10, e.span.volumeDb / 20) * audioEnvelope(e.span, t))
+        if (a.paused) {
+          a.currentTime = target
+          void a.play().catch(() => {})
+        } else if (Math.abs(a.currentTime - target) > 0.15) a.currentTime = target
+      } else a.pause()
+    }
+  }, [effects, t])
 }
 
 /** The caption chunk picked on the timeline for editing: its voice asset and first word. */

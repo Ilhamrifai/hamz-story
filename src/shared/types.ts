@@ -110,7 +110,7 @@ export interface SoundEffect {
   volumeDb: number
   fadeInMs?: number
   fadeOutMs?: number
-  /** Only on effects derived from a motion video (allSoundEffects); these are never stored in soundEffects. */
+  /** Derived from a video event or a clip transition; never stored in soundEffects. */
   auto?: { key: string; baseMs: number }
 }
 
@@ -163,8 +163,8 @@ export interface EditorSettings {
   musicFadeOutMs?: number
   /** Independent, non-looping audio items stored in editor_json. */
   soundEffects?: SoundEffect[]
-  /** Sounds that follow motion videos (shared/motionSound.ts). Unset plays them all unchanged. */
-  motionSound?: { off?: boolean; edits?: Record<string, MotionSoundEdit> }
+  /** Sounds that follow videos and clip transitions. Unset enables both with their default mix. */
+  motionSound?: { off?: boolean; transitionOff?: boolean; edits?: Record<string, MotionSoundEdit> }
   duckMusic: boolean
   /** Dip the music while ambience effects play (harbor, underwater, wind…). Unset counts as on. */
   duckAmbience?: boolean

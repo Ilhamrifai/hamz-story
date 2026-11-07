@@ -17,6 +17,7 @@ semua aturan yang memengaruhi hasil ditulis di `src/shared/` dan dipakai dua sis
 | `timeline.ts` | `voiceSpan`, `clipCaptionWords`, `musicSpan`, `splitNarration` | engine, Timeline | exporter, editing |
 | `overlays.ts` | posisi (anchor numpad), gaya teks overlay | Player, OverlayPanel | exporter |
 | `higgsfield.ts` | body permintaan model, durasi, resolusi | ModelSection | generation |
+| `motionSound.ts`, `audioMix.ts` | bunyi gerak/transisi, jadwal, volume, trim dan fade | engine, Player, Timeline | exporter |
 
 ## Model timeline
 
@@ -40,6 +41,15 @@ Aturan edit (`renderer/src/pages/project/editor/Timeline.tsx`):
 - **Musik dan overlay**: tepi untuk awal/akhir, badan untuk memindahkan.
 - **Efek suara**: impor MP3/WAV/M4A/OGG lewat Editor → Musik → Tambah efek suara, ditempatkan di playhead.
 - **Efek suara otomatis**: bunyi dari video animasi (`meta.motionSounds`) muncul sendiri di track yang sama lewat `allSoundEffects` di `shared/motionSound.ts`. Sakelarnya ada di panel Musik. Editan disimpan di `editor.motionSound.edits` sebagai selisih dari kejadian aslinya. Pratinjau hanya membuka elemen audio untuk bunyi dekat playhead, karena Chromium membatasi jumlah media player per halaman. Video yang belum diperiksa ditampilkan di panel Musik beserta tombol **Cari bunyi video**.
+- **Bunyi transisi otomatis**: transisi `slideleft` dan `zoomin` mendapat whoosh di awal klip berikutnya, termasuk
+  proyek yang hanya memakai gambar. `fade`/`cut` dan akhir proyek tidak diberi bunyi. `transitionSoundCues` dan
+  `allSoundEffects` dipakai pemutaran, audition, dan ekspor. Durasi mengikuti transisi, dibatasi kedua klip dan
+  sumber audio, dengan fade pendek. Whoosh dari video yang sudah berada dekat sambungan tidak ditumpuk lagi.
+  Panel Transisi mempunyai sakelar untuk semua sambungan (`editor.motionSound.transitionOff`); sakelar induk
+  Efek suara otomatis di Musik mematikan bunyi video dan transisi. Edit/hapus per bunyi memakai kunci
+  `transition:<clipId>:<nextClipId>`, sehingga mengikuti perubahan durasi tanpa diterapkan ke pasangan klip lain.
+  Duplikasi proyek memetakan kedua ID itu ke salinannya. `prepareMotionSounds` menyiapkan whoosh saat membuka
+  editor atau ekspor langsung: file perpustakaan `transisi/whoosh` diutamakan, dengan WAV sintetis sebagai cadangan.
   Satu file bisa dipakai lagi atau diduplikat tanpa impor ulang. Klik item membuka volume, waktu mulai di video,
   titik masuk file, durasi, dan fade masuk/keluar. Tepi kiri ikut mengubah titik masuk file; tepi kanan dibatasi
   sisa sumber, dan efek tidak diulang. Potong (`S`) dan Hapus (`Delete`) berlaku pada efek yang dipilih.
@@ -68,8 +78,9 @@ Aturan edit (`renderer/src/pages/project/editor/Timeline.tsx`):
   Video yang diberi gerak kamera dibuat opasitas 0,999 agar tidak dijadikan overlay hardware.
 - **Transisi**: `transitionStyles()` (`transitionStyle.ts`). Durasi = `transitionSecOf(klip)`, dibatasi panjang
   kedua klip yang disambung (sama dengan ekspor).
-- **Audition** (`useAudition`): memutar ulang sebagian timeline **hanya di pratinjau**, tanpa menggeser playhead
-  dan tanpa suara. Dipakai saat mengganti gerak kamera (satu klip) dan di panel Transisi (sambungan, termasuk
+- **Audition** (`useAudition`): memutar ulang sebagian timeline **hanya di pratinjau**, tanpa menggeser playhead,
+  narasi, atau musik. Sambungan geser/zoom juga memperdengarkan whoosh melalui `useTransitionSoundAudition`
+  dengan jadwal dan envelope yang sama dengan pemutaran/ekspor. Dipakai saat mengganti gerak kamera (satu klip) dan di panel Transisi (sambungan, termasuk
   mencoba jenis transisi lain saat kursor di atas pilihannya). Berhenti saat Putar, seek, ganti panel, atau klik
   pratinjau.
 - **Caption**: dirender di DOM dengan font yang sama dengan ekspor; pemenggalan baris memakai

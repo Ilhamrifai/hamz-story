@@ -494,3 +494,14 @@ punya `KITCHEN_LOOK` sendiri yang meminta kebalikannya, dan `PAINTED_LOOK` tetap
 Gerak 2D buatan AI paling halus saat aksinya sedikit, utuh, dan pelan dengan kamera diam. Karena itu satu segmen berisi 2 sampai 3 shot
 sekitar 3 sampai 4 detik (`cookingMaxShots` 3), bukan montase cepat, dan kedipan serta garis yang bergetar disebut di blok MOTION agar
 dihindari. Gaya tetap dideskripsikan lewat tekniknya tanpa menyebut studio, sama seperti suasana lain.
+
+## Bunyi transisi mengikuti sambungan, bukan aset video
+
+Transisi geser dan zoom mendapat whoosh dari `shared/motionSound.ts`, mulai pada awal klip berikutnya seperti aturan gambar.
+Pudar, potong langsung, dan klip terakhir tetap hening. File perpustakaan didahulukan; whoosh bawaan disiapkan meski proyek
+baru berisi satu gambar supaya perubahan transisi tidak perlu membuka ulang editor. Tidak ada permintaan AI tambahan.
+
+Kunci edit `transition:<clipId>:<nextClipId>` menjaga perubahan volume, waktu, dan penghapusan tetap melekat pada pasangan klip.
+Duplikasi proyek memetakan kedua ID. Pratinjau biasa, percobaan transisi, timeline, dan ekspor memakai daftar bunyi yang sama;
+whoosh gerak video yang sudah berada di sambungan mencegah bunyi ganda. Saklar transisi hanya mematikan bunyi sambungan,
+sedangkan saklar Efek suara otomatis tetap mematikan seluruh bunyi otomatis.

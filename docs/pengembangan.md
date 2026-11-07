@@ -28,6 +28,8 @@ Electron 44 mengunduh programnya saat pertama dipakai. Kalau `node_modules/elect
 | `npm run typecheck` | TypeScript untuk main+preload+shared (`tsconfig.node.json`) dan renderer+shared (`tsconfig.web.json`) |
 | `node scripts/check-audio-mix.cjs` | regresi offline envelope pratinjau vs sampel FFmpeg, trim/sumber, overlap, Shorts dan render efek dalam kelompok/jendela; tanpa API |
 | `node scripts/check-audio-editor.cjs` | setelah build: dev harness Electron 1180×720 dengan dialog native tiruan, impor/geser/trim/split/hapus efek, persistensi, duplikasi dan ekspor MP4; data sementara |
+| `node scripts/check-transition-sound.cjs` | jadwal whoosh antarklip, durasi, mute, edit/hapus, deduplikasi, perpustakaan dan cadangan sintetis; tanpa API |
+| `node scripts/check-transition-sound-ui.cjs` | setelah build: Electron 1180×720, audition bersuara tanpa memindah playhead, sakelar, edit/duplikasi, dua kali buka aplikasi dan ekspor MP4 memakai bunyi bawaan/perpustakaan; data sementara |
 | `node scripts/check-affiliate.cjs` | regresi offline brief/prompt jualan, token picker dan file foto asli, batas/urutan referensi, pemasangan foto per gambar, rekomendasi gerak, durasi/target Flow dan perlindungan perubahan sumber; tanpa kredit |
 | `node scripts/check-video-creative.cjs` | regresi offline menu gerak video, target gambar, perlindungan edit, dan kegagalan AI/simpan (tanpa API/kredit) |
 | `node scripts/check-video-selection.cjs` | regresi offline rekomendasi klip, ID pilihan, duplikasi, hasil AI tidak valid, dan perlindungan klip yang sudah punya video |

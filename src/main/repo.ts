@@ -439,8 +439,9 @@ export function duplicateProject(id: string): ProjectSummary {
       ...(e.affiliate ? { affiliate: { ...e.affiliate, productAssetIds: e.affiliate.productAssetIds?.map((id) => mapId(id)!).filter(Boolean), referenceVideoAssetId: mapId(e.affiliate.referenceVideoAssetId ?? null) ?? undefined } } : {}),
       musicAssetId: mapId(e.musicAssetId),
       soundEffects: e.soundEffects?.map((s) => ({ ...s, assetId: mapId(s.assetId) ?? s.assetId })),
-      // Edits are keyed "videoAssetId:cueId", and the copy's videos have new ids.
+      // Both video events and transition joints refer to ids replaced in the copy.
       ...(e.motionSound?.edits ? { motionSound: { ...e.motionSound, edits: Object.fromEntries(Object.entries(e.motionSound.edits).map(([key, edit]) => {
+        if (key.startsWith('transition:')) return [key.split(':').map((part, i) => i ? mapId(part) ?? part : part).join(':'), edit]
         const colon = key.indexOf(':')
         return [`${mapId(key.slice(0, colon)) ?? key.slice(0, colon)}${key.slice(colon)}`, edit]
       })) } } : {}),

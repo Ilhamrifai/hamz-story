@@ -24,7 +24,7 @@ import { timecode } from '../../../lib/format'
 import { shotStyles } from '../../../lib/shots'
 import { useProject } from '../../../store/project'
 import { saveShots } from '../ClipShots'
-import { auditionWindow, itemAt, updateOverlay, useAudition, useOverlayUi, usePlayback, type TimelineItem } from './engine'
+import { auditionWindow, itemAt, updateOverlay, useAudition, useOverlayUi, usePlayback, useTransitionSoundAudition, type TimelineItem } from './engine'
 import { transitionStyles } from './transitionStyle'
 
 function hexA(hex: string, a: number): string {
@@ -423,7 +423,7 @@ export function Player({
   const [clock, setClock] = useState(0)
   const stage = useRef<HTMLDivElement>(null)
 
-  // An audition loops a part of the timeline here only; the playhead and the audio do not move.
+  // An audition loops here only; narration, music and the real playhead do not move.
   useEffect(() => {
     if (!audition) return
     let raf = 0
@@ -437,6 +437,7 @@ export function Player({
   const win = audition ? auditionWindow(audition, items) : null
   const viewT = audition && win ? win.from + ((Math.max(0, clock - audition.startedAt) / 1000) % Math.max(0.1, win.to - win.from)) : t
   const viewPlaying = audition && win ? true : playing
+  useTransitionSoundAudition(audition, viewT, items, editor, assets, total)
   const [box, setBox] = useState({ w: 800, h: 450 })
   const ratio = aspect === '9:16' ? 9 / 16 : 16 / 9
 

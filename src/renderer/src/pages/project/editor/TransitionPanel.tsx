@@ -2,7 +2,7 @@ import { useEffect, type ReactNode } from 'react'
 import { Play } from 'lucide-react'
 import { TRANSITIONS, TRANSITION_MAX_SEC, TRANSITION_MIN_SEC, transitionSecOf } from '@shared/motion'
 import type { Clip, TransitionId } from '@shared/types'
-import { Button, cx } from '../../../components/ui'
+import { Button, Switch, cx } from '../../../components/ui'
 import { clipNumber } from '../../../lib/format'
 import { useProject } from '../../../store/project'
 import { useAudition } from './engine'
@@ -22,7 +22,8 @@ function Section({ title, children, className }: { title: string; children: Reac
  * it is open the preview loops that joint, so every pick, hover and length change can be seen right away.
  */
 export function TransitionPanel({ clip, next, index }: { clip: Clip; next: Clip; index: number }) {
-  const { clips, updateClip } = useProject()
+  const { clips, project, updateClip, updateEditor } = useProject()
+  const motionSound = project?.editor.motionSound
   const start = useAudition((s) => s.start)
   const trying = useAudition((s) => (s.audition?.kind === 'transition' && s.audition.override ? s.audition.override.transition : null))
   const seconds = transitionSecOf(clip)
@@ -99,6 +100,18 @@ export function TransitionPanel({ clip, next, index }: { clip: Clip; next: Clip;
           <p className="text-xs leading-relaxed text-muted">Transisi berjalan di awal klip berikutnya, jadi panjang video tidak berubah.</p>
         </Section>
       )}
+      <Section title="Bunyi transisi">
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-[13px] font-medium">Bunyi transisi otomatis</span>
+          <Switch label="Bunyi transisi otomatis" on={!motionSound?.transitionOff} disabled={!!motionSound?.off}
+            onChange={(on) => updateEditor({ motionSound: { ...motionSound, transitionOff: !on } })} />
+        </div>
+        <p className="text-xs leading-relaxed text-muted">
+          {motionSound?.off ? 'Aktifkan Efek suara otomatis di tab Musik untuk mendengar bunyi transisi.'
+            : 'Whoosh mengikuti transisi geser dan zoom di semua sambungan. Pudar dan potong langsung tetap tenang. File perpustakaan dipakai kalau tersedia; folder kosong memakai bunyi bawaan.'}
+        </p>
+        <p className="text-xs leading-relaxed text-muted">Volume, waktu, dan hapus per bunyi bisa kamu atur di track Efek suara. Bunyi mengikuti sambungan saat klip dipindah dan ikut diekspor.</p>
+      </Section>
       <Section title="Pratinjau" className="border-b-0">
         <div className="flex flex-wrap gap-2">
           <Button size="sm" icon={<Play className="size-4" />} onClick={() => preview()}>

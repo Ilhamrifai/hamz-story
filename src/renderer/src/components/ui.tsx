@@ -154,16 +154,17 @@ export function Badge({ tone = 'draft', children, className }: { tone?: Tone; ch
   )
 }
 
-export function Switch({ on, onChange, label }: { on: boolean; onChange: (v: boolean) => void; label: string }) {
+export function Switch({ on, onChange, label, disabled = false }: { on: boolean; onChange: (v: boolean) => void; label: string; disabled?: boolean }) {
   return (
     <button
       type="button"
       role="switch"
       aria-checked={on}
       aria-label={label}
+      disabled={disabled}
       onClick={() => onChange(!on)}
       className={cx(
-        'flex h-7 w-[46px] shrink-0 items-center rounded-full border-[1.5px] border-ink p-[3px] transition-colors',
+        'flex h-7 w-[46px] shrink-0 items-center rounded-full border-[1.5px] border-ink p-[3px] transition-colors disabled:cursor-not-allowed disabled:opacity-50',
         on ? 'justify-end bg-accent' : 'justify-start bg-line'
       )}
     >

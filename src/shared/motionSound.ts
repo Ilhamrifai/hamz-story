@@ -1,6 +1,7 @@
 import type { CartoonPlan } from './cartoon'
 import { toolBeats } from './cartoonActing'
 import type { MotionKey, MotionLayer, MotionProperty, MotionScene } from './motionScene'
+import { transitionSecOf } from './motion'
 import { clipCaptionWords, clipShots, usesShots } from './timeline'
 import type { Asset, Clip, EditorSettings, MotionSoundEdit, SoundEffect } from './types'
 
@@ -356,7 +357,19 @@ function playedVideos(clip: Clip, assets: Record<string, Asset>): { asset: Asset
   })
 }
 
-/** Everything that plays on the effects track: what the user added, plus the sounds of the motion videos on screen. */
+/** Transition starts at the incoming clip, just like Player and the export's xfade. Fades and cuts stay quiet. */
+export function transitionSoundCues(clips: Clip[]): { key: string; kind: MotionSoundKind; atMs: number; durationMs: number }[] {
+  let atMs = 0
+  return clips.flatMap((clip, i) => {
+    atMs += clip.durationMs
+    const next = clips[i + 1]
+    if (!next || (clip.transition !== 'slideleft' && clip.transition !== 'zoomin')) return []
+    const durationMs = Math.round(Math.min(transitionSecOf(clip) * 1000, clip.durationMs, next.durationMs))
+    return durationMs > 0 ? [{ key: `transition:${clip.id}:${next.id}`, kind: 'whoosh' as const, atMs, durationMs }] : []
+  })
+}
+
+/** Everything on the effects track, shared by playback, audition and export. */
 export function allSoundEffects(editor: Pick<EditorSettings, 'soundEffects' | 'motionSound'>, clips: Clip[], assets: Record<string, Asset>): SoundEffect[] {
   const manual = editor.soundEffects ?? []
   if (editor.motionSound?.off) return manual
@@ -430,6 +443,21 @@ export function allSoundEffects(editor: Pick<EditorSettings, 'soundEffects' | 'm
       }
     }
     clipStart += clip.durationMs
+  }
+  if (!editor.motionSound?.transitionOff) for (const cue of transitionSoundCues(clips)) {
+    const sounds = soundsFor(cue.kind)
+    const sound = sounds[hashOf(cue.key) % (sounds.length || 1)]
+    const edit = edits[cue.key]
+    if (!sound || edit?.removed) continue
+    // A video can already open with a whoosh; avoid stacking another one on that same visual event.
+    if (derived.some((e) => Math.abs(e.startMs - cue.atMs) < 120 && assets[e.assetId]?.meta.motionSound === cue.kind)) continue
+    const durationMs = Math.min(sound.durationMs!, cue.durationMs)
+    derived.push({
+      id: `auto:${cue.key}`, assetId: sound.id, startMs: Math.max(0, cue.atMs + (edit?.shiftMs ?? 0)),
+      inMs: edit?.inMs ?? 0, durationMs: edit?.durationMs ?? durationMs, volumeDb: edit?.volumeDb ?? VOLUME_DB[cue.kind],
+      fadeInMs: edit?.fadeInMs ?? 10, fadeOutMs: edit?.fadeOutMs ?? Math.min(60, durationMs / 3),
+      auto: { key: cue.key, baseMs: cue.atMs }
+    })
   }
   return [...manual, ...derived]
 }

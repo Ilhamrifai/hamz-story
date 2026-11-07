@@ -84,7 +84,10 @@ function cuesFromSpecification(path: string): MotionSoundCue[] {
  */
 export async function prepareMotionSounds(projectId: string): Promise<void> {
   const kinds = new Set<MotionSoundKind>()
-  for (const asset of getBundle(projectId).assets) {
+  const bundle = getBundle(projectId)
+  // Prepare even for quiet joints: picking or auditioning a slide must work without reopening the editor.
+  if (bundle.clips.length) kinds.add('whoosh')
+  for (const asset of bundle.assets) {
     if (asset.kind !== 'video') continue
     let cues = asset.meta.motionSounds
     // An empty list is checked again: cut-out renders were once stored that way, before their scenes could be scored.

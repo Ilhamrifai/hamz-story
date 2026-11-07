@@ -151,7 +151,7 @@ export function SoundEffectsPanel({ total }: { total: number }) {
         <span className="text-[13px] font-medium">Efek suara otomatis</span>
         <Switch label="Efek suara otomatis" on={!motionSound?.off} onChange={(on) => { select(null); updateEditor({ motionSound: { ...motionSound, off: !on } }) }} />
       </div>
-      <p className="text-xs leading-relaxed text-muted">{motionSound?.off ? 'Bunyi gerak tidak terdengar dan tidak ikut diekspor.' : `${autoCount} bunyi mengikuti gerak video dan ikut bergeser bersama klipnya. Kamu bisa menggeser, mengubah volume, atau menghapusnya satu per satu.`}</p>
+      <p className="text-xs leading-relaxed text-muted">{motionSound?.off ? 'Bunyi gerak dan transisi tidak terdengar dan tidak ikut diekspor.' : `${autoCount} bunyi mengikuti gerak video dan transisi antarklip. Kamu bisa menggeser, mengubah volume, atau menghapusnya satu per satu.`}</p>
       {!motionSound?.off && Object.keys(motionSound?.edits ?? {}).length > 0 && <Button size="sm" className="self-start" onClick={() => { select(null); updateEditor({ motionSound: { ...motionSound, edits: {} } }) }}>Kembalikan bunyi otomatis</Button>}
       {waitingVideos > 0 && <>
         <p className="text-xs leading-relaxed text-muted">{waitingVideos} video di timeline belum punya bunyi. AI melihat cuplikan tiap video untuk mencari kejadiannya, satu permintaan per video memakai model AI aktif.</p>

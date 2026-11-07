@@ -90,6 +90,21 @@ async function main() {
     }
     assert.equal(await render({ ...bundle, project: { id: 'test', editor: {} } }, 1, work, { progress() {} }), null)
   })
+  await check('transition audio export follows the same shared schedule and fades as playback, including mute', async () => {
+    const clips = [{ id:'a', durationMs:1000, transition:'slideleft', transitionMs:400, motionType:'camera', shots:[] },
+      { id:'b', durationMs:1000, transition:'cut', transitionMs:400, motionType:'camera', shots:[] }]
+    const bank = { tone:{ ...assets.tone, meta:{ motionSound:'whoosh' } } }
+    const bundle = { project:{ id:'test', editor:{} }, clips, assets:Object.values(bank) }
+    const effects = allSoundEffects({}, clips, bank)
+    assert.equal(effects.length, 1)
+    const output = await render(bundle, 2, work, { signal:new AbortController().signal, progress(){} })
+    const samples = decode(path.join(work, output)), span = core.soundEffectSpan(effects[0], 40000, 2)
+    for (const t of [.8, 1.005, 1.1, 1.35, 1.39, 1.5]) {
+      const expected = .1 * Math.pow(10, span.volumeDb / 20) * core.audioEnvelope(span, t)
+      assert(Math.abs(samples.readFloatLE(Math.round(t*48000)*4)-expected)<.00003, `transition sample at ${t}`)
+    }
+    assert.equal(await render({ ...bundle, project:{ id:'test', editor:{ motionSound:{ transitionOff:true } } } }, 2, work, { progress(){} }), null)
+  })
   console.log(`${checks} audio checks passed; ${work}`)
 }
 main().catch(e => { console.error(e); process.exitCode = 1 })
