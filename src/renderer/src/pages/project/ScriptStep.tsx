@@ -282,8 +282,8 @@ export function ScriptStep() {
             <div className="flex flex-col gap-0.5">
               <span className="text-sm font-semibold">Visual kreatif</span>
               <span className="text-[13px] text-ink-2">
-                AI boleh mengubah sebagian adegan jadi gambar perbandingan, peta, atau diagram dengan label teks singkat. Cocok untuk video edukasi dan
-                sejarah. Teksnya paling rapi dengan model gambar yang pandai menulis, seperti GPT Image atau Nano Banana.
+                AI boleh mengubah sebagian adegan jadi gambar penjelas berlabel singkat, misalnya perbandingan, peta, diagram, skala ukuran, garis waktu, gunung es, atau papan investigasi. Cocok untuk video edukasi, sejarah, dan misteri.
+                Teksnya paling rapi dengan model gambar yang pandai menulis, seperti GPT Image atau Nano Banana.
               </span>
             </div>
           </div>

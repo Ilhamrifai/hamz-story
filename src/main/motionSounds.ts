@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { readCartoonPlan } from '@shared/cartoon'
 import { readMotionScene } from '@shared/motionScene'
-import { MOTION_SOUND_LABELS, cartoonSoundCues, motionSceneSoundCues, type MotionSoundCue, type MotionSoundKind, type SynthSoundKind } from '@shared/motionSound'
+import { MOTION_SOUND_LABELS, TRANSITION_SOUND_KINDS, cartoonSoundCues, motionSceneSoundCues, type MotionSoundCue, type MotionSoundKind, type SynthSoundKind } from '@shared/motionSound'
 import { isSynthKind, libraryEntryFor } from '@shared/soundLibrary'
 import { emit } from './events'
 import { assetAbsPath } from './paths'
@@ -86,7 +86,7 @@ export async function prepareMotionSounds(projectId: string): Promise<void> {
   const kinds = new Set<MotionSoundKind>()
   const bundle = getBundle(projectId)
   // Prepare even for quiet joints: picking or auditioning a slide must work without reopening the editor.
-  if (bundle.clips.length) kinds.add('whoosh')
+  if (bundle.clips.length) for (const kind of TRANSITION_SOUND_KINDS) kinds.add(kind)
   for (const asset of bundle.assets) {
     if (asset.kind !== 'video') continue
     let cues = asset.meta.motionSounds

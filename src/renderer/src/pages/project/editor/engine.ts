@@ -4,7 +4,7 @@ import { captionWordsOf, timelineChunks, type CaptionChunk } from '@shared/capti
 import { transitionSecOf } from '@shared/motion'
 import { audioEnvelope, soundEffectSpan, type AudioSpan } from '@shared/audioMix'
 import { duckDbAt, type DuckPoint } from '@shared/ducking'
-import { allSoundEffects } from '@shared/motionSound'
+import { TRANSITION_SOUNDS, allSoundEffects } from '@shared/motionSound'
 import { clipCaptionWords, clipShots, usesShots, voiceSpan, type ShotSpan } from '@shared/timeline'
 import type { Asset, Clip, EditorSettings, Overlay, SoundEffect, TransitionId } from '@shared/types'
 import { useProject } from '../../../store/project'
@@ -110,12 +110,13 @@ export function useTransitionSoundAudition(audition: Audition | null, t: number,
     const clips = items.map((it) => it.clip.id === audition.clipId && audition.override ? { ...it.clip, ...audition.override } : it.clip)
     const i = clips.findIndex((c) => c.id === audition.clipId)
     const next = clips[i + 1]
-    if (i < 0 || !next || !['slideleft', 'zoomin'].includes(clips[i].transition)) return []
+    const kind = i < 0 ? null : TRANSITION_SOUNDS[clips[i].transition]
+    if (!next || !kind) return []
     const key = `transition:${clips[i].id}:${next.id}`
     return allSoundEffects(editor, clips, assets).flatMap((e) => {
       const asset = assets[e.assetId]
       // A video event may replace the generated joint cue to avoid two whooshes at the same moment.
-      const joint = e.auto?.key === key || (e.auto && asset?.meta.motionSound === 'whoosh' && Math.abs(e.startMs - items[i + 1].start * 1000) < 120)
+      const joint = e.auto?.key === key || (e.auto && asset?.meta.motionSound === kind && Math.abs(e.startMs - items[i + 1].start * 1000) < 120)
       const span = joint && asset ? soundEffectSpan(e, asset.durationMs, total) : null
       return span ? [{ effect: e, asset, span }] : []
     })

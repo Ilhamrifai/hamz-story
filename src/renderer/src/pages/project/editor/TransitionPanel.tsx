@@ -1,6 +1,7 @@
 import { useEffect, type ReactNode } from 'react'
-import { Play } from 'lucide-react'
+import { Play, Volume2 } from 'lucide-react'
 import { TRANSITIONS, TRANSITION_MAX_SEC, TRANSITION_MIN_SEC, transitionSecOf } from '@shared/motion'
+import { MOTION_SOUND_LABELS, TRANSITION_SOUNDS } from '@shared/motionSound'
 import type { Clip, TransitionId } from '@shared/types'
 import { Button, Switch, cx } from '../../../components/ui'
 import { clipNumber } from '../../../lib/format'
@@ -74,6 +75,12 @@ export function TransitionPanel({ clip, next, index }: { clip: Clip; next: Clip;
                 </span>
                 <span className={cx('text-sm', on && 'font-semibold')}>{t.label}</span>
                 <span className="text-xs leading-snug text-muted">{TRANSITION_NOTES[t.id]}</span>
+                {TRANSITION_SOUNDS[t.id] && (
+                  <span className="flex items-center gap-1 text-[11px] font-medium text-ink-2">
+                    <Volume2 className="size-3" />
+                    {MOTION_SOUND_LABELS[TRANSITION_SOUNDS[t.id]!]}
+                  </span>
+                )}
               </button>
             )
           })}
@@ -108,7 +115,7 @@ export function TransitionPanel({ clip, next, index }: { clip: Clip; next: Clip;
         </div>
         <p className="text-xs leading-relaxed text-muted">
           {motionSound?.off ? 'Aktifkan Efek suara otomatis di tab Musik untuk mendengar bunyi transisi.'
-            : 'Whoosh mengikuti transisi geser dan zoom di semua sambungan. Pudar dan potong langsung tetap tenang. File perpustakaan dipakai kalau tersedia; folder kosong memakai bunyi bawaan.'}
+            : 'Geser dan zoom berbunyi whoosh, celup hitam bass dalam, kilat putih kilat, dan lingkaran pop, di semua sambungan. Pudar dan potong langsung tetap tenang. File perpustakaan dipakai kalau tersedia; folder kosong memakai bunyi bawaan.'}
         </p>
         <p className="text-xs leading-relaxed text-muted">Volume, waktu, dan hapus per bunyi bisa kamu atur di track Efek suara. Bunyi mengikuti sambungan saat klip dipindah dan ikut diekspor.</p>
       </Section>

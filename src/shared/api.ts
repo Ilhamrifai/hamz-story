@@ -107,7 +107,7 @@ export interface StudioApi {
     /** The same for every clip with several pictures. */
     allPictures(projectId: string, keepFirst: boolean): Promise<PicturesResult>
     /**
-     * Redesigns a clip's picture 1 as an explainer picture with a few words ("auto": the AI picks comparison, map or
+     * Redesigns a clip's picture 1 as an explainer picture with a few words ("auto": the AI picks the explainer layout that fits, e.g. comparison, map or
      * diagram), or back to a plain scene with "scene", then draws it again.
      */
     creativeVisual(clipId: string, layout: VisualLayout | 'auto'): Promise<ProjectBundle>

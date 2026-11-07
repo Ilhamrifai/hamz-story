@@ -3,7 +3,7 @@ import { toolBeats } from './cartoonActing'
 import type { MotionKey, MotionLayer, MotionProperty, MotionScene } from './motionScene'
 import { transitionSecOf } from './motion'
 import { clipCaptionWords, clipShots, usesShots } from './timeline'
-import type { Asset, Clip, EditorSettings, MotionSoundEdit, SoundEffect } from './types'
+import type { Asset, Clip, EditorSettings, MotionSoundEdit, SoundEffect, TransitionId } from './types'
 
 // Sounds belong to the video file, not to a timeline position: a rendered motion has fixed events, so its cues follow the
 // clip through moves, trims, splits and version changes without anything being rewritten. Preview and export both read
@@ -357,15 +357,34 @@ function playedVideos(clip: Clip, assets: Record<string, Asset>): { asset: Asset
   })
 }
 
+/**
+ * The sound of each transition. A fade and a cut stay quiet: a whoosh on a calm fade sounds busy, and a hard cut is meant
+ * to feel abrupt. The dips and the iris get a hit instead of a sweep, matching how they look.
+ */
+export const TRANSITION_SOUNDS: Record<TransitionId, MotionSoundKind | null> = {
+  fade: null,
+  cut: null,
+  slideleft: 'whoosh',
+  slideup: 'whoosh',
+  zoomin: 'whoosh',
+  fadeblack: 'subdrop',
+  fadewhite: 'flash',
+  circleopen: 'pop'
+}
+
+/** Every kind a transition can ask for, so the editor can switch transitions without waiting for a file. */
+export const TRANSITION_SOUND_KINDS = [...new Set(Object.values(TRANSITION_SOUNDS).filter((k): k is MotionSoundKind => k !== null))]
+
 /** Transition starts at the incoming clip, just like Player and the export's xfade. Fades and cuts stay quiet. */
 export function transitionSoundCues(clips: Clip[]): { key: string; kind: MotionSoundKind; atMs: number; durationMs: number }[] {
   let atMs = 0
   return clips.flatMap((clip, i) => {
     atMs += clip.durationMs
     const next = clips[i + 1]
-    if (!next || (clip.transition !== 'slideleft' && clip.transition !== 'zoomin')) return []
+    const kind = TRANSITION_SOUNDS[clip.transition]
+    if (!next || !kind) return []
     const durationMs = Math.round(Math.min(transitionSecOf(clip) * 1000, clip.durationMs, next.durationMs))
-    return durationMs > 0 ? [{ key: `transition:${clip.id}:${next.id}`, kind: 'whoosh' as const, atMs, durationMs }] : []
+    return durationMs > 0 ? [{ key: `transition:${clip.id}:${next.id}`, kind, atMs, durationMs }] : []
   })
 }
 
@@ -451,7 +470,8 @@ export function allSoundEffects(editor: Pick<EditorSettings, 'soundEffects' | 'm
     if (!sound || edit?.removed) continue
     // A video can already open with a whoosh; avoid stacking another one on that same visual event.
     if (derived.some((e) => Math.abs(e.startMs - cue.atMs) < 120 && assets[e.assetId]?.meta.motionSound === cue.kind)) continue
-    const durationMs = Math.min(sound.durationMs!, cue.durationMs)
+    // A whoosh is a sweep that belongs to the move; a hit (bass, flash, pop) needs its own tail or it sounds clipped.
+    const durationMs = cue.kind === 'whoosh' ? Math.min(sound.durationMs!, cue.durationMs) : sound.durationMs!
     derived.push({
       id: `auto:${cue.key}`, assetId: sound.id, startMs: Math.max(0, cue.atMs + (edit?.shiftMs ?? 0)),
       inMs: edit?.inMs ?? 0, durationMs: edit?.durationMs ?? durationMs, volumeDb: edit?.volumeDb ?? VOLUME_DB[cue.kind],

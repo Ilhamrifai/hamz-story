@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import {
   ArrowLeft,
   ArrowRight,
@@ -9,26 +9,34 @@ import {
   Columns2,
   Copy,
   Film,
+  Hash,
   Image as ImageIcon,
   Images,
+  Layers,
   MapIcon,
+  Milestone,
   Monitor,
   MoreHorizontal,
+  MountainSnow,
   Move,
   Pause,
   Pencil,
+  Pin,
   Play,
   Plus,
+  Puzzle,
   RefreshCw,
+  Ruler,
   Smartphone,
   Sparkles,
   Trash2,
+  Trophy,
   Upload,
   Volume2,
   Workflow
 } from 'lucide-react'
 import { gflowDuration, gflowModel } from '@shared/gflow'
-import { textLabels, type VisualLayout } from '@shared/layouts'
+import { VISUAL_LAYOUTS, textLabels, type VisualLayout } from '@shared/layouts'
 import { effectiveResolution, fitDuration, getImageModel, getVideoModel } from '@shared/higgsfield'
 import { CAMERA_PRESETS, MOTION_STRENGTHS, cropCss, isFocusPreset, shotCamera } from '@shared/motion'
 import { usesShots, type ShotSpan } from '@shared/timeline'
@@ -60,6 +68,20 @@ import { referenceTime } from '@shared/videoReference'
 import { FlowKitMenu } from './FlowKit'
 import { VideoClipPicker } from './VideoClipPicker'
 import { MediaVersions } from './MediaVersions'
+
+const LAYOUT_ICONS: Record<Exclude<VisualLayout, 'scene'>, ReactNode> = {
+  comparison: <Columns2 className="size-4" />,
+  map: <MapIcon className="size-4" />,
+  diagram: <Workflow className="size-4" />,
+  scale: <Ruler className="size-4" />,
+  timeline: <Milestone className="size-4" />,
+  bigNumber: <Hash className="size-4" />,
+  cutaway: <Layers className="size-4" />,
+  iceberg: <MountainSnow className="size-4" />,
+  exploded: <Puzzle className="size-4" />,
+  ranking: <Trophy className="size-4" />,
+  evidenceBoard: <Pin className="size-4" />
+}
 
 function slug(s: string): string {
   return (
@@ -561,11 +583,17 @@ function ClipPanel({ clip, index, total }: { clip: Clip; index: number; total: n
             {editPrompt ? 'Tutup prompt' : 'Edit prompt visual'}
           </Button>
           <Menu
+            width={290}
+            maxHeight={420}
             items={[
-              { label: 'Biar AI pilih', icon: <Sparkles className="size-4" />, run: () => void makeCreative('auto') },
-              { label: 'Perbandingan', icon: <Columns2 className="size-4" />, run: () => void makeCreative('comparison') },
-              { label: 'Peta', icon: <MapIcon className="size-4" />, run: () => void makeCreative('map') },
-              { label: 'Diagram', icon: <Workflow className="size-4" />, run: () => void makeCreative('diagram') },
+              { label: 'Biar AI pilih', hint: 'AI memilih tata letak yang paling pas dengan narasi.', icon: <Sparkles className="size-4" />, run: () => void makeCreative('auto') },
+              ...VISUAL_LAYOUTS.filter((l) => l.id !== 'scene').map((l) => ({
+                label: l.label,
+                hint: l.hint,
+                heading: l.id === 'comparison' ? 'Dasar' : l.id === 'scale' ? 'Ide unik' : undefined,
+                icon: LAYOUT_ICONS[l.id as Exclude<VisualLayout, 'scene'>],
+                run: () => void makeCreative(l.id)
+              })),
               ...(textLabels(clip.visualPrompt).length
                 ? [{ label: 'Adegan biasa (tanpa teks)', icon: <ImageIcon className="size-4" />, run: () => void makeCreative('scene') }]
                 : [])

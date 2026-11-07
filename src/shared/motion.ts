@@ -78,6 +78,10 @@ export const TRANSITIONS: { id: TransitionId; label: string; ffmpeg: string | nu
   { id: 'fade', label: 'Pudar', ffmpeg: 'fade' },
   { id: 'slideleft', label: 'Geser ke kiri', ffmpeg: 'slideleft' },
   { id: 'zoomin', label: 'Zoom tembus', ffmpeg: 'zoomin' },
+  { id: 'fadeblack', label: 'Celup hitam', ffmpeg: 'fadeblack' },
+  { id: 'fadewhite', label: 'Kilat putih', ffmpeg: 'fadewhite' },
+  { id: 'slideup', label: 'Geser ke atas', ffmpeg: 'slideup' },
+  { id: 'circleopen', label: 'Lingkaran membuka', ffmpeg: 'circleopen' },
   { id: 'cut', label: 'Potong langsung', ffmpeg: null }
 ]
 

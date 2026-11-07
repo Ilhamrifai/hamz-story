@@ -507,6 +507,7 @@ export function Player({
           )}
           {cur && <Frame key={cur.clip.id} item={cur} local={local} playing={viewPlaying} style={{ ...fx?.cur, zIndex: 1 }} />}
           {next && <Frame key={next.clip.id} item={next} local={0} playing={false} style={{ opacity: 0, zIndex: 0 }} />}
+          {fx?.veil && <div className="pointer-events-none absolute inset-0" style={{ ...fx.veil, zIndex: 3 }} />}
         </div>
         {editCrop && cur && !audition && <CropDrag item={cur} local={local} box={box} onClick={toggle} />}
         {/* Logos sit under the captions and overlay text sits above them, as in the export. */}

@@ -25,7 +25,7 @@ export interface CameraFocus {
   y: number
 }
 export type MotionStrength = 'halus' | 'sedang' | 'kuat'
-export type TransitionId = 'cut' | 'fade' | 'slideleft' | 'zoomin'
+export type TransitionId = 'cut' | 'fade' | 'slideleft' | 'zoomin' | 'fadeblack' | 'fadewhite' | 'slideup' | 'circleopen'
 export type CaptionStyleId = 'karaoke' | 'tebal' | 'minimal' | 'subtitle' | 'none'
 export type CaptionPosition = 'atas' | 'tengah' | 'bawah'
 export type CaptionSize = 'kecil' | 'sedang' | 'besar'

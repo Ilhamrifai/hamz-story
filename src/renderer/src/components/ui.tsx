@@ -294,29 +294,56 @@ export function ConfirmHost() {
 // ---------- popover menu ----------
 
 /** A small action menu. It opens in a floating layer, so cards with hidden overflow cannot cut it off. */
-export function Menu({ trigger, items }: { trigger: (open: () => void) => ReactNode; items: { label: string; icon?: ReactNode; danger?: boolean; run: () => void }[] }) {
+export interface MenuItem {
+  label: string
+  icon?: ReactNode
+  danger?: boolean
+  /** A short muted line under the label, for menus whose choices need a word of explanation. */
+  hint?: string
+  /** A group title shown above this item. */
+  heading?: string
+  run: () => void
+}
+
+export function Menu({
+  trigger,
+  items,
+  width = 210,
+  maxHeight = 320
+}: {
+  trigger: (open: () => void) => ReactNode
+  items: MenuItem[]
+  width?: number
+  maxHeight?: number
+}) {
   const [open, setOpen] = useState(false)
   const ref = useRef<HTMLDivElement>(null)
   return (
     <div ref={ref} className="relative inline-flex">
       {trigger(() => setOpen((o) => !o))}
-      <Popover anchor={ref} open={open} onClose={() => setOpen(false)} width={210} align="right" maxHeight={320} className="overflow-y-auto p-1">
+      <Popover anchor={ref} open={open} onClose={() => setOpen(false)} width={width} align="right" maxHeight={maxHeight} className="overflow-y-auto p-1">
         {items.map((it) => (
-          <button
-            key={it.label}
-            type="button"
-            onClick={() => {
-              setOpen(false)
-              it.run()
-            }}
-            className={cx(
-              'flex h-10 w-full shrink-0 items-center gap-2.5 rounded-xl px-3 text-left text-sm font-medium hover:bg-sand',
-              it.danger ? 'text-bad-ink' : 'text-ink'
-            )}
-          >
-            {it.icon}
-            {it.label}
-          </button>
+          <div key={it.label} className="flex shrink-0 flex-col">
+            {it.heading && <p className="px-3 pb-1 pt-2.5 text-[11px] font-semibold uppercase tracking-wide text-muted">{it.heading}</p>}
+            <button
+              type="button"
+              onClick={() => {
+                setOpen(false)
+                it.run()
+              }}
+              className={cx(
+                'flex w-full shrink-0 items-center gap-2.5 rounded-xl px-3 text-left text-sm font-medium hover:bg-sand',
+                it.hint ? 'py-2' : 'h-10',
+                it.danger ? 'text-bad-ink' : 'text-ink'
+              )}
+            >
+              {it.icon && <span className="shrink-0">{it.icon}</span>}
+              <span className="flex min-w-0 flex-col">
+                {it.label}
+                {it.hint && <span className="text-xs font-normal leading-snug text-muted">{it.hint}</span>}
+              </span>
+            </button>
+          </div>
         ))}
       </Popover>
     </div>

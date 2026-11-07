@@ -224,15 +224,21 @@ Mode `missing` hanya menyusun adegan yang naskahnya berubah sejak rencana terakh
 menyusun ulang semuanya. Pemeran lama tidak ditimpa; pemeran baru ditambahkan berdasarkan nama.
 
 **Visual kreatif** (`shared/layouts.ts`): gambar penjelas dengan sedikit teks, seperti perbandingan dua panel, peta
-berlabel, atau diagram. Ada dua jalan:
+berlabel, atau diagram. Selain tiga tata letak dasar itu ada delapan "ide unik": `scale` (skala ukuran dengan pembanding
+yang dikenal), `timeline`, `bigNumber`, `cutaway` (penampang), `iceberg`, `exploded` (urai bagian), `ranking` (podium),
+dan `evidenceBoard` (papan investigasi). Daftar `VISUAL_LAYOUTS` dipakai untuk enum skema rencana visual, aturan
+"kapan dipakai" di prompt, validasi IPC, dan menu Storyboard, jadi tata letak baru cukup ditambah di file itu (plus
+ikonnya di `LAYOUT_ICONS`, `StoryboardStep.tsx`). Setiap komposisi harus muat dalam satu gambar dengan paling banyak
+3 label, karena model gambar mulai salah eja atau mengarang tulisan begitu tata letak butuh lebih banyak teks.
+Ada dua jalan:
 
 - Sakelar *Visual kreatif* di langkah Naskah (`EditorSettings.creativeVisuals`). Rencana visual boleh memakai
   `layout` selain `scene` untuk paling banyak ±1 dari 4 adegan, tidak pernah dua berturut-turut, kalau narasinya
   membandingkan, menyebut tempat, atau menjelaskan proses atau angka. Kalau sakelar mati, aturannya tetap tanpa teks
   dan `layout`/`labels` diabaikan.
 - Tombol *Visual kreatif* per klip di Storyboard (IPC `story:creativeVisual`, `creativePicture` di `pictures.ts`):
-  menyusun ulang visual klip itu saja dengan tata letak pilihan (Biar AI pilih / Perbandingan / Peta / Diagram, atau
-  kembali ke adegan biasa), lalu gambar 1 dibuat ulang. Tombol ini berjalan walaupun sakelarnya mati.
+  menyusun ulang visual klip itu saja dengan tata letak pilihan (Biar AI pilih, tiga tata letak dasar, delapan ide unik,
+  atau kembali ke adegan biasa), lalu gambar 1 dibuat ulang. Tombol ini berjalan walaupun sakelarnya mati.
 
 Gambar penjelas mendapat dua baris tambahan di `visualPrompt`, jadi pengguna bisa mengedit labelnya:
 

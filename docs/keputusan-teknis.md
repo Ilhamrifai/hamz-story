@@ -497,8 +497,10 @@ dihindari. Gaya tetap dideskripsikan lewat tekniknya tanpa menyebut studio, sama
 
 ## Bunyi transisi mengikuti sambungan, bukan aset video
 
-Transisi geser dan zoom mendapat whoosh dari `shared/motionSound.ts`, mulai pada awal klip berikutnya seperti aturan gambar.
-Pudar, potong langsung, dan klip terakhir tetap hening. File perpustakaan didahulukan; whoosh bawaan disiapkan meski proyek
+Transisi geser dan zoom mendapat whoosh dari `shared/motionSound.ts` (celup hitam, kilat putih, dan lingkaran mendapat bass dalam,
+kilat, dan pop), mulai pada awal klip berikutnya seperti aturan gambar. Whoosh dipotong sepanjang transisinya karena ia sapuan
+yang menempel pada gerak, sedangkan bunyi hantaman diputar utuh karena ekornya yang membuatnya terdengar alami.
+Pudar, potong langsung, dan klip terakhir tetap hening. File perpustakaan didahulukan; semua bunyi transisi bawaan disiapkan meski proyek
 baru berisi satu gambar supaya perubahan transisi tidak perlu membuka ulang editor. Tidak ada permintaan AI tambahan.
 
 Kunci edit `transition:<clipId>:<nextClipId>` menjaga perubahan volume, waktu, dan penghapusan tetap melekat pada pasangan klip.

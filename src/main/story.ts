@@ -442,7 +442,7 @@ const VISUAL_SCHEMA = {
           transition: {
             type: 'string',
             enum: TRANSITION_IDS,
-            description: 'Transition into the next scene: fade for calm or time passing, cut for fast action, slideleft for a change of place, zoomin for a dramatic reveal.'
+            description: 'Transition into the next scene: fade for calm or time passing, cut for fast action, slideleft for a change of place, zoomin for a dramatic reveal, fadeblack for a time skip or the end of a chapter, fadewhite for a flashback or a sudden revelation, slideup for the next item in a list or a quick topic change, circleopen for revealing a new place or subject. Mostly cut and fade; the others only where they fit.'
           },
           layout: { type: 'string', enum: LAYOUT_IDS, description: 'Kind of picture: "scene" for a normal story image without text, or an explainer layout.' },
           labels: {
@@ -582,7 +582,7 @@ function textRules(creative: boolean, force: VisualLayout | 'auto' | undefined, 
     .join('; ')
   return [
     `7. Explainer pictures are allowed. Use layout "scene" (no text at all) for most scenes, and an explainer layout only where it makes the narration clearer: ${kinds}. Use them for at most about one scene in four, never for two scenes in a row.`,
-    `8. An explainer picture carries 1 to 3 labels in "labels": in ${lang}, at most 4 words each, written as they should appear (headers in capitals, e.g. "ZAMAN ES BIASA" and "BOLA SALJU PENUH"). The labels name what is shown; never put a whole sentence or the narration in the picture. Describe the picture itself in setting, action and framing as usual, and do not list text, letters or labels under "avoid". Its "motion" keeps the labels still and readable.`,
+    `8. An explainer picture carries 1 to 3 labels in "labels": in ${lang}, at most 4 words each, written as they should appear (headers in capitals, e.g. "ZAMAN ES BIASA" and "BOLA SALJU PENUH"). For "bigNumber" the first label is the number itself with its unit (e.g. "8.848 METER"), and for "ranking" the labels are the entries from first to third. The labels name what is shown; never put a whole sentence or the narration in the picture. Describe the picture itself in setting, action and framing as usual, and do not list text, letters or labels under "avoid". Its "motion" keeps the labels still and readable.`,
     ...(force
       ? [
           force === 'auto'

@@ -67,14 +67,17 @@ async function main() {
     'src/main/repo.ts': `export const getBundle=()=>globalThis.__transitionBundle;export const insertAsset=value=>{const a={...value,id:'asset-'+globalThis.__transitionBundle.assets.length};globalThis.__transitionBundle.assets.push(a);return a};export const updateAssetMeta=(id,meta)=>{globalThis.__transitionBundle.assets.find(a=>a.id===id).meta=meta};`,
     'src/main/events.ts': 'export const emit={asset:()=>{}};',
     'src/main/paths.ts': `export const assetAbsPath=(id,rel)=>${JSON.stringify(work)}+'/'+rel;`,
-    'src/main/soundLibrary.ts': `export const libraryFiles=()=>globalThis.__transitionFiles;export const copyLibrarySound=async()=>{globalThis.__transitionCopies++;return {rel:'sound-effects/library.wav',durationMs:600}};`
+    // Only the whoosh folder is filled, as when a user adds one file; the other transition kinds use the synth.
+    'src/main/soundLibrary.ts': `export const libraryFiles=entry=>entry.id==='whoosh'?globalThis.__transitionFiles:[];export const copyLibrarySound=async()=>{globalThis.__transitionCopies++;return {rel:'sound-effects/library.wav',durationMs:600}};`
   })
-  await check('opening an image-only editor prepares whoosh for later picks, without duplicate assets on concurrent calls', async () => {
+  await check('opening an image-only editor prepares every transition sound for later picks, without duplicate assets on concurrent calls', async () => {
     await Promise.all([main.prepareMotionSounds('p'), main.prepareMotionSounds('p')])
     const assets = global.__transitionBundle.assets
-    assert.equal(assets.length, 1); assert.equal(assets[0].meta.motionSound, 'whoosh')
-    assert(fs.existsSync(path.join(work, assets[0].localPath)))
-    assert.equal(fs.readFileSync(path.join(work, assets[0].localPath)).toString('ascii', 0, 4), 'RIFF')
+    assert.deepEqual(assets.map(a => a.meta.motionSound).sort(), [...core.TRANSITION_SOUND_KINDS].sort())
+    for (const a of assets) {
+      assert(fs.existsSync(path.join(work, a.localPath)))
+      assert.equal(fs.readFileSync(path.join(work, a.localPath)).toString('ascii', 0, 4), 'RIFF')
+    }
   })
   await check('refresh copies library sound once and removal restores the synthesized fallback', async () => {
     global.__transitionBundle.clips.push(clip('b', 'cut'))
@@ -83,14 +86,27 @@ async function main() {
     assert.equal(global.__transitionCopies, 1)
     global.__transitionBundle.clips[0].transition = 'slideleft'
     const assets = () => Object.fromEntries(global.__transitionBundle.assets.map(a => [a.id, a]))
-    assert.equal(core.allSoundEffects({}, global.__transitionBundle.clips, assets())[0].assetId, 'asset-1')
+    const whoosh = source => global.__transitionBundle.assets.find(a => a.meta.motionSound === 'whoosh' && !!a.meta.motionSoundSource === source).id
+    assert.equal(core.allSoundEffects({}, global.__transitionBundle.clips, assets())[0].assetId, whoosh(true))
     global.__transitionFiles = []
     await main.prepareMotionSounds('p')
-    assert.equal(core.allSoundEffects({}, global.__transitionBundle.clips, assets())[0].assetId, 'asset-0')
+    assert.equal(core.allSoundEffects({}, global.__transitionBundle.clips, assets())[0].assetId, whoosh(false))
     global.__transitionFiles = [{ key: 'installed', name: 'Whoosh.wav' }]
     await main.prepareMotionSounds('p')
     assert.equal(global.__transitionCopies, 1)
-    assert.equal(core.allSoundEffects({}, global.__transitionBundle.clips, assets())[0].assetId, 'asset-1')
+    assert.equal(core.allSoundEffects({}, global.__transitionBundle.clips, assets())[0].assetId, whoosh(true))
+  })
+  await check('the new transitions get their own hit, while fades and cuts stay quiet', async () => {
+    const assets = Object.fromEntries(global.__transitionBundle.assets.map(a => [a.id, a]))
+    const kinds = ['fadeblack', 'fadewhite', 'circleopen', 'slideup', 'fade', 'cut'].map(t => {
+      const pair = [clip('x', t), clip('y', 'cut')]
+      const effect = core.allSoundEffects({}, pair, assets)[0]
+      return effect ? assets[effect.assetId].meta.motionSound : null
+    })
+    assert.deepEqual(kinds, ['subdrop', 'flash', 'pop', 'whoosh', null, null])
+    // A hit keeps its tail instead of being cut to the 0.4-second transition.
+    const bass = core.allSoundEffects({}, [clip('x', 'fadeblack'), clip('y', 'cut')], assets)[0]
+    assert.equal(bass.startMs, 3000); assert.equal(bass.durationMs, assets[bass.assetId].durationMs)
   })
   console.log(`${checks} transition sound checks passed; ${work}`)
 }
