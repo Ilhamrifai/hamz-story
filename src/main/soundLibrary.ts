@@ -114,7 +114,7 @@ export async function useLibrarySound(projectId: string, entryId: string, name: 
   if (!copied) throw new Error('File bunyi ini tidak bisa dibaca atau isinya hening.')
   const existing = getBundle(projectId).assets.find((a) => a.localPath === copied.rel && a.meta.soundEffect && !a.meta.motionSound)
   if (existing) return existing
-  const asset = insertAsset({ projectId, kind: 'audio', provider: 'local', prompt: `${entry.label}: ${file.name}`, localPath: copied.rel, durationMs: copied.durationMs, meta: { soundEffect: true } })
+  const asset = insertAsset({ projectId, kind: 'audio', provider: 'local', prompt: `${entry.label}: ${file.name}`, localPath: copied.rel, durationMs: copied.durationMs, meta: { soundEffect: true, soundKind: entry.kinds[0] } })
   emit.asset(asset)
   return asset
 }

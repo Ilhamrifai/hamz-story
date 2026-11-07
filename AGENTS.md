@@ -32,6 +32,7 @@ src/
     pictures.ts    susun alur beberapa gambar dalam satu klip, lalu gambar ulang
     cooking.ts     format Masak Anime: rencana segmen, rantai frame terakhir ke video berikutnya
     geo.ts         format Peta geografi: narasi + prompt peta per segmen, 10 ide; videonya memakai rantai cooking.ts
+    critic.ts      kritikus AI independen untuk video motion (rubrik di shared/critic.ts)
     videoSounds.ts cari bunyi video AI (puncak gerak + model), pakai suara asli video
     soundLibrary.ts file bunyi milik pengguna per jenis efek (daftarnya di shared/soundLibrary.ts)
     generation.ts  gambar/video Higgsfield, lembar karakter, TTS per klip, estimasi kredit
@@ -59,7 +60,8 @@ docs/              dokumentasi pengembang
 1. **Pratinjau dan ekspor harus sama.** Semua aturan yang memengaruhi gambar atau suara final ditulis sekali di
    `src/shared/` lalu dipakai pratinjau (renderer) dan ekspor (main):
    `motion.ts` (gerak kamera, transisi), `captions.ts` (gaya, font, pemenggalan baris caption),
-   `timeline.ts` (potongan suara/musik, kata caption per klip), `overlays.ts`, `higgsfield.ts`.
+   `timeline.ts` (potongan suara/musik, kata caption per klip), `ducking.ts` (kapan dan seberapa musik dikecilkan),
+   `overlays.ts`, `higgsfield.ts`.
    Jangan menghitung ulang aturan itu di satu sisi saja.
 2. **Kunci API milik pengguna (BYOK).** Kunci hanya disimpan terenkripsi lewat `secrets.ts`, hanya dikirim ke
    layanannya masing-masing, dan tidak pernah dicetak ke log, error, atau file.

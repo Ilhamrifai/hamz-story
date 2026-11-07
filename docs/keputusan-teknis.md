@@ -393,7 +393,10 @@ Klip contohnya 5 detik dengan 5 shot (0,9, 0,8, 1,4, 1,4 detik, lalu shot kelima
 adegan FFmpeg. Karena itu satu segmen berisi sekitar 1,1 sampai 1,6 detik per shot (`wildShotRange`, 5 sampai 7 shot untuk 8 detik),
 dan potongannya jatuh tepat di benturan aksi (cipratan, kelapa pecah, golok jatuh). Potongan keras menyembunyikan perpindahan tempat,
 jadi shot di dalam segmen boleh pindah dari rawa ke pohon kelapa ke tunggul kayu. Yang harus sama hanya shot terakhir satu segmen dan
-shot pertama segmen berikutnya, karena segmen berikutnya mulai dari frame terakhir.
+shot pertama segmen berikutnya, karena segmen berikutnya mulai dari frame terakhir. Shot pertama tiap segmen setelah yang pertama
+juga harus beraksi di framing frame sambungan itu: tanpa aturan ini Veo pernah langsung meminta close-up ikan dari frame tumpukan
+bumbu, sehingga aksi menyisik ikan terjadi di atas bumbu. Mengurangi jumlah shot (4 sampai 5 per 8 detik, subjek disebut lebih dulu)
+pernah dicoba dan ditolak: aksinya jadi kaku dan tangan jarang terlihat bekerja, jadi ritme 1 sampai 1,5 detik tetap dipakai.
 
 ## Prompt Flow selalu diketik satu baris
 
@@ -432,3 +435,62 @@ kalau suaranya lebih panjang.
 
 Prompt peta melarang teks, label, dan angka di layar karena huruf buatan model video hampir selalu rusak. Nama tempat ditampilkan
 lewat caption dari narasi. Prompt juga tidak menyebut nama channel, merek, atau produk peta, dengan alasan yang sama seperti Masak Anime.
+
+## Akting kartun lewat transformasi kartu, bukan gambar baru
+
+Squash, stretch dan condong tokoh Motion kartun 3D dihitung oleh `cartoonActing` dari rencana dan waktu saja, lalu dipasang
+sebagai skala dan rotasi mesh kartu di sekitar kaki. Gambar tokohnya tidak berubah, sehingga cache gambar per pose tetap
+berlaku dan render tidak melambat. Pratinjau dan ekspor memanggil fungsi yang sama dengan waktu yang sama. Lebar mengikuti
+kebalikan akar tinggi supaya volume badan terasa tetap. Benturan hanya menggepengkan tokoh yang dituju efek, atau semua tokoh
+kalau ia subjek shot atau satu-satunya tokoh, karena guncangan kamera tidak menyebut siapa yang kena.
+
+## Nilai kritikus dari panggilan model yang terpisah
+
+Penyusun adegan tidak menilai hasilnya sendiri. Di make-short, penilaian sendiri rata-rata dua poin lebih tinggi daripada
+kritikus baru. Kritikus menerima tersangka hasil ukur untuk dicek, bukan sebagai fakta, karena deteksi lompatan bisa salah
+pada potongan yang disengaja di animasi kode. Waktu narasinya masih perkiraan rata, jadi nilai "narasi tampil di layar"
+bersifat kasar.
+
+## Periksa ulang video menghapus edit bunyi otomatisnya
+
+Id bunyi otomatis dibuat dari jenis dan urutannya (`thud-1`, `chain-1`), dan edit disimpan per `videoAssetId:cueId`. Daftar baru dari
+pemeriksaan ulang bisa memakai id yang sama untuk kejadian lain, sehingga edit lama akan pindah ke bunyi yang salah. Karena itu
+`analyzeProjectVideoSounds(projectId, true)` mengembalikan id video yang diperiksa, dan panel menghapus edit milik video itu saja. Video
+yang memutar suara aslinya (`ownAudioOf`) tidak ikut diperiksa ulang, karena bunyi sintetis hanya akan menumpuk di atasnya.
+
+## Pengecilan musik memakai satu kurva untuk pratinjau dan ekspor
+
+Dulu pratinjau mengalikan musik dengan 0,35 saat narasi terdengar, sedangkan ekspor memakai `sidechaincompress` yang kedalamannya
+mengikuti keras-pelan suara. Hasil ekspor jadi tidak sama dengan yang didengar di editor. Sekarang `shared/ducking.ts` menghitung kurva
+dB dari posisi narasi dan efek suasana di timeline. Pratinjau membaca nilainya per frame (`duckDbAt`), dan ekspor memakai kurva yang
+sama sebagai ekspresi `volume` sesudah `adelay`, sehingga `t` sama dengan waktu timeline.
+
+Ekspresinya ditulis sebagai jumlah perubahan kemiringan (`c*max(0,t-tk)`), bukan `if()` bersarang, supaya panjangnya sebanding dengan
+jumlah titik dan tidak terlalu dalam. Proyek uji 10 menit dengan 1.200 titik tetap tepat (selisih di bawah 0,001 dB). `asetnsamples=n=240`
+membuat FFmpeg menghitung volume tiap 5 ms. Dengan blok bawaan sekitar 21 ms, turunan 0,15 detik meleset sekitar 1,4 dB.
+
+Jeda antar kalimat yang kurang dari 1 detik tetap ditahan turun, karena naik-turun di setiap jeda membuat musik terdengar memompa.
+Hanya jenis suasana yang panjang (`AMBIENCE_KINDS`) yang memicu pengecilan. Efek pendek seperti whoosh atau pop tidak memicunya, sama
+seperti keputusan sebelumnya bahwa efek transisi tidak boleh dianggap narator.
+
+## Suasana Laut Masak Anime memakai aturan montase Dari alam
+
+Suasana Laut & pantai (`seaCooking`) hanya mengganti latar, bunyi, contoh tangkapan, dan alat penyesuaian. Jumlah shot, potongan di
+benturan aksi, dan aturan sambungan antar-segmen memakai fungsi yang sama dengan Dari alam (`isFastCut`, `fastCutPlanRules`), sehingga
+perbaikan ritme yang pernah ditemukan di Dari alam tidak perlu ditulis dua kali.
+
+Aturan ASMR bersama (`asmrCraft`) mengikuti pola video makanan tanpa suara di feed pendek: gerak di detik pertama, satu momen memuaskan di
+setiap segmen, satu bunyi per aksi, dan pengungkapan tekstur di akhir. Bunyi ditulis di teks aksi karena Flow sering mengembalikan video
+tanpa audio, dan teks aksi tetap menjadi petunjuk bagi model video yang membuat suara. Baris QUALITY menyebut kerusakan yang biasa muncul
+pada video masak buatan AI (jari, alat yang berubah bentuk, potongan yang menyatu lagi), bukan menambah gaya. `PAINTED_LOOK` sengaja tidak
+diubah, karena migrasi menyimpan salinan bekunya untuk klip lama.
+
+## Suasana Dapur hujan memakai gaya sendiri, bukan PAINTED_LOOK
+
+Frame contoh pengguna memakai garis rata, warna datar dengan satu bayangan, dan latar tajam. `PAINTED_LOOK` meminta macro, kedalaman
+ruang sempit, kilap, cahaya lembut, dan grain film, yang menarik model ke tampilan render. Karena itu suasana Dapur hujan (`kitchenCooking`)
+punya `KITCHEN_LOOK` sendiri yang meminta kebalikannya, dan `PAINTED_LOOK` tetap tidak diubah demi salinan beku di migrasi.
+
+Gerak 2D buatan AI paling halus saat aksinya sedikit, utuh, dan pelan dengan kamera diam. Karena itu satu segmen berisi 2 sampai 3 shot
+sekitar 3 sampai 4 detik (`cookingMaxShots` 3), bukan montase cepat, dan kedipan serta garis yang bergetar disebut di blok MOTION agar
+dihindari. Gaya tetap dideskripsikan lewat tekniknya tanpa menyebut studio, sama seperti suasana lain.

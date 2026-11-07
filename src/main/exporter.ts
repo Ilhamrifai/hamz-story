@@ -27,6 +27,7 @@ import { getStyle } from '@shared/styles'
 import { getVoiceFx } from '@shared/voiceFx'
 import { audioFadeFilters, musicFades, soundEffectLanes } from '@shared/audioMix'
 import { allSoundEffects } from '@shared/motionSound'
+import { duckPoints, duckVolumeExpr, musicDuckSpans, soundKindOf } from '@shared/ducking'
 import { SHOT_FADE_SEC, clipCaptionWords, clipShots, musicSpan, usesShots, voiceSpan } from '@shared/timeline'
 import { anchorOffset, contrastColor, overlayEnd, sceneLabelOverlays, textEffects } from '@shared/overlays'
 import type { Asset, CameraFocus, Clip, ExportOptions, ImageOverlay, Job, ProjectBundle, TextOverlay } from '@shared/types'
@@ -814,19 +815,27 @@ async function renderProject(ctx: TaskCtx, projectId: string, opts: ExportOption
       const len = span.endSec - span.startSec
       const delay = Math.round(span.startSec * 1000)
       const fades = audioFadeFilters({ ...span, ...musicFades(bundle.project.editor, len) })
+      // The preview's dip curve, applied after adelay so its t is timeline time, in 5 ms frames so a ramp moves smoothly. It replaced a sidechain compressor, whose
+      // depth followed the voice's loudness and so never matched what the preview played.
+      const assets = Object.fromEntries(bundle.assets.map((a) => [a.id, a]))
+      const duck = duckVolumeExpr(duckPoints(musicDuckSpans({
+        voices: segs.flatMap((s) => {
+          const audio = assetOf(bundle, s.clip.audioAssetId)
+          const vs = audio ? voiceSpan(s.clip, audio.durationMs ?? UNKNOWN_AUDIO_MS) : null
+          return vs && vs.playMs > 0 ? [{ start: s.start + vs.startMs / 1000, end: s.start + (vs.startMs + vs.playMs) / 1000 }] : []
+        }),
+        effects: soundEffectLanes(allSoundEffects(bundle.project.editor, bundle.clips, assets), assets, total).flat()
+          .map(({ effect, span }) => ({ start: span.startSec, end: span.endSec, kind: assets[effect.assetId] ? soundKindOf(assets[effect.assetId]) : null })),
+        duckVoice: opts.duckMusic,
+        duckAmbience: opts.duckAmbience ?? bundle.project.editor.duckAmbience ?? true
+      })))
       args.push('-stream_loop', '-1', '-i', assetAbsPath(projectId, music.localPath))
       graph.push(
-        `[${inputIndex}:a]aresample=48000,aformat=channel_layouts=stereo,atrim=start=${span.inSec.toFixed(3)},asetpts=PTS-STARTPTS,atrim=0:${len.toFixed(3)},volume=${bundle.project.editor.musicVolumeDb}dB${fades.length ? `,${fades.join(',')}` : ''}${delay ? `,adelay=${delay}|${delay}` : ''}[mus]`
+        `[${inputIndex}:a]aresample=48000,aformat=channel_layouts=stereo,atrim=start=${span.inSec.toFixed(3)},asetpts=PTS-STARTPTS,atrim=0:${len.toFixed(3)},volume=${bundle.project.editor.musicVolumeDb}dB${fades.length ? `,${fades.join(',')}` : ''}${delay ? `,adelay=${delay}|${delay}` : ''}${duck ? `,asetnsamples=n=240,volume=volume='${duck}':eval=frame` : ''}[mus]`
       )
       inputIndex++
       if (aout) {
-        if (opts.duckMusic) {
-          graph.push('[voice]asplit=2[v1][v2]')
-          graph.push('[mus][v2]sidechaincompress=threshold=0.02:ratio=8:attack=20:release=500[duck]')
-          graph.push('[v1][duck]amix=inputs=2:normalize=0:dropout_transition=0[mix]')
-        } else {
-          graph.push('[voice][mus]amix=inputs=2:normalize=0:dropout_transition=0[mix]')
-        }
+        graph.push('[voice][mus]amix=inputs=2:normalize=0:dropout_transition=0[mix]')
         aout = '[mix]'
       } else aout = '[mus]'
     }

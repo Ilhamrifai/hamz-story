@@ -933,6 +933,13 @@ function MusicTab({ total }: { total: number }) {
             </div>
             <Switch on={e.duckMusic} onChange={(v) => updateEditor({ duckMusic: v })} label="Kecilkan musik saat narasi" />
           </div>
+          <div className="flex items-center gap-3">
+            <div className="flex-1">
+              <p className="text-sm font-semibold">Kecilkan saat efek suasana</p>
+              <p className="text-[13px] text-muted">Musik turun saat suasana pelabuhan, bawah air, angin, hujan, mesin, atau air deras terdengar. Efek pendek seperti whoosh tidak memicunya.</p>
+            </div>
+            <Switch on={e.duckAmbience ?? true} onChange={(v) => updateEditor({ duckAmbience: v })} label="Kecilkan musik saat efek suasana" />
+          </div>
           <FadeControl label="Fade masuk musik" value={e.musicFadeInMs ?? 0} onChange={(musicFadeInMs) => updateEditor({ musicFadeInMs })} />
           <FadeControl label="Fade keluar musik" value={e.musicFadeOutMs ?? 2000} onChange={(musicFadeOutMs) => updateEditor({ musicFadeOutMs })} />
           <p className="text-xs leading-relaxed text-muted">Fade mengikuti awal dan akhir potongan musik di timeline. Durasi fade otomatis dibatasi jika potongannya lebih pendek.</p>

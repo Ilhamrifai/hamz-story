@@ -4,6 +4,7 @@ import { overlayEnd } from '@shared/overlays'
 import { musicSpan } from '@shared/timeline'
 import { musicFades, soundEffectLanes, soundEffectSpan } from '@shared/audioMix'
 import { removeSoundEffect } from '@shared/motionSound'
+import { duckPoints, musicDuckSpans, soundKindOf } from '@shared/ducking'
 import { confirmDialog, cx } from '../../components/ui'
 import { clipNumber, errorText } from '../../lib/format'
 import { useVoiceFxUrls } from '../../lib/useVoiceFx'
@@ -19,6 +20,7 @@ import {
   usePlaybackEngine,
   useSoundEffectUi,
   useTimeline,
+  voiceWindow,
   type TimelineItem
 } from './editor/engine'
 import { INSPECTOR_TABS, Inspector, type InspectorTab } from './editor/Inspector'
@@ -46,6 +48,12 @@ export function EditorStep() {
     const span = asset?.kind === 'audio' ? soundEffectSpan(e, asset.durationMs, total) : null
     return span && asset ? [{ id: e.id, asset, span, auto: !!e.auto }] : []
   }), [allEffects, assets, total])
+  const duckCurve = useMemo(() => duckPoints(musicDuckSpans({
+    voices: items.flatMap((it) => { const w = voiceWindow(it); return w && w.to > w.from ? [{ start: w.from, end: w.to }] : [] }),
+    effects: effects.map((e) => ({ start: e.span.startSec, end: e.span.endSec, kind: soundKindOf(e.asset) })),
+    duckVoice: project?.editor.duckMusic ?? true,
+    duckAmbience: project?.editor.duckAmbience ?? true
+  })), [items, effects, project?.editor.duckMusic, project?.editor.duckAmbience])
   // Renders from before motion sounds existed, and copies that arrived without the sound files, catch up here.
   const projectId = project?.id
   useEffect(() => {
@@ -66,7 +74,7 @@ export function EditorStep() {
     total,
     music,
     project?.editor.musicVolumeDb ?? -18,
-    project?.editor.duckMusic ?? true,
+    duckCurve,
     project?.editor.voiceVolumeDb ?? 0,
     musicRange,
     musicFades(project?.editor ?? {}, musicRange ? musicRange.endSec - musicRange.startSec : 0),

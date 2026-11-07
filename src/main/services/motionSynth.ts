@@ -148,7 +148,17 @@ const RECIPES: Record<SynthSoundKind, () => Float32Array> = {
     return render(1.5, (t) => attack(t, 0.004) * (decay(t, 0.5) * Math.sin(sweep(t, 115, 32, 0.35)) + 0.35 * decay(t, 0.18) * low(noise(), 260 + 900 * decay(t, 0.12))))
   },
   pop: () => render(0.14,(t) => attack(t, 0.001) * decay(t, 0.03) * Math.sin(sweep(t, 980, 280, 0.022))),
-  tick: () => render(0.07, (t) => attack(t, 0.0005) * decay(t, 0.009) * Math.sin(2 * Math.PI * 2100 * t))
+  tick: () => render(0.07, (t) => attack(t, 0.0005) * decay(t, 0.009) * Math.sin(2 * Math.PI * 2100 * t)),
+  rasp: () => {
+    // A saw stroke: bright noise chopped by the teeth passing, swelling and fading over one push.
+    const noise = noiseFrom(89), high = highpass(), low = lowpass()
+    return render(0.32, (t) => Math.sin(Math.PI * Math.min(1, t / 0.32)) * (0.55 + 0.45 * Math.sin(2 * Math.PI * 38 * t)) * low(high(noise(), 1800), 6500))
+  },
+  knock: () => {
+    // A hammer blow: a short pitched knock with a little ring.
+    const noise = noiseFrom(97), low = lowpass()
+    return render(0.3, (t) => decay(t, 0.05) * Math.sin(sweep(t, 620, 300, 0.01)) + 0.25 * decay(t, 0.12) * Math.sin(2 * Math.PI * 1860 * t) + 0.5 * decay(t, 0.012) * low(noise(), 3000))
+  }
 }
 
 function finish(samples: Float32Array): Float32Array {

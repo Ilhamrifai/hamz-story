@@ -1,4 +1,5 @@
 import type { CartoonPlan } from './cartoon'
+import { toolBeats } from './cartoonActing'
 import type { MotionKey, MotionLayer, MotionProperty, MotionScene } from './motionScene'
 import { clipCaptionWords, clipShots, usesShots } from './timeline'
 import type { Asset, Clip, EditorSettings, MotionSoundEdit, SoundEffect } from './types'
@@ -7,10 +8,11 @@ import type { Asset, Clip, EditorSettings, MotionSoundEdit, SoundEffect } from '
 // clip through moves, trims, splits and version changes without anything being rewritten. Preview and export both read
 // them through allSoundEffects, and the renderer can keep editing while a render finishes in the background.
 
-export const SYNTH_SOUND_KINDS = ['thud', 'burst', 'splash', 'puff', 'stars', 'ring', 'notes', 'creak', 'step1', 'step2', 'whoosh', 'flash', 'shock', 'pop', 'tick', 'chop', 'sizzle', 'bubble', 'crackle', 'scan', 'beep', 'subdrop'] as const
+export const SYNTH_SOUND_KINDS = ['thud', 'burst', 'splash', 'puff', 'stars', 'ring', 'notes', 'creak', 'step1', 'step2', 'whoosh', 'flash', 'shock', 'pop', 'tick', 'chop', 'sizzle', 'bubble', 'crackle', 'scan', 'beep', 'subdrop', 'rasp', 'knock'] as const
 export type SynthSoundKind = (typeof SYNTH_SOUND_KINDS)[number]
 /** Sounds beyond the synth: they play only when the user's sound library has a file for them. */
-export const LIBRARY_SOUND_KINDS = ['riser', 'click', 'typing', 'buzz', 'shatter', 'clang', 'boing', 'slide', 'thunder', 'wind', 'rain', 'gasp', 'laugh', 'applause', 'paper', 'shutter', 'pour', 'scrape', 'drone', 'glitch', 'alarm', 'plane', 'ship'] as const
+export const LIBRARY_SOUND_KINDS = ['riser', 'click', 'typing', 'buzz', 'shatter', 'clang', 'boing', 'slide', 'thunder', 'wind', 'rain', 'gasp', 'laugh', 'applause', 'paper', 'shutter', 'pour', 'scrape', 'drone', 'glitch', 'alarm', 'plane', 'ship',
+  'chain', 'strain', 'sparks', 'engine', 'wake', 'underwater', 'lapping', 'harbor', 'brake'] as const
 export const MOTION_SOUND_KINDS = [...SYNTH_SOUND_KINDS, ...LIBRARY_SOUND_KINDS] as const
 export type MotionSoundKind = SynthSoundKind | (typeof LIBRARY_SOUND_KINDS)[number]
 
@@ -30,17 +32,19 @@ export interface MotionSoundCue {
 
 export const MOTION_SOUND_LABELS: Record<MotionSoundKind, string> = {
   thud: 'Dentuman', burst: 'Ledakan kecil', splash: 'Cipratan', puff: 'Kepulan', stars: 'Denting bintang', ring: 'Lonceng', notes: 'Nada',
-  creak: 'Derit', step1: 'Langkah kaki', step2: 'Langkah kaki', whoosh: 'Whoosh', flash: 'Kilat', shock: 'Kaget', pop: 'Pop', tick: 'Tik', chop: 'Pisau memotong', sizzle: 'Desis minyak', bubble: 'Air mendidih', crackle: 'Api kayu',
+  creak: 'Derit', step1: 'Langkah kaki', step2: 'Langkah kaki', whoosh: 'Whoosh', flash: 'Kilat', shock: 'Kaget', pop: 'Pop', tick: 'Tik', rasp: 'Gergaji', knock: 'Palu', chop: 'Pisau memotong', sizzle: 'Desis minyak', bubble: 'Air mendidih', crackle: 'Api kayu',
   riser: 'Riser', click: 'Klik', typing: 'Mengetik', buzz: 'Buzzer salah', shatter: 'Kaca pecah', clang: 'Logam', boing: 'Boing', slide: 'Peluit geser', thunder: 'Petir',
   wind: 'Angin', rain: 'Hujan', gasp: 'Terkesiap', laugh: 'Tawa', applause: 'Tepuk tangan', paper: 'Kertas', shutter: 'Rana kamera', pour: 'Menuang', scrape: 'Spatula',
-  scan: 'Pindai digital', beep: 'Bip radar', subdrop: 'Bass dalam', drone: 'Dengung latar', glitch: 'Glitch', alarm: 'Alarm', plane: 'Pesawat lewat', ship: 'Klakson kapal'
+  scan: 'Pindai digital', beep: 'Bip radar', subdrop: 'Bass dalam', drone: 'Dengung latar', glitch: 'Glitch', alarm: 'Alarm', plane: 'Pesawat lewat', ship: 'Klakson kapal',
+  chain: 'Rantai', strain: 'Logam tegang', sparks: 'Percikan logam', engine: 'Mesin kapal', wake: 'Air deras', underwater: 'Suasana bawah air', lapping: 'Ombak kecil', harbor: 'Suasana pelabuhan', brake: 'Decit rem'
 }
 
 /** Under the narrator: effects are mixed after music ducking, so nothing else makes room for the voice. */
 const VOLUME_DB: Record<MotionSoundKind, number> = {
-  thud: -11, burst: -12, splash: -13, puff: -17, stars: -16, ring: -15, notes: -18, creak: -18, step1: -25, step2: -25, whoosh: -19, flash: -17, shock: -16, pop: -15, tick: -18, chop: -14, sizzle: -18, bubble: -20, crackle: -22,
+  thud: -11, burst: -12, splash: -13, puff: -17, stars: -16, ring: -15, notes: -18, creak: -18, step1: -25, step2: -25, whoosh: -19, flash: -17, shock: -16, pop: -15, tick: -18, rasp: -17, knock: -14, chop: -14, sizzle: -18, bubble: -20, crackle: -22,
   riser: -17, click: -18, typing: -20, buzz: -16, shatter: -13, clang: -14, boing: -15, slide: -16, thunder: -14, wind: -22, rain: -22, gasp: -16, laugh: -16, applause: -18, paper: -20, shutter: -17, pour: -18, scrape: -19,
-  scan: -20, beep: -19, subdrop: -12, drone: -24, glitch: -18, alarm: -20, plane: -18, ship: -18
+  scan: -20, beep: -19, subdrop: -12, drone: -24, glitch: -18, alarm: -20, plane: -18, ship: -18,
+  chain: -15, strain: -16, sparks: -18, engine: -21, wake: -20, underwater: -24, lapping: -22, harbor: -25, brake: -16
 }
 
 /** A video's own sound is the whole soundtrack in a format without a narrator. */
@@ -77,6 +81,7 @@ export function cartoonSoundCues(plan: CartoonPlan): MotionSoundCue[] {
         last = f.expr
       }
     }
+    for (const a of shot.actors) if (a.mode === 'saw' || a.mode === 'hammer') for (const at of toolBeats(a.mode, shot.start, shot.end)) add(a.mode === 'saw' ? 'rasp' : 'knock', at)
     // Everyone shares one stride clock, so one stream of steps fits every walker in the shot.
     const walks = shot.actors.flatMap((a) => {
       if (a.mode === 'march') return [[shot.start, shot.end]]
@@ -282,6 +287,30 @@ const ANALYZED_PROVIDERS = new Set(['higgsfield', 'gflow', 'local'])
 /** Footage has no plan to read, so its cues come from looking at it. An empty list means looked at, nothing to sound. */
 export function videoNeedsSounds(asset: Asset): boolean {
   return asset.kind === 'video' && asset.provider !== null && ANALYZED_PROVIDERS.has(asset.provider) && asset.meta.motionSounds === undefined
+}
+
+/**
+ * Footage on the timeline whether or not it was looked at, for a recheck after new library folders. A video playing its own
+ * soundtrack is left out: looking again would only add synthesized sounds on top of it.
+ */
+export function footageToRecheck(clips: Clip[], assets: Record<string, Asset>): Asset[] {
+  const own = new Set(Object.values(assets).flatMap((a) => (a.meta.ownAudioOf ? [a.meta.ownAudioOf] : [])))
+  const found = new Map<string, Asset>()
+  for (const clip of clips) for (const { asset } of playedVideos(clip, assets)) {
+    if (asset.kind === 'video' && asset.provider !== null && ANALYZED_PROVIDERS.has(asset.provider) && !own.has(asset.localPath)) found.set(asset.id, asset)
+  }
+  return [...found.values()]
+}
+
+/**
+ * Footage on the timeline that plays its own soundtrack. Left out of a recheck by default, but the user may ask for library
+ * and built-in sounds on top of it (a splash or a sizzle the generator mixed too quietly).
+ */
+export function footageWithOwnAudio(clips: Clip[], assets: Record<string, Asset>): Asset[] {
+  const own = new Set(Object.values(assets).flatMap((a) => (a.meta.ownAudioOf ? [a.meta.ownAudioOf] : [])))
+  const found = new Map<string, Asset>()
+  for (const clip of clips) for (const { asset } of playedVideos(clip, assets)) if (asset.kind === 'video' && own.has(asset.localPath)) found.set(asset.id, asset)
+  return [...found.values()]
 }
 
 /** Only what actually plays: analyzing an unused version would spend the user's quota for nothing. */

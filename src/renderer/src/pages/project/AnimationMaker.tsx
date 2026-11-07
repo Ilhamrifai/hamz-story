@@ -13,6 +13,8 @@ import { useApp } from '../../store/app'
 import { isRunning, jobFor, useProject } from '../../store/project'
 import { flushShots, plannedSpans } from './ClipShots'
 import { MotionScenePanel } from './MotionScenePanel'
+import { CriticPanel } from './CriticPanel'
+import { withCritique, type Critique } from '@shared/critic'
 
 const pending = new Set<string>()
 const pendingIdeas = new Set<string>()
@@ -56,6 +58,16 @@ export function AnimationMaker({ clipId, shotId = null, open: controlledOpen, on
   const span = clip ? plannedSpans(clip, assets).find((s) => s.shotId === shotId) : undefined
   const durationMs = span ? (span.end - span.start) * 1000 : 0
   const currentVideo = shotId === null ? clip?.videoAssetId : clip?.shots.find((s) => s.id === shotId)?.videoAssetId
+
+  const directionField = useRef<HTMLTextAreaElement>(null)
+  // The field sits above the critique, out of view once the user scrolls down to read it, so it is brought back.
+  const applyFixes = (critique: Critique): void => {
+    setDirection((current) => withCritique(current, critique))
+    requestAnimationFrame(() => {
+      directionField.current?.scrollIntoView({ block: 'center', behavior: 'smooth' })
+      directionField.current?.focus()
+    })
+  }
   const editorial = requestEditorial || (!project?.editor.affiliate && project?.editor.explainer?.style === 'editorial')
   const structured = !requestEditorial && !project?.editor.affiliate && project?.editor.explainer?.style === 'cutout'
   const totalMs = clips.reduce((sum, c) => sum + c.durationMs, 0)
@@ -186,13 +198,14 @@ export function AnimationMaker({ clipId, shotId = null, open: controlledOpen, on
         {ideaError && <p role="alert" className="mt-2 rounded-lg bg-bad-soft px-3 py-2 text-sm text-bad-ink">{ideaError}</p>}
       </div>
       <Field label="Arahan animasi (opsional)">
-        <textarea aria-label="Arahan animasi" rows={3} maxLength={2000} value={direction} disabled={busy || running}
+        <textarea ref={directionField} aria-label="Arahan animasi" rows={3} maxLength={2000} value={direction} disabled={busy || running}
           onChange={(event) => setDirection(event.target.value)} className={`${inputCls} resize-y py-3 text-sm`}
           placeholder="Contoh: tampilkan partikel garam larut dalam air, beri panah dan label singkat, lalu perlihatkan perbedaannya." />
       </Field>
       {structured && open && <MotionScenePanel clipId={clipId} shotId={shotId} source={source} direction={direction} disabled={busy || running || recommending || referenceBlocked} onDraft={setDraft} />}
       {structured && draft && draft.direction !== direction && <p className="text-xs text-sun-ink">Arahan berubah. Klik Susun ulang dengan AI untuk menerapkannya ke layer.</p>}
       <p className="text-[13px] leading-relaxed text-muted">Durasi mengikuti bagian ini, maksimal 60 detik per bagian. Total video bisa lebih panjang. Buat narasi dulu agar gerak memakai waktu kata yang tersedia; tanpa suara, waktunya berupa perkiraan. Periksa label dan diagram hasil AI sebelum dipublikasikan.</p>
+      <CriticPanel assetId={currentVideo} disabled={busy || running || recommending} onUseFixes={applyFixes} />
       {!!currentVideo && !busy && <p className="text-[13px] text-ink-2">Hasil baru akan menjadi video aktif bagian ini. Video sebelumnya tetap tersimpan sebagai versi.</p>}
       {busy && <div className="flex flex-col gap-2" role="status">
         <div className="flex justify-between gap-3 text-sm"><span>{job?.provider === 'animation' ? job.message || 'Menunggu giliran render' : 'Menyiapkan animasi'}</span><span className="shrink-0 font-mono">{elapsed || '0:00'}</span></div>

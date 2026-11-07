@@ -5,7 +5,7 @@ import { Badge, Button } from '../components/ui'
 import { errorText } from '../lib/format'
 import { useApp } from '../store/app'
 
-const GROUP_LABELS: Record<string, string> = { transisi: 'Transisi', 'teks-dan-ui': 'Teks dan tombol', benturan: 'Benturan', kartun: 'Kartun', alam: 'Alam', manusia: 'Manusia', benda: 'Benda', masak: 'Masak', peta: 'Peta dan data' }
+const GROUP_LABELS: Record<string, string> = { transisi: 'Transisi', 'teks-dan-ui': 'Teks dan tombol', benturan: 'Benturan', kartun: 'Kartun', alam: 'Alam', manusia: 'Manusia', benda: 'Benda', masak: 'Masak', peta: 'Peta dan data', kapal: 'Kapal dan laut', kendaraan: 'Kendaraan' }
 
 /** One row per effect, so filling the folders one download at a time shows what is still missing. */
 export function SoundLibrarySection() {

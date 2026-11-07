@@ -1,4 +1,4 @@
-import { COOKING_IMAGE_STYLE, COOKING_STYLE_ID, VILLAGE_COOKING_IMAGE_STYLE, VILLAGE_COOKING_STYLE_ID, WILD_COOKING_IMAGE_STYLE, WILD_COOKING_STYLE_ID } from './cooking'
+import { COOKING_IMAGE_STYLE, COOKING_STYLE_ID, KITCHEN_COOKING_IMAGE_STYLE, KITCHEN_COOKING_STYLE_ID, SEA_COOKING_IMAGE_STYLE, SEA_COOKING_STYLE_ID, VILLAGE_COOKING_IMAGE_STYLE, VILLAGE_COOKING_STYLE_ID, WILD_COOKING_IMAGE_STYLE, WILD_COOKING_STYLE_ID } from './cooking'
 import { GEO_IMAGE_STYLE, GEO_STYLE_ID } from './geo'
 
 export type StyleCategory = '2d' | '3d' | 'realistis'
@@ -149,6 +149,26 @@ export const VISUAL_STYLES: VisualStyle[] = [
     swatch: '#7FA27A',
     ink: '#1F1D1A',
     prompt: WILD_COOKING_IMAGE_STYLE,
+    characterHint: 'only hands, forearms or bare lower legs in a hand-painted anime look, never a face or a full person'
+  },
+  {
+    id: KITCHEN_COOKING_STYLE_ID,
+    name: 'Anime lukis dapur hujan',
+    category: '2d',
+    niche: 'Masak, ASMR, suasana tenang',
+    swatch: '#9AA7A0',
+    ink: '#1F1D1A',
+    prompt: KITCHEN_COOKING_IMAGE_STYLE,
+    characterHint: 'only hands with flat skin tones in a clean hand-drawn 2D anime look, never a face or a full person'
+  },
+  {
+    id: SEA_COOKING_STYLE_ID,
+    name: 'Anime lukis laut',
+    category: '2d',
+    niche: 'Masak, mancing, ASMR',
+    swatch: '#6FB7C9',
+    ink: '#1F1D1A',
+    prompt: SEA_COOKING_IMAGE_STYLE,
     characterHint: 'only hands, forearms or bare lower legs in a hand-painted anime look, never a face or a full person'
   },
   {

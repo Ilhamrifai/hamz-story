@@ -100,7 +100,7 @@ Penyusun cerita yang aktif (termasuk Claude langsung, tidak diganti diam-diam) m
 tokoh, tempat, benda, dan shot dengan kata framing, bukan koordinat kamera dan bukan kode. `readCartoonPlan`
 (`shared/cartoon.ts`) membatasi semua nilainya, di main dan sekali lagi di jendela render. Tokoh proyek disimpan di
 `animations/cartoon-cast.json` supaya tampilannya sama antarklip. Rencana per klip ada di
-`animations/<hash>.cartoon.json`; suara baru meregangkan waktunya (`retimeCartoonPlan`), naskah baru menandainya usang.
+`animations/<hash>.cartoon.json`; suara baru meregangkan waktunya (`retimeCartoonPlan`), naskah baru menandainya usang. Tokoh bisa diberi `mode` kerja (`saw`, `hammer`, `point`), `tilt` (condong badan atas, derajat) dan `hold` (barang di tangan); semuanya digambar engine, bukan dibangun AI dari kotak. Proyek dengan `editor.cartoon.look = 'classic'` menambah `CARTOON_CLASSIC_RULES` ke prompt dan memaksa kulit semua tokoh menjadi `CLASSIC_SKIN` setelah rencana dibaca.
 
 Mesinnya (`renderer/src/cartoon/`) memakai three.js dan postprocessing: tinta → blur lensa → bloom → tone map → grade.
 Pratinjau dan ekspor memakai kelas `CartoonEngine` yang sama. Ekspor (`services/cartoonRender.ts`) membuka
@@ -303,3 +303,12 @@ autoplay, supaya putaran dari pengguna terhitung sebagai view.
 
 `app:openExternal` hanya menerima URL `https://` dan membukanya di browser bawaan. Pakai ini untuk semua tautan
 ke luar (dokumentasi penyedia, channel YouTube, Suno, dan lainnya).
+
+## Kritikus video motion (`main/critic.ts`, `shared/critic.ts`)
+
+Tombol **Nilai video ini** di jendela Motion kartun 3D dan Animasi mengirim satu permintaan ke model AI aktif: sampai 24
+frame berlabel waktu (lebar paling besar 512 px), narasi dengan waktu perkiraan, rencana shot (untuk kartun) atau nama gaya,
+dan tersangka hasil ukur FFmpeg (`findPops`, `findStills`). Jawaban dibaca `readCritique`: kriteria yang hilang membuat
+penilaian gagal, nilai dibatasi 0 sampai 10, dan perbaikan dengan rentang waktu rusak dibuang. Hasilnya disimpan di
+`meta.critique` video itu. Lulus berarti empat kriteria pertama minimal 7 dan rata-rata minimal 8, seperti rubrik make-short.
+Kritikus tidak pernah berjalan otomatis, karena memakai kuota.

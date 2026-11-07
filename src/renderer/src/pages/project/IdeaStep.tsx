@@ -10,7 +10,7 @@ import { Select } from '../../components/Select'
 import { AffiliateBriefFields } from '../../components/AffiliateBriefFields'
 import { ProductPhotoPicker } from '../../components/ProductPhotoPicker'
 import { StylePicker } from '../../components/StylePicker'
-import { Button, Chip, Field, Segmented, confirmDialog, cx } from '../../components/ui'
+import { Button, Chip, Field, Segmented, confirmDialog, cx, Switch } from '../../components/ui'
 import { errorText } from '../../lib/format'
 import { useElapsed, useVisualsProgress } from '../../lib/progress'
 import { SavePresetButton } from './SavePresetButton'
@@ -295,7 +295,16 @@ export function IdeaStep() {
               : geo
               ? <p className="rounded-2xl border border-line bg-surface p-4 text-sm leading-relaxed text-ink-2"><span className="font-semibold text-ink">Peta geografi aktif.</span> AI menulis narasi dokumenter untuk {clipCount} adegan peta {segmentSec} detik: pembuka yang mengejutkan, konteks, twist, lalu penutup. Hanya adegan pertama yang dibuat dari gambar baru; adegan berikutnya mulai dari frame terakhir video sebelumnya. Nyalakan riset di atas supaya angka dan klaimnya bersumber.</p>
               : cartoon
-              ? <p className="rounded-2xl border border-line bg-surface p-4 text-sm leading-relaxed text-ink-2"><span className="font-semibold text-ink">Motion kartun 3D aktif.</span> Setelah naskah siap, buat adegannya di Storyboard. Gambarnya dirender di komputer ini, jadi tidak butuh pembuat gambar atau video AI.</p>
+              ? <div className="flex flex-col gap-3 rounded-2xl border border-line bg-surface p-4 text-sm leading-relaxed text-ink-2">
+                <p><span className="font-semibold text-ink">Motion kartun 3D aktif.</span> Setelah naskah siap, buat adegannya di Storyboard. Gambarnya dirender di komputer ini, jadi tidak butuh pembuat gambar atau video AI.</p>
+                <div className="flex items-start justify-between gap-3 border-t border-line pt-3">
+                  <span><span className="font-semibold text-ink">Gaya kartun klasik</span><br />Wajah putih bulat, kamera lebih dramatis, tokoh berpose dan membawa barang, spanduk slogan, dan caption satu kata. Tokohnya tetap ciptaan sendiri.</span>
+                  <Switch label="Gaya kartun klasik" on={project.editor.cartoon?.look === 'classic'} onChange={(on) => updateEditor(on
+                    // One white word at a time, about two thirds down the frame: the caption look of the style.
+                    ? { cartoon: { look: 'classic' }, captionStyle: 'tebal', captionWords: 1, captionPlace: { x: 0.5, y: 0.68 } }
+                    : { cartoon: {} })} />
+                </div>
+              </div>
               : <ExplainerOptions disabled={busy} onReferenceBusy={setReferenceBusy} />}
 
             {!cartoon && !chain && (!project.editor.explainer || project.editor.affiliate) && <div className="flex flex-col gap-2">

@@ -3,6 +3,7 @@ import type { FlowVideoFile } from './flowKit'
 import type { GeoIdea } from './geo'
 import type { MotionDraft } from './motionScene'
 import type { CartoonDraft } from './cartoon'
+import type { Critique } from './critic'
 import type { VisualLayout } from './layouts'
 import type { VideoCreativeMode } from './videoCreative'
 import type { MotionAdvice } from './motionAdvice'
@@ -212,8 +213,12 @@ export interface StudioApi {
     pickSoundEffect(projectId: string): Promise<Asset | null>
     /** Gives older motion videos their sounds and creates any sound file the project is missing. */
     prepareMotionSounds(projectId: string): Promise<void>
+    /** An independent model scores a finished motion video against a rubric; one request to the active model. */
+    critique(assetId: string): Promise<Critique>
     /** Looks at the footage on the timeline that have no sounds yet; one request to the active model per video. */
-    analyzeVideoSounds(projectId: string): Promise<{ videos: number; sounds: number; failed: number; error: string | null }>
+    /** `again` rechecks every video on the timeline, one AI request each; videoIds are the ones that got a new list. */
+    /** again: true rechecks every video; 'ownAudio' adds sounds on top of videos that play their own soundtrack. */
+    analyzeVideoSounds(projectId: string, again?: boolean | 'ownAudio'): Promise<{ videos: number; sounds: number; failed: number; error: string | null; videoIds: string[] }>
     /** A logo or watermark image for an overlay. */
     pickImage(projectId: string): Promise<Asset | null>
     /** The user's own image or video file as the clip's visual (or as its further picture `shotId`); null when canceled. */

@@ -10,6 +10,8 @@ import { errorText, secLabel } from '../../lib/format'
 import { useElapsed } from '../../lib/progress'
 import { useApp } from '../../store/app'
 import { isRunning, jobFor, useProject } from '../../store/project'
+import { CriticPanel } from './CriticPanel'
+import { withCritique, type Critique } from '@shared/critic'
 
 const FRAMING_LABEL = { wide: 'Lebar', full: 'Seluruh badan', medium: 'Setengah badan', closeup: 'Dekat', low: 'Dari bawah', aerial: 'Dari atas', insert: 'Detail benda' }
 const LIGHT_LABEL = { day: 'Siang', golden: 'Senja', night: 'Malam' }
@@ -106,6 +108,17 @@ export function CartoonMaker({ clipId, shotId = null, open, onClose }: { clipId:
   const elapsed = useElapsed(planning)
   const job = jobFor(jobs, 'video', { clipId, ...(shotId ? { shotId } : {}) })
   const running = isRunning(job) && job?.provider === 'animation'
+  const currentVideo = shotId === null ? clip?.videoAssetId : clip?.shots.find((s) => s.id === shotId)?.videoAssetId
+
+  const directionField = useRef<HTMLTextAreaElement>(null)
+  // The field sits above the critique, out of view once the user scrolls down to read it, so it is brought back.
+  const applyFixes = (critique: Critique): void => {
+    setDirection((current) => withCritique(current, critique))
+    requestAnimationFrame(() => {
+      directionField.current?.scrollIntoView({ block: 'center', behavior: 'smooth' })
+      directionField.current?.focus()
+    })
+  }
 
   useEffect(() => {
     if (!open) return
@@ -159,7 +172,7 @@ export function CartoonMaker({ clipId, shotId = null, open, onClose }: { clipId:
             </p>
           </div>
           <Field label="Arahan adegan (opsional)">
-            <textarea aria-label="Arahan motion" rows={2} maxLength={2000} value={direction} disabled={planning || running} onChange={(event) => setDirection(event.target.value)}
+            <textarea ref={directionField} aria-label="Arahan motion" rows={2} maxLength={2000} value={direction} disabled={planning || running} onChange={(event) => setDirection(event.target.value)}
               className={`${inputCls} resize-y py-3 text-sm`} placeholder="Contoh: latar pelabuhan senja, tokoh utama memakai topi merah, akhiri dengan semua orang kaget." />
           </Field>
           {error && <p role="alert" className="rounded-lg bg-bad-soft px-3 py-2 text-sm text-bad-ink">{error}</p>}
@@ -175,6 +188,7 @@ export function CartoonMaker({ clipId, shotId = null, open, onClose }: { clipId:
               ))}
             </div>
           </>}
+          <CriticPanel assetId={currentVideo} disabled={running || planning} onUseFixes={applyFixes} />
           {running && <div className="flex flex-col gap-2" role="status">
             <span className="text-sm">{job?.message || 'Menunggu giliran render'}</span>
             <Progress value={job?.progress ?? 0} />

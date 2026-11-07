@@ -119,9 +119,10 @@ Aturan edit (`renderer/src/pages/project/editor/Timeline.tsx`):
    - caption + teks overlay lewat filter `ass` (libass) dengan `fontsdir` berisi font bawaan;
    - audio: setiap suara `atrim` (potongan) → fade pendek kalau terpotong akhir klip → `volume` → `adelay`
      (posisi), lalu `amix`; musik `-stream_loop -1` → `atrim` mulai di `musicIn` → panjang → `volume` → fade
-     masuk/keluar → `adelay`; turunkan musik saat narasi dengan `sidechaincompress`; `loudnorm` −14 LUFS (opsional).
+     masuk/keluar → `adelay` → kurva pengecilan dari `shared/ducking.ts` sebagai ekspresi `volume` (blok 5 ms), sama dengan
+     yang diterapkan pratinjau: −9 dB saat narasi, −7 dB saat efek suasana; `loudnorm` −14 LUFS (opsional).
      Efek suara dirender terpisah dalam jendela 30 detik dan maksimal 8 input per proses, lalu dicampur setelah
-     ducking musik; efek tidak memicu ducking. Offset sumber dan fase fade tetap sama saat melewati batas jendela.
+     ducking musik; hanya efek suasana yang memicu ducking, efek pendek tidak. Offset sumber dan fase fade tetap sama saat melewati batas jendela.
    - Efek suara narator (`EditorSettings.voiceFx`, `src/shared/voiceFx.ts` + `src/main/voiceFx.ts`): Natural, Jernih,
      Podcast, Dramatis. Setiap rekaman suara dirender sekali oleh FFmpeg (EQ, kompresor, `alimiter`) ke
      `projects/<id>/fx/<assetId>-<efek>-v<VOICE_FX_VERSION>.wav`. Ekspor memakai file itu sebagai input suara, dan

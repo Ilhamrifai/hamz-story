@@ -227,6 +227,10 @@ export function attachDevHarness(win: BrowserWindow): void {
     hardwareEncoding?: boolean
     /** For main "export": sharpen pictures with Real-ESRGAN (when installed). */
     upscale?: boolean
+    /** For main "export": mix options (default on); a level check turns loudnorm off, since it moves levels. */
+    normalizeAudio?: boolean
+    duckMusic?: boolean
+    duckAmbience?: boolean
     /** For main "import": a file the user would pick in the import dialog, for clip `clip` (0-based) of the demo. */
     file?: string
     kind?: 'image' | 'video'
@@ -329,8 +333,9 @@ export function attachDevHarness(win: BrowserWindow): void {
             writeSrt: true,
             uploadKit: true,
             upscale: step.upscale ?? false,
-            normalizeAudio: true,
-            duckMusic: true,
+            normalizeAudio: step.normalizeAudio ?? true,
+            duckMusic: step.duckMusic ?? true,
+            duckAmbience: step.duckAmbience,
             folder: step.exportTo ?? app.getPath('temp')
           })
         }

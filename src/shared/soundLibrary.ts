@@ -51,6 +51,8 @@ export const SOUND_LIBRARY: SoundLibraryEntry[] = [
   entry('manusia', 'laugh', 'Tawa orang', 'crowd laugh, audience laughter', 2, 'people laughing'),
   entry('manusia', 'applause', 'Tepuk tangan', 'applause, crowd clapping', 2, 'people applauding'),
   entry('benda', 'creak', 'Derit pintu', 'door creak, wood creak', 2),
+  entry('benda', 'rasp', 'Gergaji', 'hand saw, sawing, hacksaw metal', 1),
+  entry('benda', 'knock', 'Palu', 'hammer hit, hammering nail', 1),
   entry('benda', 'paper', 'Kertas', 'paper rustle, page flip', 2, 'paper moving or a page turning'),
   entry('benda', 'shutter', 'Rana kamera', 'camera shutter', 2, 'a photo being taken'),
   entry('masak', 'chop', 'Pisau memotong', 'knife chopping, cutting board', 1),
@@ -66,7 +68,16 @@ export const SOUND_LIBRARY: SoundLibraryEntry[] = [
   entry('peta', 'glitch', 'Glitch digital', 'digital glitch, data glitch, hud glitch', 2, 'a digital glitch or data distortion on screen'),
   entry('peta', 'alarm', 'Alarm peringatan', 'warning alarm, alert beep, danger siren', 2, 'a warning sign or danger zone flashing'),
   entry('peta', 'plane', 'Pesawat lewat', 'airplane flyby, jet pass by', 2, 'an airplane flying past'),
-  entry('peta', 'ship', 'Klakson kapal', 'ship horn, cargo ship horn', 2, 'a large ship sounding its horn')
+  entry('peta', 'ship', 'Klakson kapal', 'ship horn, cargo ship horn, tugboat horn', 2, 'a large ship or a tugboat sounding its horn'),
+  entry('kapal', 'rantai', 'Rantai jangkar', 'anchor chain rattle, heavy chain rattle', 1, 'a heavy chain rattling, running out or snapping tight', ['chain']),
+  entry('kapal', 'logam-tegang', 'Logam tegang mengerang', 'metal stress groan, heavy metal creak, ship hull creak', 2, 'heavy metal groaning under strain, such as a taut chain or a ship hull', ['strain']),
+  entry('kapal', 'percikan', 'Percikan logam', 'metal sparks, grinder sparks, electric spark', 2, 'sparks flying from metal', ['sparks']),
+  entry('kapal', 'mesin', 'Mesin kapal', 'ship engine rumble, engine power down, boat engine idle', 1, 'a ship or boat engine rumbling, starting or shutting down', ['engine']),
+  entry('kapal', 'air-deras', 'Air deras di lambung', 'ship wake, bow wave, water rush', 1, 'water rushing along a moving ship, a bow wave or churning foam', ['wake']),
+  entry('kapal', 'bawah-air', 'Suasana bawah air', 'underwater ambience, boat propeller underwater', 2, 'an underwater scene; place it once at the start of the scene', ['underwater']),
+  entry('kapal', 'ombak-kecil', 'Ombak kecil menepuk', 'water lapping boat, small waves hitting hull', 2, 'small waves lapping against a hull, a boat or a pier', ['lapping']),
+  entry('kapal', 'pelabuhan', 'Suasana pelabuhan', 'harbor ambience, seagulls port', 2, 'a harbor or port scene with seagulls; place it once at the start of the scene', ['harbor']),
+  entry('kendaraan', 'rem', 'Decit rem atau selip', 'brake squeal, tire skid, scooter brake', 1, 'a car, motorbike or scooter braking hard with squealing brakes or skidding tires', ['brake'])
 ]
 
 export function libraryEntryFor(kind: MotionSoundKind): SoundLibraryEntry | undefined {

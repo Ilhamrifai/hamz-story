@@ -423,8 +423,10 @@ const hatOn = (p: Pen, o: Outfit, hp: P2[], H: Blob, cx: number, hc: number, lig
 
 // ---------------- bodies ----------------
 export type Arms = [P2[], P2[]];
-/** held prop; for the hammer the number is the strike 0 (raised) .. 1 (struck) */
-export type Prop = null | "icecream" | "shako" | ["hammer", number];
+/** held prop; for the hammer the number is the strike 0 (raised) .. 1 (struck); for the saw the stroke -1 (back) .. 1 (pushed) */
+export type Prop = null | "icecream" | "shako" | ["hammer", number] | ["saw", number];
+/** Bang Story: something carried. Hanging things go in the left hand, so the right stays free to point or wave. */
+export type Carry = "cane" | "moneybag" | "suitcase" | "lantern" | "paper" | "cup";
 
 const BUILD: Record<Build, { a: number; torso: number; legs: number; tw: number }> = {
   adult: { a: 118, torso: 1.1, legs: 1.4, tw: 0.8 },
@@ -434,7 +436,7 @@ const BUILD: Record<Build, { a: number; torso: number; legs: number; tw: number 
 
 export type FrontOpts = {
   phase?: number; expr?: Expr; mode?: "march" | "stroll" | "stand" | "sit" | "fall"; look?: number; blink?: boolean | number; lift?: number;
-  prop?: Prop; tilt?: number; headTilt?: number; wave?: number;
+  prop?: Prop; tilt?: number; headTilt?: number; wave?: number; point?: boolean; carry?: Carry;
   /** canvas angle the key light comes FROM (painted crescent + thick outline side) */
   light?: number; facing?: -1 | 0 | 1; seed?: number;
 };
@@ -446,7 +448,7 @@ const footStroke = (p: Pen, a: P2, b: P2, w: number, col: string) => {
 
 export const bodyFront = (p: Pen, o: Outfit, opts: FrontOpts) => {
   const { phase = 0, expr = "neutral", mode = "march", look = 0, blink = false, lift = 60, prop = null, tilt = 0, headTilt = 0, wave,
-    light = DEF_LIGHT, facing = 0, seed = 1 } = opts;
+    point = false, carry, light = DEF_LIGHT, facing = 0, seed = 1 } = opts;
   const Bd = BUILD[o.build ?? "adult"], skin = o.skin ?? SKIN, two = Math.PI * 2, lid = lidOf(blink);
   const H = headBlob(seed, Bd.a, facing), W = 2 * H.a, HH = 2 * H.b, u = W / 100;
   const tall = (1 + Bd.torso + Bd.legs) * HH, sole = 975;
@@ -512,7 +514,12 @@ export const bodyFront = (p: Pen, o: Outfit, opts: FrontOpts) => {
   const arms: Arm[] = [];
   if (mode === "sit") for (const side of [-1, 1]) arms.push({ pts: [sh(side), [tcx + side * (1.1 * T.a + 6 * u), sh(side)[1] + 0.4 * HH], [tcx + side * (1.2 * T.a + 10 * u), torsoBot + 0.04 * HH]], front: false });
   else if (mode === "fall") for (const side of [-1, 1]) arms.push({ pts: [sh(side), [tcx + side * (1.15 * T.a + 12 * u), sh(side)[1] - 0.25 * HH], [tcx + side * (1.3 * T.a + 24 * u), sh(side)[1] - 0.68 * HH]], front: false });
-  else {
+  else if (Array.isArray(prop) && prop[0] === "saw") {
+    // Bang Story: both hands on a hacksaw at waist height, sliding across the body with the stroke.
+    const dx = clamp(prop[1], -1, 1) * 16 * u, y = torsoBot - 0.06 * HH;
+    arms.push({ pts: [sh(-1), [tcx - 1.12 * T.a + dx * 0.4, chin + 0.55 * HH], [tcx - 0.55 * T.a + dx, y - 3 * u]], front: true });
+    arms.push({ pts: [sh(1), [tcx + 1.15 * T.a + dx * 0.4, chin + 0.55 * HH], [tcx + 0.6 * T.a + dx, y]], front: true });
+  } else {
     arms.push({ pts: prop === "shako" ? hang(-1, 0) : hang(-1, -sw), front: false });
     if (rifle) {
       const G = lerp2(R0, R1, 0.1);
@@ -520,10 +527,14 @@ export const bodyFront = (p: Pen, o: Outfit, opts: FrontOpts) => {
     } else if (wave !== undefined) {
       const S = sh(1);
       arms.push({ pts: [S, [tcx + 1.1 * T.a + 10 * u + 3 * u * wave, S[1] - 0.22 * HH], [tcx + 1.18 * T.a + 16 * u + 12 * u * wave, S[1] - 0.6 * HH]], front: false });
-    } else if (prop === "icecream") {
+    } else if (point) {
+      // Bang Story: the right arm straight out to the side, the classic "look at that".
+      const S = sh(1);
+      arms.push({ pts: [S, [tcx + 1.25 * T.a + 20 * u, S[1] - 0.04 * HH], [tcx + 1.35 * T.a + 50 * u, S[1] - 0.1 * HH]], front: false });
+    } else if (prop === "icecream" || carry === "paper" || carry === "cup") {
       const S = sh(1);
       arms.push({ pts: [S, [tcx + 1.05 * T.a + 4 * u, S[1] + 0.45 * HH], [tcx + 0.5 * T.a, S[1] + 0.4 * HH]], front: true });
-    } else if (Array.isArray(prop)) {
+    } else if (Array.isArray(prop) && prop[0] === "hammer") {
       const S = sh(1), k = clamp(prop[1], 0, 1);
       const E = lerp2([tcx + 1.1 * T.a + 10 * u, S[1] - 0.15 * HH], [tcx + 1.2 * T.a + 10 * u, S[1] + 0.3 * HH], k);
       const Hd = lerp2([tcx + 1.15 * T.a + 14 * u, S[1] - 0.55 * HH], [tcx + 1.45 * T.a + 22 * u, S[1] + 0.35 * HH], k);
@@ -570,6 +581,17 @@ export const bodyFront = (p: Pen, o: Outfit, opts: FrontOpts) => {
     p.inkRing(tp, ow, thick);
   }
   // in front of the body: hands holding props
+  if (Array.isArray(prop) && prop[0] === "saw" && arms.length === 2) {
+    const [rx, ry] = arms[1].pts[2], [lx] = arms[0].pts[2];
+    const tip = lx - 34 * u, by = ry + 4 * u;
+    // frame (bow) above the blade, blade with teeth, then the grip under the right hand
+    p.stroke([[rx - 2 * u, by], [rx - 2 * u, by - 24 * u], [tip, by - 24 * u], [tip, by]], 4 * u, "#c8452f");
+    p.band([[rx, by], [tip, by]], "#b9c0c7", 4.5 * u, 1.4 * u, "butt");
+    const teeth: P2[] = [];
+    for (let x = rx - 2 * u; x > tip; x -= 5 * u) teeth.push([x, by + 2 * u], [x - 2.5 * u, by + 5.5 * u]);
+    p.stroke(teeth, 1.4 * u, INK);
+    p.poly([[rx - 4 * u, by - 6 * u], [rx + 10 * u, by - 6 * u], [rx + 12 * u, by + 12 * u], [rx - 2 * u, by + 12 * u]], "#3a2a20", 1.6 * u);
+  }
   for (const a of arms) if (a.front) {
     drawArm(a);
     const [hx, hy] = a.pts[2];
@@ -577,11 +599,47 @@ export const bodyFront = (p: Pen, o: Outfit, opts: FrontOpts) => {
       p.poly([[hx - 8 * u, hy - 12 * u], [hx + 8 * u, hy - 12 * u], [hx, hy + 7 * u]], "#e0a35a", 1.8 * u);
       p.ell(hx, hy - 19 * u, 11 * u, 10 * u, "#f7c6d9", 2.2 * u);
       p.dot(hx, hy, 5.5 * u);
-    } else if (Array.isArray(prop)) {
+    } else if (Array.isArray(prop) && prop[0] === "hammer") {
       const ang = rad(-70 + 105 * clamp(prop[1], 0, 1));
       const Rh = (pts: P2[]) => rotPts(pts, ang, hx, hy);
       p.band(Rh([[hx, hy + 12 * u], [hx, hy - 44 * u]]), "#8a5a34", 5 * u, 1.5 * u, "round");
       p.poly(Rh([[hx - 12 * u, hy - 58 * u], [hx + 20 * u, hy - 58 * u], [hx + 20 * u, hy - 42 * u], [hx - 12 * u, hy - 42 * u]]), "#7d848c", 2.2 * u);
+      p.dot(hx, hy, 5.5 * u);
+    }
+  }
+  if (carry && mode !== "sit" && mode !== "fall" && !(Array.isArray(prop) && prop[0] === "saw")) {
+    if (carry === "paper" || carry === "cup") {
+      const held = arms.find((a, i) => i > 0 && a.front);
+      if (held) {
+        const [hx, hy] = held.pts[2];
+        if (carry === "paper") {
+          p.poly([[hx - 16 * u, hy - 34 * u], [hx + 14 * u, hy - 38 * u], [hx + 18 * u, hy + 4 * u], [hx - 12 * u, hy + 8 * u]], "#fbf6e9", 1.8 * u);
+          for (let i = 0; i < 4; i++) p.stroke([[hx - 9 * u, hy - 26 * u + i * 7 * u], [hx + 10 * u, hy - 28 * u + i * 7 * u]], 1.4 * u, "#8a8478");
+        } else {
+          p.stroke([[hx + 8 * u, hy - 14 * u], [hx + 15 * u, hy - 10 * u], [hx + 8 * u, hy - 4 * u]], 2.4 * u, INK);
+          p.poly([[hx - 9 * u, hy - 20 * u], [hx + 9 * u, hy - 20 * u], [hx + 7 * u, hy + 2 * u], [hx - 7 * u, hy + 2 * u]], "#f4efe6", 1.8 * u);
+          p.ell(hx, hy - 20 * u, 8 * u, 2.5 * u, "#6b4226", 1.2 * u);
+        }
+        p.dot(hx, hy, 5.5 * u);
+      }
+    } else {
+      const [hx, hy] = arms[0].pts[2];
+      if (carry === "cane") {
+        p.band([[hx, hy - 6 * u], [hx - 5 * u, sole - 2 * u]], "#3a2a20", 3.6 * u, 1.2 * u, "round");
+        p.ell(hx + 2 * u, hy - 8 * u, 5 * u, 4 * u, "#c9a24a", 1.4 * u);
+      } else if (carry === "moneybag") {
+        p.ell(hx, hy + 26 * u, 19 * u, 21 * u, "#c9a46a", 2 * u);
+        p.stroke([[hx - 8 * u, hy + 7 * u], [hx + 8 * u, hy + 7 * u]], 3 * u, "#7a5a2a");
+        p.stroke([[hx + 2 * u, hy + 18 * u], [hx - 5 * u, hy + 24 * u], [hx + 5 * u, hy + 30 * u], [hx - 2 * u, hy + 36 * u]], 2.4 * u, "#3d6b35");
+      } else if (carry === "suitcase") {
+        p.stroke([[hx - 7 * u, hy + 8 * u], [hx - 7 * u, hy + 2 * u], [hx + 7 * u, hy + 2 * u], [hx + 7 * u, hy + 8 * u]], 2.4 * u, INK);
+        p.poly([[hx - 24 * u, hy + 8 * u], [hx + 24 * u, hy + 8 * u], [hx + 24 * u, hy + 40 * u], [hx - 24 * u, hy + 40 * u]], "#7a4b2a", 2 * u);
+        p.stroke([[hx - 24 * u, hy + 22 * u], [hx + 24 * u, hy + 22 * u]], 1.6 * u, "#4e2f1a");
+      } else if (carry === "lantern") {
+        p.stroke([[hx, hy], [hx, hy + 10 * u]], 1.6 * u, INK);
+        p.poly([[hx - 9 * u, hy + 10 * u], [hx + 9 * u, hy + 10 * u], [hx + 9 * u, hy + 34 * u], [hx - 9 * u, hy + 34 * u]], "#f6d36b", 2 * u);
+        p.poly([[hx - 11 * u, hy + 6 * u], [hx + 11 * u, hy + 6 * u], [hx + 11 * u, hy + 11 * u], [hx - 11 * u, hy + 11 * u]], "#3a3d47", 1.4 * u);
+      }
       p.dot(hx, hy, 5.5 * u);
     }
   }

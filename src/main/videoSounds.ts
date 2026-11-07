@@ -2,7 +2,7 @@ import { execFile } from 'node:child_process'
 import { mkdirSync } from 'node:fs'
 import { dirname } from 'node:path'
 import ffmpegStatic from 'ffmpeg-static'
-import { MOTION_PROFILE_FPS, VIDEO_SOUND_RULES, videoSoundSchema, findMotionPeaks, readVideoSoundCues, videoNeedsSounds, videosAwaitingSounds, type MotionSoundCue } from '@shared/motionSound'
+import { MOTION_PROFILE_FPS, VIDEO_SOUND_RULES, videoSoundSchema, findMotionPeaks, footageToRecheck, footageWithOwnAudio, readVideoSoundCues, videoNeedsSounds, videosAwaitingSounds, type MotionSoundCue } from '@shared/motionSound'
 import { extraSoundRules } from '@shared/soundLibrary'
 import type { Asset } from '@shared/types'
 import { emit } from './events'
@@ -28,14 +28,14 @@ function ffmpegBytes(args: string[], signal: AbortSignal): Promise<Buffer> {
   if (!ffmpegStatic) return Promise.reject(new Error('FFmpeg tidak ditemukan di aplikasi.'))
   return new Promise((resolve, reject) => {
     execFile(binPath(ffmpegStatic!), ['-nostdin', '-v', 'error', ...args], { windowsHide: true, encoding: null, signal, timeout: 60_000, maxBuffer: 16 * 1024 * 1024 }, (error, stdout) => {
-      if (error) reject(new Error('Video tidak bisa dibaca untuk mencari bunyinya.'))
+      if (error) reject(new Error('Video tidak bisa dibaca oleh FFmpeg. Coba buat ulang videonya.'))
       else resolve(stdout)
     })
   })
 }
 
 /** Mean pixel change per frame on a tiny gray copy: enough to see when something happens, cheap enough to run on every video. */
-async function motionEnergy(path: string, signal: AbortSignal): Promise<number[]> {
+export async function motionEnergy(path: string, signal: AbortSignal): Promise<number[]> {
   const bytes = await ffmpegBytes(['-i', path, '-map', '0:v:0', '-t', String(PROFILE_MAX_SEC), '-vf', `fps=${MOTION_PROFILE_FPS},scale=${PROFILE_WIDTH}:${PROFILE_HEIGHT},format=gray`, '-f', 'rawvideo', 'pipe:1'], signal)
   const size = PROFILE_WIDTH * PROFILE_HEIGHT
   const energy: number[] = []
@@ -57,7 +57,7 @@ function frameTimes(duration: number, peaks: { at: number; strength: number }[])
   return times.sort((a, b) => a - b)
 }
 
-async function frameAt(path: string, at: number, signal: AbortSignal): Promise<VisionImage> {
+export async function frameAt(path: string, at: number, signal: AbortSignal): Promise<VisionImage> {
   const bytes = await ffmpegBytes(['-ss', at.toFixed(3), '-i', path, '-map', '0:v:0', '-frames:v', '1', '-vf', "scale=w='min(512,iw)':h='min(512,ih)':force_original_aspect_ratio=decrease", '-q:v', '6', '-f', 'image2pipe', '-c:v', 'mjpeg', 'pipe:1'], signal)
   return { label: `Frame at ${at.toFixed(2)} s`, mimeType: 'image/jpeg', data: bytes.toString('base64') }
 }
@@ -130,14 +130,15 @@ let queue: Promise<unknown> = Promise.resolve()
  * One video at a time, in the order they finished: a long storyboard finishing together must not burst the user's rate
  * limit. A video already being looked at is shared, so a click during an automatic run cannot pay for it twice.
  */
-function analyzeVideoSounds(assetId: string): Promise<number> {
+function analyzeVideoSounds(assetId: string, again = false, overOwnAudio = false): Promise<number> {
   const running = inFlight.get(assetId)
   if (running) return running
   const task = queue.then(async () => {
     const asset = getAsset(assetId)
-    if (!asset || !videoNeedsSounds(asset)) return 0
+    if (!asset || (!again && !videoNeedsSounds(asset))) return 0
     const signal = AbortSignal.timeout(ANALYSIS_TIMEOUT_MS)
-    if (await adoptOwnAudio(asset, signal)) return 1
+    // Over its own soundtrack the copy already exists; adopting it again would add a second, doubled track.
+    if (!overOwnAudio && await adoptOwnAudio(asset, signal)) return 1
     const cues = await lookForSounds(asset, signal)
     // The project may have been deleted or the meta changed during the wait for the model.
     const latest = getAsset(assetId)
@@ -161,16 +162,24 @@ export function queueVideoSounds(assetId: string): void {
   void analyzeVideoSounds(assetId).catch((e) => console.warn('[video sounds]', (e as Error).message))
 }
 
-export async function analyzeProjectVideoSounds(projectId: string): Promise<{ videos: number; sounds: number; failed: number; error: string | null }> {
+/**
+ * `again` looks at every video on the timeline, including ones that already have cues, so kinds from newly filled library
+ * folders can be found in old projects. `'ownAudio'` looks only at videos playing their own soundtrack and lays sounds on top
+ * of it. The ids come back because edits are stored per cue id, and a new list reuses ids.
+ */
+export async function analyzeProjectVideoSounds(projectId: string, again?: boolean | 'ownAudio'): Promise<{ videos: number; sounds: number; failed: number; error: string | null; videoIds: string[] }> {
   if (typeof projectId !== 'string' || !projectId) throw new Error('Proyek tidak valid.')
   const { clips, assets } = getBundle(projectId)
-  const waiting = videosAwaitingSounds(clips, Object.fromEntries(assets.map((a) => [a.id, a])))
-  const results = await Promise.allSettled(waiting.map((a) => analyzeVideoSounds(a.id)))
+  const byId = Object.fromEntries(assets.map((a) => [a.id, a]))
+  const overOwnAudio = again === 'ownAudio'
+  const waiting = overOwnAudio ? footageWithOwnAudio(clips, byId) : again === true ? footageToRecheck(clips, byId) : videosAwaitingSounds(clips, byId)
+  const results = await Promise.allSettled(waiting.map((a) => analyzeVideoSounds(a.id, again === true || overOwnAudio, overOwnAudio)))
   const failures = results.filter((r): r is PromiseRejectedResult => r.status === 'rejected')
   return {
     videos: waiting.length,
     sounds: results.reduce((total, r) => total + (r.status === 'fulfilled' ? r.value : 0), 0),
     failed: failures.length,
-    error: failures[0] ? (failures[0].reason as Error).message : null
+    error: failures[0] ? (failures[0].reason as Error).message : null,
+    videoIds: waiting.filter((_, i) => results[i].status === 'fulfilled').map((a) => a.id)
   }
 }

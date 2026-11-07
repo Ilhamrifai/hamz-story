@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import type { CartoonActor, CartoonCharacter, CartoonCrowd, CartoonExpression, CartoonFx, CartoonLight, CartoonPlan, CartoonShot } from '@shared/cartoon'
+import { cartoonActing, crowdBreath, hammerStrike, sawStroke } from '@shared/cartoonActing'
 import { CARTOON_FPS, actorAt } from './camera'
 import { CARD_K, blobMaterial, cardShade } from './vendor/cardshade'
 import { NOINK } from './vendor/ink'
@@ -195,6 +196,14 @@ interface Figure {
   expr: CartoonExpression
   lid: number
   phase: number
+  /** Saw or hammer position for the work modes, from the shared tool clock. */
+  tool: number
+  /** Upper-body lean in degrees from the plan, and what the hands carry. */
+  tilt: number
+  hold: CartoonActor['hold']
+  /** From cartoonActing: squash and stretch around the feet, and a lean into the direction of travel. */
+  stretch: number
+  lean: number
 }
 
 export class Stage {
@@ -227,7 +236,8 @@ export class Stage {
     const c = (tx * f.dx + tz * f.dz) / tl
     const onSide = c < 0.57 && c > -0.57
     // Walking away still shows the face: the source has no back view, and a turned card reads better than none.
-    const useSide = onSide && (f.mode === 'walk' || f.mode === 'march' || f.mode === 'stand')
+    // The side drawing has no hands to carry with, so a carrier always shows the front.
+    const useSide = onSide && f.hold === 'none' && f.tilt === 0 && (f.mode === 'walk' || f.mode === 'march' || f.mode === 'stand')
     const mirror = useSide && f.dx * right.x + f.dz * right.z < 0
     const light = this.light2D(right, mirror)
     const seed = seedOf(f.index)
@@ -235,7 +245,13 @@ export class Stage {
     const walking = f.moving && (f.mode === 'walk' || f.mode === 'march')
     const wave = f.mode === 'wave' ? q(Math.sin(f.phase * Math.PI * 4), 8) : undefined
     const frontMode: FrontOpts['mode'] = f.mode === 'sit' ? 'sit' : f.mode === 'fall' ? 'fall' : walking ? (f.mode === 'march' ? 'march' : 'stroll') : 'stand'
-    const front: FrontOpts = { phase: walking ? q(f.phase, 16) : 0, expr: f.expr, mode: frontMode, blink: f.lid, light, seed, ...(wave !== undefined ? { wave } : {}) }
+    // Quantized so the drawing cache holds a handful of tool positions instead of one per frame.
+    const prop: FrontOpts['prop'] = f.mode === 'saw' ? ['saw', q(f.tool, 8)] : f.mode === 'hammer' ? ['hammer', q(f.tool, 8)] : null
+    const front: FrontOpts = {
+      phase: walking ? q(f.phase, 16) : 0, expr: f.expr, mode: frontMode, blink: f.lid, light, seed, ...(wave !== undefined ? { wave } : {}), ...(prop ? { prop } : {}),
+      // Steps of 5 degrees keep the drawing cache small; nobody reads a 2-degree difference.
+      ...(f.tilt ? { tilt: Math.round(f.tilt / 5) * 5 } : {}), ...(f.mode === 'point' ? { point: true } : {}), ...(f.hold !== 'none' ? { carry: f.hold } : {})
+    }
     const side: SideOpts = { phase: walking ? q(f.phase, 16) : 0, expr: f.expr, mode: walking ? 'march' : 'stand', blink: f.lid, stride: foreshorten, stomp: 1, light, seed }
     return {
       key: useSide ? `S|${f.outfitKey}|${JSON.stringify(side)}` : `F|${f.outfitKey}|${JSON.stringify(front)}`,
@@ -259,7 +275,10 @@ export class Stage {
       const swaps = a.faces.slice(1).map((f) => f.at)
       out.push({
         index, outfit, outfitKey: a.id, x: at.x, z: at.z, dx, dz, moving: moving || a.mode === 'march', mode: a.mode,
-        expr: faceAt(a, t), lid: lidAt(t, index, swaps), phase: ((t * 0.9) % 1 + 1) % 1
+        expr: faceAt(a, t), lid: lidAt(t, index, swaps), phase: ((t * 0.9) % 1 + 1) % 1,
+        tool: a.mode === 'saw' ? sawStroke(t, shot.start) : a.mode === 'hammer' ? hammerStrike(t, shot.start) : 0,
+        tilt: a.tilt ?? 0, hold: a.hold ?? 'none',
+        ...cartoonActing(a, shot, t, hash(index + 7, 5))
       })
     })
     shot.crowds.forEach((crowd, n) => out.push(...this.crowd(crowd, n, t)))
@@ -274,7 +293,8 @@ export class Stage {
       return {
         index: seed, outfit, outfitKey: `folk${seed % 12}`,
         x: crowd.x + Math.cos(a) * d, z: crowd.z + Math.sin(a) * d, dx: 0, dz: 1, moving: crowd.mode === 'march' || crowd.mode === 'walk', mode: crowd.mode,
-        expr: crowd.expr, lid: lidAt(t, seed, []), phase: ((t * 0.9 + hash(seed, 3)) % 1 + 1) % 1
+        expr: crowd.expr, lid: lidAt(t, seed, []), phase: ((t * 0.9 + hash(seed, 3)) % 1 + 1) % 1,
+        tool: 0, tilt: 0, hold: 'none', stretch: crowdBreath(t, hash(seed, 4)), lean: 0
       }
     })
   }
@@ -344,8 +364,10 @@ export class Stage {
       actor.request = this.pool.request(drawing.key, drawing.w, drawing.h, drawing.k, drawing.draw)
       actor.mesh.visible = true
       actor.mesh.position.set(drawing.x, 0, drawing.z)
-      actor.mesh.rotation.set(0, Math.atan2(cam.position.x - drawing.x, cam.position.z - drawing.z), figure.mode === 'fall' ? 0.5 : 0)
-      actor.mesh.scale.set(drawing.mirror ? -1 : 1, 1, 1)
+      // Leaning forward means toward the side of the screen the figure travels to; a positive z turn tips the top left.
+      const toward = Math.sign(figure.dx * right.x + figure.dz * right.z) || 1
+      actor.mesh.rotation.set(0, Math.atan2(cam.position.x - drawing.x, cam.position.z - drawing.z), figure.mode === 'fall' ? 0.5 : -figure.lean * toward)
+      actor.mesh.scale.set((drawing.mirror ? -1 : 1) / Math.sqrt(figure.stretch), figure.stretch, 1)
       actor.mesh.castShadow = castShadow
       if (!drawing.standing) continue
       for (const blob of this.blobs(shot.light, drawing.x, drawing.z)) {

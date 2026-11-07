@@ -2,10 +2,10 @@ import { useEffect, useState } from 'react'
 import { AudioLines, Copy, FolderOpen, Play, Plus, RefreshCw, Trash2 } from 'lucide-react'
 import type { SoundLibraryStatus } from '@shared/api'
 import { audioDb, soundEffectSpan } from '@shared/audioMix'
-import { patchSoundEffect, removeSoundEffect, videosAwaitingSounds } from '@shared/motionSound'
+import { footageToRecheck, footageWithOwnAudio, patchSoundEffect, removeSoundEffect, videosAwaitingSounds } from '@shared/motionSound'
 import type { Asset, SoundEffect } from '@shared/types'
 import { Select } from '../../../components/Select'
-import { Button, Switch, cx, inputCls } from '../../../components/ui'
+import { Button, Switch, confirmDialog, cx, inputCls } from '../../../components/ui'
 import { errorText, timecode } from '../../../lib/format'
 import { useApp } from '../../../store/app'
 import { useProject } from '../../../store/project'
@@ -92,15 +92,61 @@ export function SoundEffectsPanel({ total }: { total: number }) {
       else toast('success', result.sounds ? `${result.sounds} bunyi ditambahkan dari ${result.videos} video.` : 'Tidak ada kejadian yang jelas di video ini, jadi tidak ada bunyi yang ditambahkan.')
     } catch (e) { toast('error', errorText(e)) } finally { setAnalyzing(false) }
   }
+  /** A new list reuses cue ids, so an old edit would land on a different sound. Edits to the video's own track stay. */
+  const dropStaleEdits = (videoIds: string[]): void => {
+    const latest = useProject.getState().project
+    const edits = latest?.editor.motionSound?.edits ?? {}
+    if (latest?.id !== project.id || !videoIds.length) return
+    const kept = Object.fromEntries(Object.entries(edits).filter(([key]) => key.endsWith(':own') || !videoIds.some((id) => key.startsWith(`${id}:`))))
+    if (Object.keys(kept).length !== Object.keys(edits).length) updateEditor({ motionSound: { ...latest.editor.motionSound, edits: kept } })
+  }
+  const recheck = async (): Promise<void> => {
+    if (analyzing) return
+    const count = footageToRecheck(clips, assets).length
+    const ok = await confirmDialog({
+      title: `Periksa ulang ${count} video?`,
+      body: `AI melihat lagi semua video di timeline, termasuk yang sudah punya bunyi, supaya jenis bunyi dari folder yang baru kamu isi ikut dipakai. Ini memakai ${count} permintaan ke model AI aktif. Bunyi otomatis video itu diganti, dan perubahan yang kamu buat pada bunyi otomatisnya dikembalikan. Efek suara yang kamu tambahkan sendiri tidak berubah.`,
+      confirm: 'Periksa ulang'
+    })
+    if (!ok) return
+    setAnalyzing(true)
+    try {
+      const result = await window.api.assets.analyzeVideoSounds(project.id, true)
+      dropStaleEdits(result.videoIds)
+      if (result.error && result.failed === result.videos) toast('error', result.error)
+      else if (result.failed) toast('info', `${result.videos - result.failed} video diperiksa ulang dengan ${result.sounds} bunyi, tapi ${result.failed} video gagal. Coba lagi nanti.`)
+      else toast('success', `${result.videos} video diperiksa ulang, ${result.sounds} bunyi dipasang.`)
+    } catch (e) { toast('error', errorText(e)) } finally { setAnalyzing(false) }
+  }
+  const layerOverOwn = async (): Promise<void> => {
+    if (analyzing) return
+    const count = footageWithOwnAudio(clips, assets).length
+    const ok = await confirmDialog({
+      title: `Tambah bunyi lokal ke ${count} video?`,
+      body: `Suara asli video tetap diputar. AI melihat cuplikan tiap video lalu menaruh bunyi dari perpustakaan bunyi (atau bunyi bawaan) tepat di kejadiannya, misalnya cipratan, potongan pisau, atau desis minyak. Ini memakai ${count} permintaan ke model AI aktif. Kalau sudah pernah ditambahkan, bunyi lokal lamanya diganti.`,
+      confirm: 'Tambah bunyi'
+    })
+    if (!ok) return
+    setAnalyzing(true)
+    try {
+      const result = await window.api.assets.analyzeVideoSounds(project.id, 'ownAudio')
+      dropStaleEdits(result.videoIds)
+      if (result.error && result.failed === result.videos) toast('error', result.error)
+      else if (result.failed) toast('info', `${result.sounds} bunyi lokal ditambahkan, tapi ${result.failed} video gagal diperiksa. Coba lagi nanti.`)
+      else toast('success', result.sounds ? `${result.sounds} bunyi lokal ditumpuk di atas suara asli ${result.videos} video.` : 'Tidak ada kejadian yang jelas untuk diberi bunyi tambahan.')
+    } catch (e) { toast('error', errorText(e)) } finally { setAnalyzing(false) }
+  }
   const motionSound = project.editor.motionSound
   const waitingVideos = motionSound?.off ? 0 : videosAwaitingSounds(clips, assets).length
+  const recheckable = motionSound?.off ? 0 : footageToRecheck(clips, assets).length
+  const withOwnAudio = motionSound?.off ? 0 : footageWithOwnAudio(clips, assets).length
   const hasMotionSounds = effects.some((e) => e.auto) || !!motionSound?.off || Object.values(assets).some((a) => (a.meta.motionSounds?.length ?? 0) > 0)
   const autoCount = effects.filter((e) => e.auto).length
   const library = Object.values(assets).filter((a) => a.kind === 'audio' && a.meta.soundEffect === true && (a.durationMs ?? 0) > 0)
 
   return <div className="flex flex-col gap-3 border-b border-line px-[18px] py-4" data-testid="sound-effects-panel">
     <span className="text-sm font-semibold">Efek suara</span>
-    {(hasMotionSounds || waitingVideos > 0) && <div className="flex flex-col gap-2 rounded-lg bg-sand px-3 py-2">
+    {(hasMotionSounds || waitingVideos > 0 || recheckable > 0 || withOwnAudio > 0) && <div className="flex flex-col gap-2 rounded-lg bg-sand px-3 py-2">
       <div className="flex items-center justify-between gap-2">
         <span className="text-[13px] font-medium">Efek suara otomatis</span>
         <Switch label="Efek suara otomatis" on={!motionSound?.off} onChange={(on) => { select(null); updateEditor({ motionSound: { ...motionSound, off: !on } }) }} />
@@ -110,6 +156,14 @@ export function SoundEffectsPanel({ total }: { total: number }) {
       {waitingVideos > 0 && <>
         <p className="text-xs leading-relaxed text-muted">{waitingVideos} video di timeline belum punya bunyi. AI melihat cuplikan tiap video untuk mencari kejadiannya, satu permintaan per video memakai model AI aktif.</p>
         <Button size="sm" className="self-start" loading={analyzing} onClick={() => void analyze()}>Cari bunyi video</Button>
+      </>}
+      {recheckable > waitingVideos && <>
+        <p className="text-xs leading-relaxed text-muted">Baru mengisi folder perpustakaan bunyi? Periksa ulang supaya video yang sudah punya bunyi ikut memakai jenis bunyi baru.</p>
+        <Button size="sm" className="self-start" icon={<RefreshCw className="size-4" />} loading={analyzing} onClick={() => void recheck()}>Periksa ulang semua video ({recheckable})</Button>
+      </>}
+      {withOwnAudio > 0 && <>
+        <p className="text-xs leading-relaxed text-muted">{withOwnAudio} video memakai suara aslinya. Mau ditambah bunyi dari perpustakaanmu di atasnya? Suara aslinya tetap terdengar.</p>
+        <Button size="sm" className="self-start" icon={<Plus className="size-4" />} loading={analyzing} onClick={() => void layerOverOwn()}>Tambah bunyi lokal ke suara asli ({withOwnAudio})</Button>
       </>}
     </div>}
     <p className="text-xs leading-relaxed text-muted">Tambahkan di posisi playhead. Geser atau tarik tepinya di track Efek suara; file diputar sekali tanpa diulang.</p>

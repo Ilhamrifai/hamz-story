@@ -42,11 +42,13 @@ const GROUNDS: Record<CartoonSetting, () => THREE.Texture> = {
   snow: () => mottled('snow', '#f2f5fa', '#cdd9ec', '#ffffff'),
   city: () => mottled('asphalt', '#6d7078', '#585b63', '#83868e'),
   room: () => planksHD(),
-  space: () => mottled('dust', '#a8a6ad', '#85838b', '#c6c4cb')
+  space: () => mottled('dust', '#a8a6ad', '#85838b', '#c6c4cb'),
+  railway: () => grassHD(),
+  station: () => mottled('stationFloor', '#b3a796', '#978b7a', '#c9beac')
 }
 
 const HILLS: Partial<Record<CartoonSetting, string>> = {
-  town: '#6fa856', countryside: '#6fa856', forest: '#4f8f45', seaside: '#7fa860', desert: '#d6a264', snow: '#e6ecf5', space: '#8d8b93'
+  town: '#6fa856', countryside: '#6fa856', forest: '#4f8f45', seaside: '#7fa860', desert: '#d6a264', snow: '#e6ecf5', space: '#8d8b93', railway: '#6fa856', station: '#6fa856'
 }
 
 function color(hex: string): THREE.Material {
@@ -129,6 +131,29 @@ function signFace(text: string): THREE.Mesh {
   return mesh
 }
 
+/** A poster banner: two short lines in alternating colours, the way railway-era advertising shouted. */
+function bannerFace(text: string): THREE.Mesh {
+  const texture = ctex(`banner_${text}`, 1536, 576, (g) => {
+    g.fillStyle = '#f3e7c9'
+    g.fillRect(0, 0, 1536, 576)
+    g.strokeStyle = '#241726'
+    g.lineWidth = 18
+    g.strokeRect(9, 9, 1518, 558)
+    g.textAlign = 'center'
+    g.textBaseline = 'middle'
+    const lines = wrap(g, text.toUpperCase(), 760).slice(0, 3)
+    const size = Math.min(210, 470 / Math.max(1, lines.length))
+    g.font = `900 ${size}px sans-serif`
+    lines.forEach((line, i) => {
+      g.fillStyle = i % 2 ? '#c8362b' : '#23408e'
+      g.fillText(line, 768, 288 + (i - (lines.length - 1) / 2) * size * 1.05, 1440)
+    })
+  })
+  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(4, 1.5), new THREE.MeshBasicMaterial({ map: texture, side: THREE.DoubleSide }))
+  mesh.layers.set(NOINK)
+  return mesh
+}
+
 function wrap(g: CanvasRenderingContext2D, text: string, width: number): string[] {
   g.font = '800 90px sans-serif'
   const lines: string[] = []
@@ -154,6 +179,13 @@ function addProp(b: Batch, out: BuiltSet, prop: CartoonProp, siIndex: number): v
   }
   if (prop.kind === 'custom') {
     parts(b, base, prop.parts)
+    return
+  }
+  if (prop.kind === 'banner') {
+    parts(b, base, [part('box', -2.05, 1.6, -0.04, 0.12, 3.2, 0.12, '#5a3b26'), part('box', 2.05, 1.6, -0.04, 0.12, 3.2, 0.12, '#5a3b26'), part('box', 0, 2.4, -0.05, 4.2, 1.7, 0.06, prop.color || '#5a3b26')])
+    const face = bannerFace(prop.text)
+    face.applyMatrix4(placed(base, 0, 2.4, 0, 1, 1, 1))
+    out.root.add(face)
     return
   }
   if (prop.kind === 'sign') {
@@ -244,6 +276,16 @@ const SCENERY: Partial<Record<CartoonSetting, (b: Batch, r: () => number) => voi
     }
   },
   snow: (b, r) => veg(b, r, 'cone', 40, CLEAR + 3, 110, 6, 12),
+  railway: (b, r) => {
+    // Telegraph poles walk beside the line, the most recognisable shape of a railway after the rails.
+    for (let z = -120; z <= 120; z += 24) if (!inTheWay(9.8, 10.2, 0, 7, z - 0.2, z + 0.2)) {
+      b.add(unitCylinder, color('#5a4030'), new THREE.Matrix4().compose(V(10, 3.5, z), new THREE.Quaternion(), V(0.28, 7, 0.28)))
+      b.add(unitBox, color('#5a4030'), new THREE.Matrix4().compose(V(10, 6.6, z), new THREE.Quaternion(), V(1.8, 0.14, 0.14)))
+    }
+    veg(b, r, 'round', 26, CLEAR + 5, 130, 5, 9)
+    veg(b, r, 'bush', 24, CLEAR, 60, 0.9, 1.6)
+  },
+  station: (b, r) => veg(b, r, 'round', 14, 20, 120, 6, 9),
   city: towers
 }
 
@@ -266,6 +308,36 @@ function room(b: Batch): void {
   b.add(boxGeo(V(-2, 1.7, -size + 0.01), V(2, 3.9, -size + 0.06)), window)
   b.add(boxGeo(V(-2.1, 2.76, -size + 0.06), V(2.1, 2.86, -size + 0.1)), color('#7a4f33'))
   b.add(boxGeo(V(-0.05, 1.7, -size + 0.06), V(0.05, 3.9, -size + 0.1)), color('#7a4f33'))
+}
+
+/** A straight line along z through the middle: gravel bed, sleepers and two rails low enough to stand beside. */
+function track(b: Batch): void {
+  const gravel = lam('ballast', () => ({ map: rep(mottled('ballast', '#8f8a84', '#6e6a66', '#b3aea7'), 1, 60) }))
+  b.add(boxGeo(V(-1.7, 0, -150), V(1.7, 0.03, 150)), gravel)
+  const sleeper = color('#6b4a32'), steel = color('#8d949c')
+  for (let z = -150; z <= 150; z += 0.65) b.add(boxGeo(V(-1.3, 0.03, z - 0.12), V(1.3, 0.1, z + 0.12)), sleeper)
+  for (const x of [-0.72, 0.72]) b.add(boxGeo(V(x - 0.04, 0.1, -150), V(x + 0.04, 0.22, 150)), steel)
+}
+
+/** A platform on the +x side under an arched iron roof, kept out of every camera's sight line. */
+function station(b: Batch): void {
+  const paving = lam('platform', () => ({ map: rep(mottled('platformStone', '#c9bca6', '#a99c86', '#ddd2bd'), 6, 40) }))
+  b.add(boxGeo(V(1.9, 0, -60), V(14, 0.025, 60)), paving)
+  b.add(boxGeo(V(1.9, 0.025, -60), V(2.2, 0.03, 60)), color('#e8c33a'))
+  const iron = color('#2f4a3a')
+  for (let z = -48; z <= 48; z += 8) {
+    for (const x of [-6.5, 10.5]) if (!inTheWay(x - 0.2, x + 0.2, 0, 7.5, z - 0.2, z + 0.2)) b.add(unitCylinder, iron, new THREE.Matrix4().compose(V(x, 3.75, z), new THREE.Quaternion(), V(0.35, 7.5, 0.35)))
+    // The arch as short straight ribs: from one pillar top over the track to the other.
+    for (let i = 0; i < 12; i++) {
+      const a0 = (i / 12) * Math.PI, a1 = ((i + 1) / 12) * Math.PI
+      const x0 = 2 - Math.cos(a0) * 8.5, y0 = 7.5 + Math.sin(a0) * 4, x1 = 2 - Math.cos(a1) * 8.5, y1 = 7.5 + Math.sin(a1) * 4
+      if (inTheWay(Math.min(x0, x1), Math.max(x0, x1), Math.min(y0, y1) - 0.1, Math.max(y0, y1) + 0.1, z - 0.15, z + 0.15)) continue
+      const len = Math.hypot(x1 - x0, y1 - y0)
+      b.add(unitBox, iron, new THREE.Matrix4().compose(V((x0 + x1) / 2, (y0 + y1) / 2, z), new THREE.Quaternion().setFromAxisAngle(V(0, 0, 1), Math.atan2(y1 - y0, x1 - x0)), V(len + 0.05, 0.22, 0.22)))
+    }
+  }
+  const brick = color('#9a5b45')
+  if (!inTheWay(14, 14.5, 0, 3.4, -60, 60)) b.add(boxGeo(V(14, 0, -60), V(14.5, 3.4, 60)), brick)
 }
 
 /** Sight lines to test scenery against, the same five rays per lens position as the source's culler. */
@@ -312,6 +384,8 @@ export function buildSet(set: CartoonSet, paths: CameraPose[], aspect: number, s
     const paving = lam('townPaving', () => ({ map: rep(cobbleHD(), 8, 60) }))
     b.add(boxGeo(V(-12, 0, -80), V(12, 0.02, 80)), paving)
   }
+  if (set.setting === 'railway' || set.setting === 'station') track(b)
+  if (set.setting === 'station') station(b)
   if (set.setting === 'room') room(b)
   else {
     const hill = HILLS[set.setting]

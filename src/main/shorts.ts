@@ -73,6 +73,7 @@ const CAPTION_KEYS: (keyof EditorSettings)[] = [
   'musicFadeInMs',
   'musicFadeOutMs',
   'duckMusic',
+  'duckAmbience',
   'voiceVolumeDb',
   'voiceFx'
 ]

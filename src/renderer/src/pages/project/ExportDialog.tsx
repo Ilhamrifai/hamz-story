@@ -50,6 +50,7 @@ export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => 
         writeSrt: false,
         normalizeAudio: true,
         duckMusic: project.editor.duckMusic,
+        duckAmbience: project.editor.duckAmbience ?? true,
         uploadKit: true,
         upscale: up.state === 'ready',
         folder
@@ -111,6 +112,12 @@ export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => 
       key: 'duckMusic',
       title: 'Kecilkan musik saat narasi',
       desc: project.editor.musicAssetId ? 'Musik otomatis turun ketika ada suara' : 'Belum ada musik latar',
+      disabled: !project.editor.musicAssetId
+    },
+    {
+      key: 'duckAmbience',
+      title: 'Kecilkan musik saat efek suasana',
+      desc: project.editor.musicAssetId ? 'Musik turun saat suasana pelabuhan, bawah air, angin, dan sejenisnya terdengar' : 'Belum ada musik latar',
       disabled: !project.editor.musicAssetId
     }
   ]

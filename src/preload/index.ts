@@ -113,6 +113,7 @@ const api: StudioApi = {
     pickMusic: call('assets:pickMusic'),
     pickSoundEffect: call('assets:pickSoundEffect'),
     prepareMotionSounds: call('assets:prepareMotionSounds'),
+    critique: call('assets:critique'),
     analyzeVideoSounds: call('assets:analyzeVideoSounds'),
     pickImage: call('assets:pickImage'),
     importClip: call('assets:importClip'),

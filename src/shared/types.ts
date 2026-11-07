@@ -1,4 +1,5 @@
 import type { MotionSoundCue, MotionSoundKind } from './motionSound'
+import type { Critique } from './critic'
 import type { VoiceFxId } from './voiceFx'
 
 export type ProjectStatus = 'draft' | 'script' | 'storyboard' | 'editing' | 'exported'
@@ -130,7 +131,7 @@ export interface EditorSettings {
   /** Present only for affiliate projects; stored with the other project settings in editor_json. */
   affiliate?: AffiliateBrief
   /** Present only for Motion kartun 3D projects: the script follows that format and clips animate from a scene plan. */
-  cartoon?: Record<string, never>
+  cartoon?: { look?: 'classic' }
   /** Present only for Masak Anime projects: no narrator, and each clip is one generation continuing the last. */
   cooking?: Record<string, never>
   /**
@@ -165,6 +166,8 @@ export interface EditorSettings {
   /** Sounds that follow motion videos (shared/motionSound.ts). Unset plays them all unchanged. */
   motionSound?: { off?: boolean; edits?: Record<string, MotionSoundEdit> }
   duckMusic: boolean
+  /** Dip the music while ambience effects play (harbor, underwater, wind…). Unset counts as on. */
+  duckAmbience?: boolean
   /** Logos, watermarks and text placed over the video. */
   overlays: Overlay[]
   /** Volume change for all narration, in dB. */
@@ -456,8 +459,12 @@ export interface AssetMeta {
   voice?: string
   /** On a motion video: the sounds of its events, relative to the file. */
   motionSounds?: MotionSoundCue[]
+  /** On a motion video: the latest independent critique (shared/critic.ts). */
+  critique?: Critique
   /** On an audio file: which motion sound it is. */
   motionSound?: MotionSoundKind
+  /** On a sound library file placed by hand: its kind, which decides whether it dips the music (shared/ducking.ts). */
+  soundKind?: MotionSoundKind
   /** On an audio asset: the file path of the video this was taken from. A path survives a project copy, an asset id does not. */
   ownAudioOf?: string
   /** On a motion sound: which file of the sound library it was copied from. */
@@ -571,7 +578,7 @@ export interface AffiliateBrief {
 }
 
 export interface ExplainerSettings {
-  style: 'notebook' | 'diagram' | 'minimal' | 'cutout' | 'editorial'
+  style: 'notebook' | 'diagram' | 'minimal' | 'cutout' | 'editorial' | 'blueprint' | 'pixel' | 'terminal' | 'woodcut' | 'watercolor' | 'glass' | 'flat'
   scenes?: 'auto' | 2 | 3
   referenceVideoAssetId?: string
 }
@@ -585,7 +592,7 @@ export interface PickedProductPhoto {
 /** The editor settings a channel keeps the same in every video (caption look and sound levels). */
 export type PresetEditor = Pick<
   EditorSettings,
-  'captionStyle' | 'captionPosition' | 'captionPlace' | 'captionSize' | 'captionScale' | 'captionFont' | 'captionColor' | 'captionHighlight' | 'captionBg' | 'musicVolumeDb' | 'musicFadeInMs' | 'musicFadeOutMs' | 'duckMusic' | 'voiceVolumeDb' | 'voiceFx'
+  'captionStyle' | 'captionPosition' | 'captionPlace' | 'captionSize' | 'captionScale' | 'captionFont' | 'captionColor' | 'captionHighlight' | 'captionBg' | 'musicVolumeDb' | 'musicFadeInMs' | 'musicFadeOutMs' | 'duckMusic' | 'duckAmbience' | 'voiceVolumeDb' | 'voiceFx'
 >
 
 /** A channel's look and voice, saved from a project and reused for new ones (stored in app settings). */
@@ -758,6 +765,8 @@ export interface ExportOptions {
   writeSrt: boolean
   normalizeAudio: boolean
   duckMusic: boolean
+  /** Older callers leave it out and follow the project's setting. */
+  duckAmbience?: boolean
   /** Sharpen clip pictures smaller than the output with Real-ESRGAN (when it is installed). */
   upscale: boolean
   /** Also write <name>-upload.txt next to the video: title, description with chapters, tags, AI disclosure. */

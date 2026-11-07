@@ -41,9 +41,9 @@ export function actorAt(a: CartoonActor, t: number): { x: number; z: number } {
 }
 
 /** Where the camera aims: the named actor or prop, else the middle of whoever is in the shot. */
-function subjectAt(plan: CartoonPlan, shot: CartoonShot, t: number): { x: number; z: number; prop: boolean; height: number } {
+function subjectAt(plan: CartoonPlan, shot: CartoonShot, t: number): { x: number; z: number; prop: boolean; height: number; tilt?: number } {
   const actor = shot.actors.find((a) => a.id === shot.subject)
-  if (actor) return { ...actorAt(actor, t), prop: false, height: 0 }
+  if (actor) return { ...actorAt(actor, t), prop: false, height: 0, tilt: Math.round((actor.tilt ?? 0) / 5) * 5 }
   const prop = plan.sets.find((s) => s.id === shot.set)?.props.find((p) => p.id === shot.subject)
   if (prop) return { x: prop.x, z: prop.z, prop: true, height: propHeight(prop.kind, prop.parts) * prop.scale }
   if (!shot.actors.length) return { x: 0, z: 0, prop: false, height: 0 }
@@ -81,6 +81,11 @@ function baseCamera(plan: CartoonPlan, shot: CartoonShot, t: number, aspect: num
   dist *= 1 - creep
   const a = (shot.angle * Math.PI) / 180
   const camY = room ? Math.min(frame.camY, 4) : frame.camY
+  // A leaning figure is drawn rotated about its hips (about 0.75 m up), so the face moves sideways on screen. Follow it
+  // along the camera's right, or a close frame cuts the head off. The same tilt step as the drawing keeps them in line.
+  const sway = subject.tilt ? Math.max(0, lookY - 0.75) * Math.sin((subject.tilt * Math.PI) / 180) : 0
+  subject.x += Math.cos(a) * sway
+  subject.z -= Math.sin(a) * sway
   let x = subject.x + Math.sin(a) * dist
   let z = subject.z + Math.cos(a) * dist
   if (room) {

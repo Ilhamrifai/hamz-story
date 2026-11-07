@@ -28,6 +28,7 @@ const EDITOR_KEYS: (keyof PresetEditor)[] = [
   'musicFadeInMs',
   'musicFadeOutMs',
   'duckMusic',
+  'duckAmbience',
   'voiceVolumeDb',
   'voiceFx'
 ]

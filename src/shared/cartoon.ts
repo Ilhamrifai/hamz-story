@@ -1,16 +1,19 @@
 // A cartoon scene is data: the model never writes code for this engine, and every value is clamped here before it
 // reaches the renderer, so a bad answer costs a weak shot rather than a broken render.
 
-export const CARTOON_SETTINGS = ['town', 'countryside', 'forest', 'seaside', 'desert', 'snow', 'city', 'room', 'space'] as const
+export const CARTOON_SETTINGS = ['town', 'countryside', 'forest', 'seaside', 'desert', 'snow', 'city', 'room', 'space', 'railway', 'station'] as const
 export const CARTOON_LIGHTS = ['day', 'golden', 'night'] as const
 export const CARTOON_FRAMINGS = ['wide', 'full', 'medium', 'closeup', 'low', 'aerial', 'insert'] as const
 export const CARTOON_TRANSITIONS = ['cut', 'glide', 'fade', 'flash'] as const
-export const CARTOON_MODES = ['stand', 'walk', 'march', 'sit', 'fall', 'wave'] as const
+export const CARTOON_MODES = ['stand', 'walk', 'march', 'sit', 'fall', 'wave', 'saw', 'hammer', 'point'] as const
+export const CARTOON_MAX_TILT = 15
+/** Something a character carries; the engine draws it in their hand. */
+export const CARTOON_HOLDS = ['none', 'cane', 'moneybag', 'suitcase', 'lantern', 'paper', 'cup'] as const
 export const CARTOON_EXPRESSIONS = ['neutral', 'stern', 'grin', 'laugh', 'whistle', 'nervous', 'shock', 'relief', 'relief_open', 'dazed', 'pained', 'smile', 'smile_closed', 'lick'] as const
 export const CARTOON_HATS = ['none', 'hair', 'cap', 'tophat', 'bonnet', 'shako'] as const
 export const CARTOON_BUILDS = ['adult', 'stout', 'kid'] as const
 export const CARTOON_FX = ['burst', 'splash', 'puff', 'stars', 'ring', 'notes', 'creak'] as const
-export const CARTOON_PROPS = ['house', 'tree', 'pine', 'bush', 'hedge', 'rock', 'lamp', 'fence', 'crate', 'barrel', 'table', 'chair', 'sign', 'tower', 'boat', 'car', 'cart', 'custom'] as const
+export const CARTOON_PROPS = ['house', 'tree', 'pine', 'bush', 'hedge', 'rock', 'lamp', 'fence', 'crate', 'barrel', 'table', 'chair', 'sign', 'tower', 'boat', 'car', 'cart', 'banner', 'custom'] as const
 export const CARTOON_SHAPES = ['box', 'cylinder', 'cone', 'sphere'] as const
 
 export type CartoonSetting = (typeof CARTOON_SETTINGS)[number]
@@ -18,6 +21,7 @@ export type CartoonLight = (typeof CARTOON_LIGHTS)[number]
 export type CartoonFraming = (typeof CARTOON_FRAMINGS)[number]
 export type CartoonTransition = (typeof CARTOON_TRANSITIONS)[number]
 export type CartoonMode = (typeof CARTOON_MODES)[number]
+export type CartoonHold = (typeof CARTOON_HOLDS)[number]
 export type CartoonExpression = (typeof CARTOON_EXPRESSIONS)[number]
 export type CartoonHat = (typeof CARTOON_HATS)[number]
 export type CartoonBuild = (typeof CARTOON_BUILDS)[number]
@@ -96,6 +100,9 @@ export interface CartoonActor {
   /** Degrees: 0 faces +z, 90 faces +x. Ignored while moving. */
   facing: number
   mode: CartoonMode
+  /** Upper-body lean in degrees; positive leans to the right of the picture. Attitude, not a fall. */
+  tilt: number
+  hold: CartoonHold
   faces: CartoonFaceCue[]
 }
 
@@ -204,7 +211,8 @@ function readProp(raw: Record<string, unknown>, i: number): CartoonProp {
     yaw: num(raw.yaw, -360, 360, 0),
     scale: num(raw.scale, 0.2, 6, 1),
     color: optionalColor(raw.color),
-    text: text(raw.text, 40),
+    // A banner carries a two-line poster slogan; a sign only a short label.
+    text: text(raw.text, raw.kind === 'banner' ? 60 : 40),
     parts: items(raw.parts, MAX_PARTS).map((p) => ({
       shape: pick(p.shape, CARTOON_SHAPES, 'box'),
       x: num(p.x, -12, 12, 0),
@@ -233,6 +241,9 @@ function readActor(raw: Record<string, unknown>, start: number, end: number): Ca
     moveEnd: num(raw.moveEnd, moveStart, end, end),
     facing: num(raw.facing, -360, 360, 0),
     mode: pick(raw.mode, CARTOON_MODES, 'stand'),
+    // Past about 15 degrees the head leaves a close frame and the figure reads as falling over.
+    tilt: num(raw.tilt, -CARTOON_MAX_TILT, CARTOON_MAX_TILT, 0),
+    hold: pick(raw.hold, CARTOON_HOLDS, 'none'),
     faces: items(raw.faces, 12)
       .map((f) => ({ at: num(f.at, start, end, start), expr: pick(f.expr, CARTOON_EXPRESSIONS, 'neutral') }))
       .sort((a, b) => a.at - b.at)
@@ -343,6 +354,7 @@ const SHOT_SCHEMA = object({
   angle: NUMBER, roll: NUMBER, punch: { type: 'boolean' }, transition: enumOf(CARTOON_TRANSITIONS),
   actors: arrayOf(object({
     id: STRING, x: NUMBER, z: NUMBER, toX: NUMBER, toZ: NUMBER, moveStart: NUMBER, moveEnd: NUMBER, facing: NUMBER, mode: enumOf(CARTOON_MODES),
+    tilt: NUMBER, hold: enumOf(CARTOON_HOLDS),
     faces: arrayOf(object({ at: NUMBER, expr: enumOf(CARTOON_EXPRESSIONS) }))
   })),
   crowds: arrayOf(object({ count: NUMBER, x: NUMBER, z: NUMBER, radius: NUMBER, mode: enumOf(CARTOON_MODES), expr: enumOf(CARTOON_EXPRESSIONS) })),
@@ -357,14 +369,20 @@ export const CARTOON_PLAN_SCHEMA = object({
   shots: arrayOf(SHOT_SCHEMA)
 })
 
+/** White round faces, the defining look of the classic history-cartoon style; applied to every character so a cast stays consistent. */
+export const CLASSIC_SKIN = '#fbf8f2'
+
+/** Extra direction for the classic look: punchier camera, attitude and period props. */
+export const CARTOON_CLASSIC_RULES = 'Classic look: the app paints every face white, so ignore skin. Direct like a punchy history cartoon: mostly closeup, medium and low framings, a dutch roll of 4 to 8 degrees on drama, punch true on jokes, one character leaning with attitude on the beat that is about them (tilt 8 to 15; everyone else 0) and carrying period props (cane, moneybag, suitcase, paper), golden light for warm or greedy moments, and a banner or sign whenever the story has a slogan, a price or a rule.'
+
 /** The storytelling formula of this format, measured on short animated stories. Facts still come from the research step. */
 export const CARTOON_SCRIPT_RULES = [
   'This is a short animated story with cartoon characters, told by one narrator at a fast steady pace with almost no pauses.',
-  'Open with a paradox stated as fact in the very first sentence, with no setup: someone did something that sounds impossible or dumb, with real stakes.',
+  'Open with a paradox stated as fact in the very first sentence, with no setup: someone did something that sounds impossible or dumb, with real stakes. The first sentence already shows who it is about and what they want.',
   'Then give the setting in one or two concrete lines (year, place, what people were proud of), in the present tense.',
-  'Escalate over three to five beats, each a little bigger than the last, with one or two exaggeration jokes that rest on real facts.',
+  'Escalate over three to five beats, each a little bigger than the last, with one or two exaggeration jokes that rest on real facts. Every failed try costs something the viewer can see: a dent, a mess, a fall.',
   'Pivot to the real mechanism with one simple everyday analogy the viewer has felt themselves, then the consequence.',
-  'End on an ironic callback to the opening in one short line. No subscribe request, no outro: the video ends on the last word.',
+  'The payoff comes from the real fact, never from luck. End on an ironic callback to the opening in one short line that leads straight back into the first sentence, so a replay feels like one loop. No subscribe request, no outro: the video ends on the last word.',
   'Every sentence must be easy to show literally with characters and props. Pick stories with a physical cause and effect.',
   'Never describe what the viewer can already see. Use plain spoken language and short sentences.'
 ].join(' ')

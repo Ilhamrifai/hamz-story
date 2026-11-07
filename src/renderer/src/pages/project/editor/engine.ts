@@ -3,6 +3,7 @@ import { create } from 'zustand'
 import { captionWordsOf, timelineChunks, type CaptionChunk } from '@shared/captions'
 import { transitionSecOf } from '@shared/motion'
 import { audioEnvelope, type AudioSpan } from '@shared/audioMix'
+import { duckDbAt, type DuckPoint } from '@shared/ducking'
 import { allSoundEffects } from '@shared/motionSound'
 import { clipCaptionWords, clipShots, usesShots, voiceSpan, type ShotSpan } from '@shared/timeline'
 import type { Asset, Clip, Overlay, SoundEffect, TransitionId } from '@shared/types'
@@ -195,7 +196,8 @@ export function usePlaybackEngine(
   total: number,
   music: Asset | null,
   musicDb: number,
-  duck: boolean,
+  /** The music's dip over time (shared/ducking.ts), the same curve the export applies. */
+  duck: DuckPoint[],
   voiceDb = 0,
   musicRange: { startSec: number; endSec: number; inSec: number } = { startSec: 0, endSec: Infinity, inSec: 0 },
   fades: { fadeInSec: number; fadeOutSec: number } = { fadeInSec: 0, fadeOutSec: 0 },
@@ -258,7 +260,6 @@ export function usePlaybackEngine(
     const voiceGain = (it: TimelineItem): number => dbToGain(voiceDb + (it.clip.voiceGainDb ?? 0))
     const loudest = Math.max(1, dbToGain(musicDb), ...effects.map((e) => dbToGain(e.span.volumeDb)), ...items.filter((it) => it.audio).map(voiceGain))
     const sync = (t: number, playing: boolean): void => {
-      let voiceActive = false
       items.forEach((it) => {
         const w = voiceWindow(it)
         if (!w || !it.audio) return
@@ -268,7 +269,6 @@ export function usePlaybackEngine(
         // The voice as trimmed and placed in its clip; it stops at the clip's end.
         const target = w.inSec + (t - w.from)
         if (playing && t >= w.from && t < w.to) {
-          voiceActive = true
           if (a.paused) {
             a.currentTime = target
             void a.play().catch(() => {})
@@ -277,7 +277,7 @@ export function usePlaybackEngine(
       })
       const m = musicEl.current
       if (m) {
-        m.volume = Math.min(1, (dbToGain(musicDb) * audioEnvelope({ ...musicRange, ...fades }, t) * (duck && voiceActive ? 0.35 : 1)) / loudest)
+        m.volume = Math.min(1, (dbToGain(musicDb) * audioEnvelope({ ...musicRange, ...fades }, t) * dbToGain(duckDbAt(duck, t))) / loudest)
         if (playing && t >= musicRange.startSec && t < musicRange.endSec) {
           const raw = musicRange.inSec + (t - musicRange.startSec)
           const target = m.duration ? raw % m.duration : raw

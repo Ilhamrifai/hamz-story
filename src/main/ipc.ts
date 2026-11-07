@@ -90,6 +90,7 @@ import { generateCartoon, getCartoonDraft, planCartoon } from './cartoon'
 import { makeCookingVideos } from './cooking'
 import { suggestGeoIdeas } from './geo'
 import { prepareMotionSounds } from './motionSounds'
+import { critiqueVideo } from './critic'
 import { ensureSoundLibrary, soundLibraryStatus, useLibrarySound } from './soundLibrary'
 import { analyzeProjectVideoSounds } from './videoSounds'
 import { generateAnimation, recommendAnimationIdeas, planAnimationScene, getAnimationDraft, saveAnimationDraft, adaptAnimationDraft } from './animation'
@@ -329,6 +330,7 @@ export function registerIpc(): void {
   handle('assets:pickMusic', (projectId: string) => pickAudio(projectId, false))
   handle('assets:pickSoundEffect', (projectId: string) => pickAudio(projectId, true))
   handle('assets:prepareMotionSounds', prepareMotionSounds)
+  handle('assets:critique', critiqueVideo)
   handle('soundLibrary:status', soundLibraryStatus)
   handle('soundLibrary:open', async () => {
     const problem = await shell.openPath(ensureSoundLibrary())
