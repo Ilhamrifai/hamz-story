@@ -47,9 +47,19 @@ Kreditnya ada di halaman Tentang, dan lisensi MIT-nya di `resources/licenses/ban
 - **Cara potong**: matn diambil dengan penanda awal dan akhir, bukan diketik ulang. Tanda RLM dan kutip dibuang, lalu
   dinormalkan ke Unicode NFC, karena dataset menaruh syaddah sebelum fathah (bentuknya sama, urutan kodenya beda).
   Potongan yang melompati kata ditandai ` … `.
-- **Pemeriksaan**: setiap potongan Arab di `HADITHS` dicocokkan ulang dengan teks sumbernya. Ke-13 cocok.
+- **Pemeriksaan**: setiap potongan Arab di `HADITHS` dicocokkan ulang dengan teks sumbernya. Ke-17 cocok (13 pertama 8 November 2026; Bukhari 1410, Bukhari 1417, Muslim 2626 dan
+  Muslim 2957 ditambahkan 9 November 2026, dengan riwayat pendamping Muslim 1014 dan 1016 dicek memuat lafaz yang sama).
 - **Terjemahan**: ditulis dari teks Arabnya, bukan disalin dari terjemahan Indonesia dataset. Alasannya, terjemahan dataset
-  untuk Bukhari 5643 menulis الأرزة sebagai "tanaman padi", padahal artinya pohon cemara (arz).
+  untuk Bukhari 5643 menulis الأرزة sebagai "tanaman padi", padahal artinya pohon cemara (arz), dan untuk Bukhari 1417 menulis
+  بِشِقِّ تَمْرَةٍ sebagai "sebutir kurma", padahal artinya separuh kurma. Penerjemah otomatis browser di sunnah.com juga tidak
+  dipakai: ia menerjemahkan terjemahan Inggrisnya, bukan teks Arab.
+- **Nomor referensi lain** (`SUNNAH_REFS`): *Reference* tebal sunnah.com (Muslim dengan huruf variannya, mis. 1014a),
+  *In-book reference*, dan nomor terjemahan Inggris (USC-MSA: Khan untuk Bukhari, Siddiqui untuk Muslim) untuk ke-22 riwayat.
+  Nomor in-book diambil dari field `reference` hadith-api dan dicocokkan dengan dataset
+  [freococo/sunnah_dataset](https://huggingface.co/datasets/freococo/sunnah_dataset) (salinan sunnah.com); keduanya sama untuk
+  ke-22 riwayat. Nomor terjemahan Inggris hanya ada di dataset kedua (9 November 2026). Hanya nomornya yang dipakai, bukan teks
+  dataset itu (lisensinya CC BY-NC-SA). Nomor utama yang dikutip tetap nomor *Reference*; sunnah.com menyebut penomoran lain
+  hanya pelengkap.
 - **Derajat**: semua dari Shahih al-Bukhari atau Shahih Muslim, jadi kartu mencetak "Sahih". Bila ada di keduanya, nomor
   riwayat yang lain ikut dicetak (`also`).
 

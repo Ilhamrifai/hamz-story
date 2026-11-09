@@ -87,6 +87,8 @@ export class CartoonEngine {
     // A preview gets a smaller shadow map; 4096 only matters at full size.
     const shadow = height >= 1000 ? 4096 : 2048
     this.sun.shadow.mapSize.set(shadow, shadow)
+    // Soft-edged shadows: hard pixel edges were part of what made the picture look stiff.
+    this.sun.shadow.radius = height >= 1000 ? 4 : 2.5
     this.scene.add(this.hemi, this.sun, this.sun.target)
 
     this.skyMaterial = new THREE.ShaderMaterial({
@@ -171,7 +173,7 @@ export class CartoonEngine {
     for (const [target, group] of built.movers) {
       const c = propChangeAt(shot, target, t)
       group.scale.set(c.scale, c.scale * c.height, c.scale)
-      group.position.y = (group.userData.baseY ?? 0) + c.lift
+      group.position.set((group.userData.baseX ?? 0) + c.x, (group.userData.baseY ?? 0) + c.lift, (group.userData.baseZ ?? 0) + c.z)
       group.rotation.z = (-c.tilt * Math.PI) / 180
     }
     const setting = this.plan.sets.find((s) => s.id === shot.set)?.setting
@@ -266,11 +268,52 @@ export class CartoonEngine {
       built.water.offset.set(t * 0.03, t * 0.012)
     }
 
+    if (built.foreground) this.placeForeground(built, index, shot)
     this.stage.pose(shot, t, cam, sunDir, L.actorShadow)
     this.lens.focus = Math.max(0.3, focus.clone().sub(cam.position).dot(cam.getWorldDirection(new THREE.Vector3())))
     this.lens.cInf = blurOf(shot)
     gradeFor(this.grade, lightName)
     this.composer.render()
+  }
+
+  private foregroundByShot = new Map<number, { x: number; z: number; scale: number; yaw: number } | null>()
+
+  /**
+   * Stands the set's foreground bush or rock on the ground near the lens, at the lower corner of the frame (alternating
+   * sides), so the lens blur turns it into the soft near layer the reference shots always have. Placed once per shot from
+   * the shot's opening camera, so the creep in gives it parallax; left out where it would touch an actor or a prop, and
+   * in wide, aerial, insert and over-the-shoulder shots, which have their own depth.
+   */
+  private placeForeground(built: BuiltSet, index: number, shot: CartoonShot): void {
+    const group = built.foreground!
+    let spot = this.foregroundByShot.get(index)
+    if (spot === undefined) {
+      spot = null
+      if (shot.framing !== 'wide' && shot.framing !== 'aerial' && shot.framing !== 'insert' && !shot.over) {
+        const pose = cameraAt(this.plan, index, shot.start, this.aspect, false)
+        const fx = pose.look[0] - pose.pos[0], fz = pose.look[2] - pose.pos[2], reach = Math.hypot(fx, fz)
+        if (reach > 1.6) {
+          const ux = fx / reach, uz = fz / reach, side = index % 2 ? 1 : -1
+          const ahead = THREE.MathUtils.clamp(reach * 0.36, 0.8, 2.4)
+          const halfWide = Math.atan(Math.tan(THREE.MathUtils.degToRad(pose.fov) / 2) * this.aspect)
+          const across = ahead * Math.tan(halfWide) * 0.9 * side
+          const x = pose.pos[0] + ux * ahead - uz * across, z = pose.pos[2] + uz * ahead + ux * across
+          // Tall enough for its top to reach about a third of the way up the frame at that distance, whatever the framing.
+          const half = THREE.MathUtils.degToRad(pose.fov) / 2, pitch = Math.atan2(pose.look[1] - pose.pos[1], reach)
+          const bottom = pose.pos[1] + ahead * Math.tan(pitch - half), tall = 2 * ahead * Math.tan(half)
+          const scale = THREE.MathUtils.clamp((bottom + 0.32 * tall) / 1.4, 0.25, 1.6)
+          const clear = shot.actors.every((a) => Math.hypot(a.x - x, a.z - z) > 0.9 + scale && Math.hypot(a.toX - x, a.toZ - z) > 0.9 + scale)
+            && (this.plan.sets.find((s) => s.id === shot.set)?.props ?? []).every((p) => Math.hypot(p.x - x, p.z - z) > 1.2 + scale * p.scale)
+          if (clear) spot = { x, z, scale, yaw: (index * 2.39) % (Math.PI * 2) }
+        }
+      }
+      this.foregroundByShot.set(index, spot)
+    }
+    group.visible = !!spot
+    if (!spot) return
+    group.position.set(spot.x, 0, spot.z)
+    group.scale.setScalar(spot.scale)
+    group.rotation.y = spot.yaw
   }
 
   /** Draws the frame for time t (seconds) into `output`. Synchronous: when it returns the pixels are there. */

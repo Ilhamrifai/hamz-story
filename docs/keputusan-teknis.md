@@ -357,6 +357,27 @@ punya lisensi. Petikan dipilih karena nadanya meluruh sendiri, sehingga musik ti
 sepanjang video. Melodi diambil dari tangga nada pentatonik supaya nada acak tetap cocok dengan akor di bawahnya. Level
 diseragamkan ke puncak -1 dB; rata-rata keempat suasana -21 dB ±1, jadi mengganti suasana tidak membuat volume meloncat.
 
+## Motion kartun 3D: gradasi tiga lapis, bukan dua nada keras
+
+Dunia kartun memakai `twoTone` (`cartoon/vendor/shade.ts`): warna dasar dikali warna terang atau warna bayangan. Dengan
+terminator sempit (`term` 0,2) dan pengali matahari di atas 1,5, permukaan bulat tidak bergradasi dan rumput jadi neon,
+sehingga hasilnya terasa datar dan kaku. Sekarang cahaya membungkus melewati terminator (`uWrap`), peralihannya tiga anak
+tangga yang dihaluskan (`uBand`, sesuai "3-band toon gradient" di panduan gaya), ada rim tipis (`uRim`), dan permukaan tegak
+menggelap dekat tanah (`uAoMin`/`uAoH`, dari tinggi dunia per verteks). AO dibuat di shader, bukan SSAO, karena tokoh berupa
+kartu datar: SSAO akan memberi lingkaran gelap di sekeliling kartu. Bayangan memakai `shadow.radius` PCF, karena
+`PCFSoftShadowMap` sudah dihapus three.js. Matahari senja tidak lagi tepat di depan lensa (`az` 6 → 38): dari arah itu kamera
+hanya melihat sisi gelap, dan bayangan pohon yang panjang menutup seluruh frame.
+
+## Motion kartun 3D: shot dari balik bahu dihitung dari dua titik layar
+
+Shot `over` meniru video referensi: kepala tokoh dekat di sudut bawah, subjek di sepertiga atas. Posisi kamera dengan angka
+tetap gagal, karena saat subjek jauh FOV menyempit dan kepala keluar frame. Jadi `overShoulder` (`cartoon/camera.ts`)
+memilih FOV dan kemiringan kamera supaya kepala jatuh di 55% ke bawah dan 62% ke samping, dan subjek di 30% ke atas, lalu
+menggeser kamera ke samping sesuai FOV itu. Tokoh `over` digambar dari belakang (`back` di `bodyFront`); tokoh lain tetap
+selalu menghadap kamera, karena arah hadap dari AI sering asal dan wajah adalah tempat ceritanya. Semak atau batu latar
+depan ditaruh oleh engine per shot, bukan oleh AI: posisinya dihitung dari kamera pembuka shot dan dilewati bila terlalu
+dekat dengan tokoh atau prop, sehingga tidak pernah menutup wajah.
+
 ## Transisi Motion kartun 3D mengikuti pengukuran 20 video
 
 Versi baru panduan gaya yang sama mengukur 20 Shorts terpopuler (bukan satu video). Hasilnya: potongan keras justru paling

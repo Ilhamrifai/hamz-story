@@ -96,7 +96,7 @@ Video Higgsfield, Flow, dan video impor dibaca oleh `main/videoSounds.ts`. FFmpe
 ### Hikmah hadis
 
 Tab **Hikmah hadis** di Home membuat proyek explainer bergaya `hikmah` dengan satu hadis dari `HADITHS` (`shared/hadith.ts`):
-13 hadis perumpamaan dari Shahih Bukhari dan Muslim. Penyusun cerita menerima terjemahan, ringkasan, dan benda perumpamaannya
+17 hadis dari Shahih Bukhari dan Muslim, kebanyakan perumpamaan. Penyusun cerita menerima terjemahan, ringkasan, dan benda perumpamaannya
 sebagai satu-satunya sumber agama (`HIKMAH_SCRIPT_RULES`), dan naskah yang tidak mengutip terjemahan apa adanya ditolak
 (`quotesHadith`). Animasi tiap klip memakai Animasi kode biasa dengan `HIKMAH_CRAFT_RULES` (hukum anti-slide Bang Motion)
 dan kit `hikmahCode`. `kit.hadith` menggambar kartu dari data aplikasi dengan font Amiri, jadi AI tidak menulis teks hadis.

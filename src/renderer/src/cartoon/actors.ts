@@ -1,11 +1,12 @@
 import * as THREE from 'three'
 import type { CartoonActor, CartoonCharacter, CartoonCrowd, CartoonExpression, CartoonFx, CartoonLight, CartoonPlan, CartoonShot } from '@shared/cartoon'
+import { propChangeAt } from '@shared/cartoon'
 import { cartoonActing, crowdBreath, hammerStrike, sawStroke } from '@shared/cartoonActing'
 import { CARTOON_FPS, actorAt } from './camera'
 import { CARD_K, blobMaterial, cardShade } from './vendor/cardshade'
 import { NOINK } from './vendor/ink'
 import {
-  Pen, bodyFront, bodySide, fxBurst, fxContact, fxCreak, fxNote, fxPuff, fxRing, fxShadow, fxSplash, fxStars, townsfolk,
+  INK, Pen, bodyFront, bodySide, fxBurst, fxContact, fxCreak, fxNote, fxPuff, fxRing, fxShadow, fxSplash, fxStars, townsfolk,
   type FrontOpts, type Outfit, type SideOpts
 } from './vendor/toon'
 
@@ -111,11 +112,15 @@ class Effect {
   mesh: THREE.Mesh
   material: THREE.MeshBasicMaterial
   blob: THREE.MeshBasicMaterial
+  /** For an effect on a prop: drawn over it, since the effect sits at the prop's centre, inside a ship's hull. */
+  top: THREE.MeshBasicMaterial
+  onTop = false
   request: Request | null = null
 
   constructor(parent: THREE.Object3D) {
     this.material = new THREE.MeshBasicMaterial({ map: blank, alphaTest: 0.5, side: THREE.DoubleSide })
     this.blob = blobMaterial(blank)
+    this.top = new THREE.MeshBasicMaterial({ map: blank, alphaTest: 0.5, side: THREE.DoubleSide, depthTest: false })
     this.mesh = new THREE.Mesh(CARD, this.material)
     this.mesh.visible = false
     this.mesh.layers.set(NOINK)
@@ -131,12 +136,36 @@ class Effect {
       this.blob.map = t
       this.mesh.material = this.blob
       this.mesh.renderOrder = 0.5
+    } else if (this.onTop) {
+      this.top.map = t
+      this.mesh.material = this.top
+      this.mesh.renderOrder = 6
     } else {
       this.material.map = t
       this.mesh.material = this.material
       this.mesh.renderOrder = 0
     }
   }
+}
+
+/**
+ * A travelling prop leaves a trail: bubbles that rise and shrink under the sea, thin smoke puffs elsewhere. One is born every
+ * TRAIL_STEP seconds of the run and keeps its identity (its birth index) across frames, so the trail does not flicker.
+ * TRAIL_TAIL is how far behind the prop's base the trail starts (metres at scale 1): the stern of a ship, a torpedo's screw.
+ */
+const TRAIL_STEP = 0.06
+const TRAIL_COUNT = 18
+const TRAIL_LIFE = 1.2
+const TRAIL_TAIL: Record<string, number> = { torpedo: 3.4, submarine: 10, warship: 13, cargoship: 15, boat: 2.5, car: 2, cart: 1.6 }
+
+const drawBubble = (p: Pen): void => {
+  p.ell(64, 64, 50, 50, '#dff4ff', 7)
+  p.dot(46, 44, 11, '#ffffff')
+}
+const drawSmoke = (p: Pen): void => {
+  p.ell(64, 70, 54, 44, '#eceae6', 0)
+  p.ell(48, 58, 30, 26, '#f7f6f3', 0)
+  p.arc(64, 70, 54, 44, 20, 160, 5, INK)
 }
 
 const hash = (i: number, s = 0): number => {
@@ -204,6 +233,8 @@ interface Figure {
   /** From cartoonActing: squash and stretch around the feet, and a lean into the direction of travel. */
   stretch: number
   lean: number
+  /** The near actor of an over-the-shoulder shot, drawn from behind. */
+  back: boolean
 }
 
 export class Stage {
@@ -237,7 +268,7 @@ export class Stage {
     const onSide = c < 0.57 && c > -0.57
     // Walking away still shows the face: the source has no back view, and a turned card reads better than none.
     // The side drawing has no hands to carry with, so a carrier always shows the front.
-    const useSide = onSide && f.hold === 'none' && f.tilt === 0 && (f.mode === 'walk' || f.mode === 'march' || f.mode === 'stand')
+    const useSide = !f.back && onSide && f.hold === 'none' && f.tilt === 0 && (f.mode === 'walk' || f.mode === 'march' || f.mode === 'stand')
     const mirror = useSide && f.dx * right.x + f.dz * right.z < 0
     const light = this.light2D(right, mirror)
     const seed = seedOf(f.index)
@@ -250,7 +281,7 @@ export class Stage {
     const front: FrontOpts = {
       phase: walking ? q(f.phase, 16) : 0, expr: f.expr, mode: frontMode, blink: f.lid, light, seed, ...(wave !== undefined ? { wave } : {}), ...(prop ? { prop } : {}),
       // Steps of 5 degrees keep the drawing cache small; nobody reads a 2-degree difference.
-      ...(f.tilt ? { tilt: Math.round(f.tilt / 5) * 5 } : {}), ...(f.mode === 'point' ? { point: true } : {}), ...(f.hold !== 'none' ? { carry: f.hold } : {})
+      ...(f.tilt ? { tilt: Math.round(f.tilt / 5) * 5 } : {}), ...(f.mode === 'point' ? { point: true } : {}), ...(f.hold !== 'none' ? { carry: f.hold } : {}), ...(f.back ? { back: true } : {})
     }
     const side: SideOpts = { phase: walking ? q(f.phase, 16) : 0, expr: f.expr, mode: walking ? 'march' : 'stand', blink: f.lid, stride: foreshorten, stomp: 1, light, seed }
     return {
@@ -277,7 +308,7 @@ export class Stage {
         index, outfit, outfitKey: a.id, x: at.x, z: at.z, dx, dz, moving: moving || a.mode === 'march', mode: a.mode,
         expr: faceAt(a, t), lid: lidAt(t, index, swaps), phase: ((t * 0.9) % 1 + 1) % 1,
         tool: a.mode === 'saw' ? sawStroke(t, shot.start) : a.mode === 'hammer' ? hammerStrike(t, shot.start) : 0,
-        tilt: a.tilt ?? 0, hold: a.hold ?? 'none',
+        tilt: a.tilt ?? 0, hold: a.hold ?? 'none', back: !!shot.over && a.id === shot.over,
         ...cartoonActing(a, shot, t, hash(index + 7, 5))
       })
     })
@@ -294,7 +325,7 @@ export class Stage {
         index: seed, outfit, outfitKey: `folk${seed % 12}`,
         x: crowd.x + Math.cos(a) * d, z: crowd.z + Math.sin(a) * d, dx: 0, dz: 1, moving: crowd.mode === 'march' || crowd.mode === 'walk', mode: crowd.mode,
         expr: crowd.expr, lid: lidAt(t, seed, []), phase: ((t * 0.9 + hash(seed, 3)) % 1 + 1) % 1,
-        tool: 0, tilt: 0, hold: 'none', stretch: crowdBreath(t, hash(seed, 4)), lean: 0
+        tool: 0, tilt: 0, hold: 'none', stretch: crowdBreath(t, hash(seed, 4)), lean: 0, back: false
       }
     })
   }
@@ -321,7 +352,8 @@ export class Stage {
     if (u < 0 || u >= 1) return used
     const target = shot.actors.find((a) => a.id === f.target)
     const prop = this.plan.sets.find((s) => s.id === shot.set)?.props.find((p) => p.id === f.target)
-    const at = target ? { ...actorAt(target, t), y: 1.45 } : prop ? { x: prop.x, z: prop.z, y: 1 } : { x: f.x, z: f.z, y: f.y }
+    const moved = prop ? propChangeAt(shot, prop.id, t) : null
+    const at = target ? { ...actorAt(target, t), y: 1.45 } : prop ? { x: prop.x + moved!.x, z: prop.z + moved!.z, y: 1 + moved!.lift } : { x: f.x, z: f.z, y: f.y }
     const v = q(u, 30)
     const kinds: Record<CartoonFx['kind'], [number, (p: Pen) => void]> = {
       burst: [500, (p) => fxBurst(p, v)],
@@ -334,6 +366,7 @@ export class Stage {
     }
     const [size, draw] = kinds[f.kind]
     const effect = this.effect(used)
+    effect.onTop = !!prop && !target
     effect.request = this.pool.request(`${f.kind}${f.kind === 'notes' ? used % 2 : f.kind === 'creak' ? q((t * 1.3) % 1, 30) : v}`, size, size, 1, draw)
     effect.mesh.material = effect.material
     effect.mesh.visible = true
@@ -341,6 +374,34 @@ export class Stage {
     effect.mesh.quaternion.copy(cam.quaternion)
     effect.mesh.scale.set(f.size * 1.4, f.size * 1.4, 1)
     return used + 1
+  }
+
+  private trails(shot: CartoonShot, t: number, cam: THREE.Camera, used: number): number {
+    const set = this.plan.sets.find((s) => s.id === shot.set)
+    if (!set) return used
+    const wet = set.setting === 'underwater'
+    for (const c of shot.changes ?? []) {
+      const dx = (c.toX ?? 0) - (c.fromX ?? 0), dz = (c.toZ ?? 0) - (c.fromZ ?? 0), run = Math.hypot(dx, dz)
+      const prop = set.props.find((p) => p.id === c.target)
+      if (!prop || run < 0.5 || t < c.start) continue
+      const ux = dx / run, uz = dz / run, tail = (TRAIL_TAIL[prop.kind] ?? 0.5) * prop.scale
+      const last = Math.floor((Math.min(t, c.end) - c.start) / TRAIL_STEP)
+      for (let n = last; n > last - TRAIL_COUNT && n >= 0; n--) {
+        const born = c.start + n * TRAIL_STEP, age = t - born
+        if (age < 0 || age > TRAIL_LIFE) continue
+        const at = propChangeAt(shot, prop.id, born), k = age / TRAIL_LIFE
+        const jx = (hash(n, 21) - 0.5) * 0.5, jy = (hash(n, 22) - 0.5) * 0.4, jz = (hash(n, 23) - 0.5) * 0.5
+        const size = (wet ? 0.32 + 0.25 * hash(n, 24) : 0.55 + 0.4 * hash(n, 24)) * (1 - 0.65 * k) * Math.max(0.6, Math.min(2, prop.scale))
+        const effect = this.effect(used++)
+        effect.onTop = false
+        effect.request = this.pool.request(wet ? 'trail|bubble' : 'trail|smoke', 128, 128, 1, wet ? drawBubble : drawSmoke)
+        effect.mesh.visible = true
+        effect.mesh.position.set(prop.x + at.x - ux * tail + jx, (prop.y ?? 0) + at.lift + 0.25 + jy + age * (wet ? 1.1 : 0.35), prop.z + at.z - uz * tail + jz)
+        effect.mesh.quaternion.copy(cam.quaternion)
+        effect.mesh.scale.set(size, size, 1)
+      }
+    }
+    return used
   }
 
   private effect(i: number): Effect {
@@ -357,7 +418,7 @@ export class Stage {
     const right = new THREE.Vector3().setFromMatrixColumn(cam.matrixWorld, 0)
     const figures = this.figures(shot, t)
     let used = 0
-    let fxUsed = this.fx(shot, t, cam)
+    let fxUsed = this.trails(shot, t, cam, this.fx(shot, t, cam))
     for (const figure of figures) {
       const drawing = this.drawing(figure, cam.position, right)
       const actor = this.actor(used++)
@@ -389,6 +450,6 @@ export class Stage {
   dispose(): void {
     this.pool.dispose()
     for (const a of this.actors) { a.material.dispose(); a.depth.dispose() }
-    for (const e of this.effects) { e.material.dispose(); e.blob.dispose() }
+    for (const e of this.effects) { e.material.dispose(); e.blob.dispose(); e.top.dispose() }
   }
 }

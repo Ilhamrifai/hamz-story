@@ -162,6 +162,14 @@ export interface CartoonChange {
   /** Degrees of lean toward +x, about the prop's base. */
   fromTilt: number
   toTilt: number
+  /**
+   * Metres from the prop's own x and z: a torpedo running at a ship, a shell flying, a car driving off. Absent in plans
+   * made before travel existed, which read as 0.
+   */
+  fromX: number
+  toX: number
+  fromZ: number
+  toZ: number
 }
 
 export interface CartoonShot {
@@ -172,6 +180,11 @@ export interface CartoonShot {
   framing: CartoonFraming
   /** Actor or prop id the camera frames; empty frames the middle of the action. */
   subject: string
+  /**
+   * Actor seen from behind in the foreground: the camera stands just behind their shoulder looking at the subject, so
+   * they show as a big soft-focused back at the frame's edge. Empty for none. Never the subject.
+   */
+  over: string
   /** Degrees around the subject the camera stands at: 0 is on the +z side, 90 on the +x side. */
   angle: number
   /** Degrees of dutch tilt, for emphasis. */
@@ -306,13 +319,16 @@ function readShots(raw: unknown, duration: number, sets: CartoonSet[], cast: Car
     const seen = new Set<string>()
     const actors = items(s.actors, 12).map((a) => readActor(a, start, end))
       .filter((a) => castIds.has(a.id) && !seen.has(a.id) && !!seen.add(a.id))
+    const subject = id(s.subject), over = id(s.over)
     return {
       start,
       end,
       set: setIds.has(s.set as string) ? (s.set as string) : sets[0].id,
       light: pick(s.light, CARTOON_LIGHTS, 'day'),
       framing: pick(s.framing, CARTOON_FRAMINGS, 'medium'),
-      subject: id(s.subject),
+      subject,
+      // Only someone standing in the shot can be looked past, and nobody can be looked past at themselves.
+      over: over && over !== subject && actors.some((a) => a.id === over) ? over : '',
       angle: num(s.angle, -360, 360, 0),
       roll: num(s.roll, -8, 8, 0),
       punch: s.punch === true,
@@ -357,7 +373,9 @@ function readChanges(raw: unknown, start: number, end: number, set: CartoonSet):
       fromScale: scale(c.fromScale), toScale: scale(c.toScale),
       fromHeight: scale(c.fromHeight), toHeight: scale(c.toHeight),
       fromLift: num(c.fromLift, -20, 40, 0), toLift: num(c.toLift, -20, 40, 0),
-      fromTilt: num(c.fromTilt, -180, 180, 0), toTilt: num(c.toTilt, -180, 180, 0)
+      fromTilt: num(c.fromTilt, -180, 180, 0), toTilt: num(c.toTilt, -180, 180, 0),
+      fromX: num(c.fromX, -2 * AREA, 2 * AREA, 0), toX: num(c.toX, -2 * AREA, 2 * AREA, 0),
+      fromZ: num(c.fromZ, -2 * AREA, 2 * AREA, 0), toZ: num(c.toZ, -2 * AREA, 2 * AREA, 0)
     }]
   })
 }
@@ -372,14 +390,15 @@ const EASE: Record<CartoonEase, (u: number) => number> = {
 }
 
 /** A prop's change state at time t in a shot; identity when nothing changes it. Shared so tests and the engine agree. */
-export function propChangeAt(shot: Pick<CartoonShot, 'changes'>, target: string, t: number): { scale: number; height: number; lift: number; tilt: number } {
+export function propChangeAt(shot: Pick<CartoonShot, 'changes'>, target: string, t: number): { scale: number; height: number; lift: number; tilt: number; x: number; z: number } {
   const list = (shot.changes ?? []).filter((c) => c.target === target).sort((a, b) => a.start - b.start)
-  if (!list.length) return { scale: 1, height: 1, lift: 0, tilt: 0 }
+  if (!list.length) return { scale: 1, height: 1, lift: 0, tilt: 0, x: 0, z: 0 }
   const c = t < list[0].start ? list[0] : [...list].reverse().find((x) => x.start <= t)!
   const span = c.end - c.start
   const k = t < c.start ? 0 : span > 0 ? EASE[c.ease](Math.min(1, (t - c.start) / span)) : 1
   const lerp = (a: number, b: number): number => a + (b - a) * k
-  return { scale: Math.max(0.01, lerp(c.fromScale, c.toScale)), height: Math.max(0.01, lerp(c.fromHeight, c.toHeight)), lift: lerp(c.fromLift, c.toLift), tilt: lerp(c.fromTilt, c.toTilt) }
+  return { scale: Math.max(0.01, lerp(c.fromScale, c.toScale)), height: Math.max(0.01, lerp(c.fromHeight, c.toHeight)), lift: lerp(c.fromLift, c.toLift), tilt: lerp(c.fromTilt, c.toTilt),
+    x: lerp(c.fromX ?? 0, c.toX ?? 0), z: lerp(c.fromZ ?? 0, c.toZ ?? 0) }
 }
 
 /** Turns untrusted JSON into a plan the engine can always draw. Throws only when nothing usable came back. */
@@ -435,7 +454,7 @@ const PROP_SCHEMA = object({
 })
 
 const SHOT_SCHEMA = object({
-  start: NUMBER, end: NUMBER, set: STRING, light: enumOf(CARTOON_LIGHTS), framing: enumOf(CARTOON_FRAMINGS), subject: STRING,
+  start: NUMBER, end: NUMBER, set: STRING, light: enumOf(CARTOON_LIGHTS), framing: enumOf(CARTOON_FRAMINGS), subject: STRING, over: STRING,
   angle: NUMBER, roll: NUMBER, punch: { type: 'boolean' }, transition: enumOf(CARTOON_TRANSITIONS),
   actors: arrayOf(object({
     id: STRING, x: NUMBER, z: NUMBER, toX: NUMBER, toZ: NUMBER, moveStart: NUMBER, moveEnd: NUMBER, facing: NUMBER, mode: enumOf(CARTOON_MODES),
@@ -447,7 +466,8 @@ const SHOT_SCHEMA = object({
   kicks: arrayOf(NUMBER),
   changes: arrayOf(object({
     target: STRING, start: NUMBER, end: NUMBER, ease: enumOf(CARTOON_EASES),
-    fromScale: NUMBER, toScale: NUMBER, fromHeight: NUMBER, toHeight: NUMBER, fromLift: NUMBER, toLift: NUMBER, fromTilt: NUMBER, toTilt: NUMBER
+    fromScale: NUMBER, toScale: NUMBER, fromHeight: NUMBER, toHeight: NUMBER, fromLift: NUMBER, toLift: NUMBER, fromTilt: NUMBER, toTilt: NUMBER,
+    fromX: NUMBER, toX: NUMBER, fromZ: NUMBER, toZ: NUMBER
   }))
 })
 

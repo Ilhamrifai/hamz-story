@@ -78,6 +78,8 @@ export function cartoonSoundCues(plan: CartoonPlan): MotionSoundCue[] {
     if (previous && shot.transition === 'whip') add('whoosh', Math.max(previous.start, shot.start - CARTOON_WHIP_OUT_SEC))
     if (previous && shot.transition === 'snap' && previous.set === shot.set) add('whoosh', shot.start)
     for (const f of shot.fx) add(FX_SOUND[f.kind], f.at)
+    // Something launched (a torpedo, a shell) is heard leaving.
+    for (const c of shot.changes ?? []) if ((c.fromX ?? 0) !== (c.toX ?? 0) || (c.fromZ ?? 0) !== (c.toZ ?? 0)) add('whoosh', c.start)
     for (const k of shot.kicks) add('thud', k)
     for (const a of shot.actors) {
       const before = previous?.actors.find((p) => p.id === a.id)

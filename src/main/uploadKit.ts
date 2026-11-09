@@ -3,7 +3,7 @@ import { LANGUAGES } from '@shared/models'
 import { getStyle } from '@shared/styles'
 import type { Asset, ProjectBundle } from '@shared/types'
 import { audioCredits, audioInventory } from '@shared/audioLicense'
-import { hadithById, hadithLinks, hadithReference } from '@shared/hadith'
+import { hadithById, hadithReference, hadithReferenceLines } from '@shared/hadith'
 import { generateJson } from './services/llm'
 
 /**
@@ -219,7 +219,7 @@ export async function writeUploadKit(
   const credits = audioCredits(audio)
   // The hadith's reference goes in the description too: viewers who want to check it should not have to pause on the card.
   const hadith = hadithById(bundle.project.editor.hikmah?.hadithId)
-  const hadithLine = hadith ? [`Hadis: ${hadithReference(hadith)}, diriwayatkan oleh ${hadith.narrator}.`, ...hadithLinks(hadith).map((l) => l.url)].join('\n') : ''
+  const hadithLine = hadith ? [`Hadis: ${hadithReference(hadith)}, diriwayatkan oleh ${hadith.narrator}.`, ...hadithReferenceLines(hadith)].join('\n') : ''
   const section = (name: string, body: string): string => `=== ${name} ===\n${body.trim()}\n`
   const descriptionBlock = [
     description,
@@ -236,6 +236,8 @@ export async function writeUploadKit(
     section('JUDUL', title),
     section('DESKRIPSI (salin semua di bawah ini)', descriptionBlock),
     section('TAG (kolom Tag YouTube)', tagLine(kit.tags) || '(kosong)'),
+    // Viewers who want to check a hadith look in the comments first; a pinned comment keeps the reference above the replies.
+    ...(hadithLine ? [section('KOMENTAR SEMATAN (kirim sebagai komentar lalu sematkan)', hadithLine)] : []),
     section('CATATAN UPLOAD', notes.map((n) => `- ${n}`).join('\n'))
   ].join('\n')
   writeFileSync(uploadKitPath(videoPath), text, 'utf8')

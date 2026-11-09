@@ -1,12 +1,12 @@
 import { useEffect, useMemo, useState } from 'react'
-import { AlertTriangle, ArrowRight, Copy, FolderOpen, MoreHorizontal, Plus, Search, SlidersHorizontal, Sparkles, Trash2 } from 'lucide-react'
+import { AlertTriangle, ArrowRight, Copy, ExternalLink, FolderOpen, MoreHorizontal, Plus, Search, SlidersHorizontal, Sparkles, Trash2 } from 'lucide-react'
 import { DURATIONS, LANGUAGES, llmKeyOf, llmName } from '@shared/models'
 import { getStyle } from '@shared/styles'
 import { affiliateBriefError, emptyAffiliateBrief, MAX_PRODUCT_PHOTOS } from '@shared/affiliate'
 import { EDITORIAL_MAX_SECONDS } from '@shared/editorial'
 import { COOKING_DURATIONS, COOKING_SCENES, COOKING_STYLE_ID, cookingIdeas } from '@shared/cooking'
 import { GEO_DEFAULT_SEC, GEO_DURATIONS, GEO_IDEAS, GEO_STYLE_ID, geoIdeaSynopsis, type GeoIdea } from '@shared/geo'
-import { HADITHS, HIKMAH_DEFAULT_SEC, HIKMAH_DURATIONS } from '@shared/hadith'
+import { HADITHS, HIKMAH_DEFAULT_SEC, HIKMAH_DURATIONS, hadithLinks, matchHadiths, sunnahSearchUrl } from '@shared/hadith'
 import type { ApiProvider, AppSettings, AspectRatio, ChannelPreset, KeyStatus, PickedProductPhoto, ProjectStatus, ProjectSummary, TtsProvider } from '@shared/types'
 import { Logo } from '../components/Logo'
 import { AffiliateBriefFields } from '../components/AffiliateBriefFields'
@@ -380,25 +380,55 @@ export function Home() {
             ))}
           </div>}
           {kind === 'hikmah' && <div className="flex flex-col gap-2.5">
-            <span className="text-[13px] text-ink-2">Pilih hadis perumpamaan (semuanya dari Shahih Bukhari atau Shahih Muslim):</span>
+            {(() => {
+              // The pasted idea picks its card: a theme like "satu buah kurma… sebesar gunung" already names its hadith.
+              const suggested = synopsis.trim() ? matchHadiths(synopsis).filter((m) => m.hadith.id !== hadithId) : []
+              return synopsis.trim() ? (
+                <div className="flex flex-wrap items-center gap-2 rounded-xl border border-line bg-sand px-3.5 py-2.5 text-[13px]">
+                  {suggested.length ? (
+                    <>
+                      <span className="text-ink-2">Cocok dengan idemu:</span>
+                      {suggested.map(({ hadith: h }) => (
+                        <button key={h.id} type="button" onClick={() => setHadithId(h.id)} className="rounded-full border border-accent bg-surface px-3 py-1 font-semibold text-accent-dark hover:bg-accent-soft">
+                          {h.title} · {h.source.replace('HR. ', '')}
+                        </button>
+                      ))}
+                    </>
+                  ) : (
+                    <span className="text-ink-2">{hadithId ? 'Hadis sudah dipilih.' : 'Belum ada kartu yang cocok dengan idemu.'}</span>
+                  )}
+                  <span className="flex-1" />
+                  <button type="button" onClick={() => void window.api.app.openExternal(sunnahSearchUrl(synopsis))} className="inline-flex items-center gap-1 font-semibold text-accent-dark hover:underline" title="sunnah.com mencari dalam bahasa Inggris dan Arab; kata-kata tema diterjemahkan otomatis">
+                    Cari di sunnah.com
+                    <ExternalLink className="size-3.5" />
+                  </button>
+                </div>
+              ) : null
+            })()}
+            <span className="text-[13px] text-ink-2">Pilih hadis (semuanya dari Shahih Bukhari atau Shahih Muslim). Hadis yang belum ada di daftar bisa ditambahkan setelah teks Arabnya dicocokkan dengan sumbernya.</span>
             <div aria-label="Pilih hadis" className="grid grid-cols-3 gap-2.5">
               {HADITHS.map((h) => (
-                <button
-                  key={h.id}
-                  type="button"
-                  aria-pressed={hadithId === h.id}
-                  onClick={() => setHadithId(h.id)}
-                  className={cx('flex flex-col gap-1 rounded-2xl border px-4 py-3 text-left', hadithId === h.id ? 'border-accent bg-sun-soft' : 'border-line bg-surface hover:border-ink-2')}
-                >
-                  <span className="text-sm font-semibold">{h.title}</span>
-                  <span className="text-xs text-muted">{h.theme} · {h.source}</span>
-                  {hadithUsage[h.id]?.length ? (
-                    <span className="self-start rounded-full bg-sand px-2 py-0.5 text-[11px] font-semibold text-ink-2" title={hadithUsage[h.id].map((p) => p.title).join(', ')}>
-                      Sudah dipakai {hadithUsage[h.id].length} proyek
-                    </span>
-                  ) : null}
-                  <span className="line-clamp-2 text-[13px] leading-relaxed text-ink-2">{h.translation}</span>
-                </button>
+                <div key={h.id} className={cx('flex flex-col rounded-2xl border', hadithId === h.id ? 'border-accent bg-sun-soft' : 'border-line bg-surface hover:border-ink-2')}>
+                  <button type="button" aria-pressed={hadithId === h.id} onClick={() => setHadithId(h.id)} className="flex flex-1 flex-col gap-1 px-4 pt-3 pb-1.5 text-left">
+                    <span className="text-sm font-semibold">{h.title}</span>
+                    <span className="text-xs text-muted">{h.theme} · {h.source}</span>
+                    {hadithUsage[h.id]?.length ? (
+                      <span className="self-start rounded-full bg-sand px-2 py-0.5 text-[11px] font-semibold text-ink-2" title={hadithUsage[h.id].map((p) => p.title).join(', ')}>
+                        Sudah dipakai {hadithUsage[h.id].length} proyek
+                      </span>
+                    ) : null}
+                    <span className="line-clamp-2 text-[13px] leading-relaxed text-ink-2">{h.translation}</span>
+                  </button>
+                  <div className="flex flex-wrap gap-1.5 px-4 pb-3">
+                    {hadithLinks(h).map((l) => (
+                      <button key={l.url} type="button" onClick={() => void window.api.app.openExternal(l.url)} title={[`Buka ${l.reference ?? l.label} di sunnah.com`, l.inBook && `In-book: ${l.inBook}`, l.english && `Terjemahan Inggris: ${l.english}`].filter(Boolean).join('\n')}
+                        className="inline-flex items-center gap-1 rounded-full bg-sand px-2 py-0.5 text-[11px] font-semibold text-ink-2 hover:text-ink">
+                        Sunnah.com · {l.label}
+                        <ExternalLink className="size-3" />
+                      </button>
+                    ))}
+                  </div>
+                </div>
               ))}
             </div>
           </div>}

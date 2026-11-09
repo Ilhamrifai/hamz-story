@@ -156,13 +156,13 @@ export class GradeEffect extends Effect {
 //   golden: stronger S (darks .1 -> .09, mids .5 -> .54), blue-violet shadow tint, orange highlight tint, heavier vignette.
 export const GRADE_DAY2: GradeParams = {
   ky: [0, 0.1, 0.28, 0.6, 0.835, 0.945, 1],
-  sat: [1.0, 1.05, 1.0],
+  sat: [0.96, 0.98, 0.95],
   tintS: [0.01, 0.002], tintM: [0, 0], tintH: [0.006, 0],
   vig: [0.12, 0.45],
 };
 export const GRADE_GOLDEN2: GradeParams = {
   ky: [0, 0.09, 0.245, 0.54, 0.8, 0.93, 1],
-  sat: [1.0, 1.12, 1.15],
+  sat: [0.98, 1.0, 1.02],
   tintS: [0.02, 0.002], tintM: [0, 0], tintH: [-0.012, 0.006],
   vig: [0.2, 0.4],
 };

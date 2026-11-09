@@ -42,13 +42,17 @@ export function HikmahSourceCheck() {
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
           <span className="font-semibold">{hadithReference(hadith)}</span>
           <span className="text-muted">Perawi: {hadith.narrator}</span>
-          {hadithLinks(hadith).map((l) => (
-            <button key={l.url} type="button" onClick={() => void window.api.app.openExternal(l.url)} className="inline-flex items-center gap-1 font-semibold text-accent-dark hover:underline">
-              Buka {l.label} di sunnah.com
+        </div>
+        {hadithLinks(hadith).map((l) => (
+          <div key={l.url} className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs">
+            <button type="button" onClick={() => void window.api.app.openExternal(l.url)} className="inline-flex items-center gap-1 font-semibold text-accent-dark hover:underline">
+              {l.reference ?? l.label}
               <ExternalLink className="size-3" />
             </button>
-          ))}
-        </div>
+            {l.inBook && <span className="text-muted">In-book: {l.inBook}</span>}
+            {l.english && <span className="text-muted">Terjemahan Inggris: {l.english}</span>}
+          </div>
+        ))}
       </div>
       <ul className="flex flex-col gap-1">
         {checks.map((c) => (

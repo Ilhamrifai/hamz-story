@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import type { CartoonPart, CartoonPattern, CartoonProp, CartoonSet, CartoonSetting } from '@shared/cartoon'
+import type { CartoonPart, CartoonPattern, CartoonProp, CartoonPropKind, CartoonSet, CartoonSetting } from '@shared/cartoon'
 import type { CameraPose } from './camera'
 import { Batch, V, addVeg, boxGeo, house, inTheWay, lam, setSight, vegRad, type Ray, type VegKind } from './vendor/build'
 import { NOINK } from './vendor/ink'
@@ -16,6 +16,13 @@ export interface BuiltSet {
   movers: Map<string, THREE.Group>
   /** Under the sea: no sky, clouds or sun disc, and a close blue fog instead of the day haze. */
   underwater: boolean
+  /** One bush or rock the engine stands near the lens in each shot, so every frame has a soft foreground layer. */
+  foreground: THREE.Group | null
+}
+
+/** What stands near the lens per setting. Rooms, water and streets of a city have no natural foreground thing. */
+const FOREGROUND: Partial<Record<CartoonSetting, CartoonPropKind>> = {
+  town: 'bush', countryside: 'bush', forest: 'bush', railway: 'bush', station: 'bush', seaside: 'rock', desert: 'rock', snow: 'rock', space: 'rock'
 }
 
 const GROUND_SIZE = 1000
@@ -486,6 +493,14 @@ function deck(b: Batch): void {
     for (let z = -38; z <= 38; z += 2) if (!inTheWay(x - 0.05, x + 0.05, 0, 1.05, z - 0.05, z + 0.05, true)) b.add(unitCylinder, rail, new THREE.Matrix4().compose(V(x, 0.53, z), new THREE.Quaternion(), V(0.07, 1.06, 0.07)))
   }
   for (const [x, z] of [[-5.6, 10], [5.6, 10], [-5.6, -14], [5.6, -14]]) if (!inTheWay(x - 0.3, x + 0.3, 0, 0.6, z - 0.3, z + 0.3, true)) b.add(unitCylinder, color('#3a3f48'), new THREE.Matrix4().compose(V(x, 0.3, z), new THREE.Quaternion(), V(0.45, 0.6, 0.45)))
+  // A working deck is never bare (the reference decks have coiled ropes and lockers): a few coils and crates by the rails.
+  const rope = new THREE.TorusGeometry(0.36, 0.09, 8, 20).rotateX(Math.PI / 2)
+  for (const [x, z] of [[-5.2, 4], [5.1, -6], [-5, -20]])
+    if (!inTheWay(x - 0.5, x + 0.5, 0, 0.4, z - 0.5, z + 0.5, true))
+      for (let k = 0; k < 3; k++) b.add(rope, color('#d8c08a'), new THREE.Matrix4().compose(V(x, 0.09 + k * 0.15, z), new THREE.Quaternion(), V(1 - k * 0.12, 1, 1 - k * 0.12)))
+  for (const [x, z, w] of [[5.4, 6, 1.1], [-5.5, -9, 0.9], [5.5, 18, 1]])
+    if (!inTheWay(x - w / 2, x + w / 2, 0, w * 0.8, z - w / 2, z + w / 2, true))
+      b.add(unitBox, color('#4a4f5a'), new THREE.Matrix4().compose(V(x, w * 0.35, z), new THREE.Quaternion(), V(w * 0.7, w * 0.7, w)))
   if (!inTheWay(-5, 5, 0, 8, -36, -28)) {
     b.add(boxGeo(V(-5, 0, -36), V(5, 7, -28)), color('#f2ede2'))
     b.add(boxGeo(V(-4.6, 5, -28.02), V(4.6, 6.1, -27.96)), color('#26303c'))
@@ -560,7 +575,7 @@ function raysOf(paths: CameraPose[], aspect: number): Ray[] {
 
 export function buildSet(set: CartoonSet, paths: CameraPose[], aspect: number, seed: number, moving: ReadonlySet<string> = new Set()): BuiltSet {
   setSight(raysOf(paths, aspect))
-  const built: BuiltSet = { root: new THREE.Group(), nightOnly: [], water: null, indoor: set.setting === 'room', movers: new Map(), underwater: set.setting === 'underwater' }
+  const built: BuiltSet = { root: new THREE.Group(), nightOnly: [], water: null, indoor: set.setting === 'room', movers: new Map(), underwater: set.setting === 'underwater', foreground: null }
   const b = new Batch()
   const r = rng(seed + 11)
   const ground = GROUNDS[set.setting]()
@@ -621,6 +636,8 @@ export function buildSet(set: CartoonSet, paths: CameraPose[], aspect: number, s
     const group = new THREE.Group()
     group.position.set(prop.x, prop.y ?? 0, prop.z)
     group.userData.baseY = prop.y ?? 0
+    group.userData.baseX = prop.x
+    group.userData.baseZ = prop.z
     const own = new Batch()
     addProp(own, { ...built, root: group }, { ...prop, x: 0, y: 0, z: 0 }, i)
     own.build(group)
@@ -629,6 +646,18 @@ export function buildSet(set: CartoonSet, paths: CameraPose[], aspect: number, s
   })
   b.build(built.root)
   setSight([])
+  const near = FOREGROUND[set.setting]
+  if (near) {
+    // Built after the sight lines are cleared, since it is meant to stand in front of the lens. No cast shadow: a blurred
+    // bush by the camera must not throw a dark patch over the actors.
+    const group = new THREE.Group()
+    const own = new Batch()
+    addProp(own, { ...built, root: group }, { id: 'foreground', kind: near, x: 0, y: 0, z: 0, yaw: 0, scale: 1, color: '', text: '', parts: [], pattern: 'none' }, 997)
+    own.build(group, false)
+    group.visible = false
+    built.root.add(group)
+    built.foreground = group
+  }
   return built
 }
 

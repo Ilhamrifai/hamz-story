@@ -173,6 +173,56 @@ export const HADITHS: Hadith[] = [
     summary: "Para nabi seperti satu bangunan indah yang hanya kurang satu batu bata di sudutnya; Nabi Muhammad ﷺ adalah batu bata terakhir itu.",
     anchor: "satu rumah indah dengan satu lubang batu bata di sudutnya",
     avoid: "The builder and the bricks stand for the prophets: never draw the builder or any person. Show only the house and the bricks."
+  },
+  {
+    id: "kurma-sebesar-gunung",
+    title: "Sebutir kurma sebesar gunung",
+    theme: "Sedekah kecil",
+    source: "HR. Bukhari no. 1410",
+    also: "Muslim no. 1014",
+    narrator: "Abu Hurairah",
+    arabic: "مَنْ تَصَدَّقَ بِعَدْلِ تَمْرَةٍ مِنْ كَسْبٍ طَيِّبٍ ـ وَلاَ يَقْبَلُ اللَّهُ إِلاَّ الطَّيِّبَ ـ وَإِنَّ اللَّهَ يَتَقَبَّلُهَا بِيَمِينِهِ، ثُمَّ يُرَبِّيهَا لِصَاحِبِهِ كَمَا يُرَبِّي أَحَدُكُمْ فَلُوَّهُ حَتَّى تَكُونَ مِثْلَ الْجَبَلِ",
+    translation: "Barang siapa bersedekah senilai sebutir kurma dari usaha yang baik, dan Allah tidak menerima kecuali yang baik, maka sesungguhnya Allah menerimanya dengan tangan kanan-Nya, lalu memeliharanya untuk pemiliknya sebagaimana salah seorang dari kalian memelihara anak kudanya, hingga sedekah itu menjadi seperti gunung.",
+    summary: "Sedekah sekecil apa pun dari harta yang halal, walau hanya senilai sebutir kurma, Allah terima dan tumbuhkan pahalanya sampai sebesar gunung, seperti orang yang merawat anak kudanya sampai besar.",
+    anchor: "sebutir kurma di telapak tangan yang perlahan tumbuh menjadi gunung",
+    avoid: "The hadith says Allah accepts the charity with His right hand: never draw Allah, a divine hand, a beam of light or any figure standing for Him. Show only the date, the giver's hands and the mountain it becomes."
+  },
+  {
+    id: "separuh-kurma",
+    title: "Separuh butir kurma",
+    theme: "Sedekah",
+    source: "HR. Bukhari no. 1417",
+    also: "Muslim no. 1016",
+    narrator: "'Adi bin Hatim",
+    arabic: "اتَّقُوا النَّارَ وَلَوْ بِشِقِّ تَمْرَةٍ",
+    translation: "Jagalah diri kalian dari neraka, walaupun dengan separuh butir kurma.",
+    summary: "Sedekah sekecil separuh butir kurma pun bisa menjadi pelindung dari neraka, jadi tidak perlu menunggu kaya untuk bersedekah.",
+    anchor: "sebutir kurma yang dibelah dua, separuhnya berpindah ke telapak tangan lain",
+    avoid: "Do not draw hellfire graphically or frighteningly; at most a faint warm glow far away."
+  },
+  {
+    id: "wajah-ceria",
+    title: "Wajah yang ceria",
+    theme: "Kebaikan kecil",
+    source: "HR. Muslim no. 2626",
+    narrator: "Abu Dzar",
+    arabic: "لاَ تَحْقِرَنَّ مِنَ الْمَعْرُوفِ شَيْئًا وَلَوْ أَنْ تَلْقَى أَخَاكَ بِوَجْهٍ طَلْقٍ",
+    translation: "Jangan sekali-kali engkau meremehkan kebaikan sedikit pun, walaupun sekadar menemui saudaramu dengan wajah yang ceria.",
+    summary: "Tidak ada kebaikan yang terlalu kecil; menyambut saudara dengan wajah ceria pun termasuk kebaikan yang tidak boleh diremehkan.",
+    anchor: "matahari pagi kecil yang terbit di balik jendela dan menghangatkan jalan yang sepi",
+    avoid: "The hadith is about a cheerful face, but this style draws no human faces: show the warmth through light, a door opening, or two hands meeting."
+  },
+  {
+    id: "anak-kambing-di-pasar",
+    title: "Anak kambing di pasar",
+    theme: "Nilai dunia",
+    source: "HR. Muslim no. 2957",
+    narrator: "Jabir bin Abdullah",
+    arabic: "أَيُّكُمْ يُحِبُّ أَنَّ هَذَا لَهُ بِدِرْهَمٍ. فَقَالُوا مَا نُحِبُّ أَنَّهُ لَنَا بِشَىْءٍ وَمَا نَصْنَعُ بِهِ قَالَ أَتُحِبُّونَ أَنَّهُ لَكُمْ. قَالُوا وَاللَّهِ لَوْ كَانَ حَيًّا كَانَ عَيْبًا فِيهِ لأَنَّهُ أَسَكُّ فَكَيْفَ وَهُوَ مَيِّتٌ فَقَالَ فَوَاللَّهِ لَلدُّنْيَا أَهْوَنُ عَلَى اللَّهِ مِنْ هَذَا عَلَيْكُمْ",
+    translation: "Siapa di antara kalian yang suka memiliki ini dengan harga satu dirham? Mereka menjawab: Kami tidak suka memilikinya walau dengan harga apa pun, apa yang bisa kami perbuat dengannya? Beliau bertanya: Apakah kalian suka ini menjadi milik kalian? Mereka menjawab: Demi Allah, seandainya ia masih hidup pun ia cacat karena telinganya kecil, lalu bagaimana lagi sedangkan ia sudah mati. Maka beliau bersabda: Demi Allah, sungguh dunia itu lebih hina bagi Allah daripada bangkai ini bagi kalian.",
+    summary: "Rasulullah melewati pasar, mengangkat bangkai anak kambing bertelinga kecil, dan bertanya siapa yang mau membelinya seharga satu dirham. Tidak ada yang mau, bahkan gratis pun tidak. Lalu beliau bersabda bahwa dunia lebih hina bagi Allah daripada bangkai itu bagi mereka.",
+    anchor: "seekor anak kambing kecil bertelinga pendek yang tergeletak di sudut pasar, di samping sekeping koin dirham",
+    avoid: "The man who lifts the goat is the Prophet and the people around him are companions: never draw them or any person. Show the market stalls, a dirham coin and the small goat, drawn gently without blood or wounds."
   }
 ]
 
@@ -332,11 +382,104 @@ const plain = plainWords
  * Where the user can read each cited narration. sunnah.com uses the same numbers as the card: Bukhari's own, and Fuad
  * Abdul Baqi's for Muslim.
  */
-export function hadithLinks(hadith: Hadith): { label: string; url: string }[] {
+export function hadithLinks(hadith: Hadith): HadithLink[] {
   return [hadith.source, hadith.also].flatMap((ref) => {
     const m = ref?.match(/(Bukhari|Muslim)\s+no\.\s*(\d+)/)
-    return m ? [{ label: `${m[1]} ${m[2]}`, url: `https://sunnah.com/${m[1].toLowerCase()}:${m[2]}` }] : []
+    if (!m) return []
+    const label = `${m[1]} ${m[2]}`
+    return [{ label, url: `https://sunnah.com/${m[1].toLowerCase()}:${m[2]}`, ...SUNNAH_REFS[label] }]
   })
+}
+
+export interface HadithLink {
+  label: string
+  url: string
+  /** sunnah.com's bold "Reference", the citation to use; Muslim's carries the variant letter (1014a). */
+  reference?: string
+  inBook?: string
+  /** Khan's Bukhari / Siddiqui's Muslim numbering, which older books and sites still cite. */
+  english?: string
+}
+
+/**
+ * sunnah.com's reference block for every narration the library cites. sunnah.com refuses automated requests, so these
+ * were copied from two independent mirrors of it (hadith-api by fawazahmed0 and freococo/sunnah_dataset), which agree
+ * on every in-book number. For Muslim, the variant is the first one (a), the same text the Arabic excerpt comes from.
+ */
+const SUNNAH_REFS: Record<string, { reference: string; inBook: string; english: string }> = {
+  'Bukhari 61': { reference: 'Sahih al-Bukhari 61', inBook: 'Book 3, Hadith 3', english: 'Vol. 1, Book 3, Hadith 58' },
+  'Bukhari 79': { reference: 'Sahih al-Bukhari 79', inBook: 'Book 3, Hadith 21', english: 'Vol. 1, Book 3, Hadith 79' },
+  'Bukhari 528': { reference: 'Sahih al-Bukhari 528', inBook: 'Book 9, Hadith 7', english: 'Vol. 1, Book 10, Hadith 506' },
+  'Bukhari 1410': { reference: 'Sahih al-Bukhari 1410', inBook: 'Book 24, Hadith 14', english: 'Vol. 2, Book 24, Hadith 491' },
+  'Bukhari 1417': { reference: 'Sahih al-Bukhari 1417', inBook: 'Book 24, Hadith 21', english: 'Vol. 2, Book 24, Hadith 498' },
+  'Bukhari 2493': { reference: 'Sahih al-Bukhari 2493', inBook: 'Book 47, Hadith 11', english: 'Vol. 3, Book 44, Hadith 673' },
+  'Bukhari 3535': { reference: 'Sahih al-Bukhari 3535', inBook: 'Book 61, Hadith 44', english: 'Vol. 4, Book 56, Hadith 735' },
+  'Bukhari 5020': { reference: 'Sahih al-Bukhari 5020', inBook: 'Book 66, Hadith 42', english: 'Vol. 6, Book 61, Hadith 538' },
+  'Bukhari 5534': { reference: 'Sahih al-Bukhari 5534', inBook: 'Book 72, Hadith 59', english: 'Vol. 7, Book 67, Hadith 442' },
+  'Bukhari 5643': { reference: 'Sahih al-Bukhari 5643', inBook: 'Book 75, Hadith 3', english: 'Vol. 7, Book 70, Hadith 546' },
+  'Bukhari 6011': { reference: 'Sahih al-Bukhari 6011', inBook: 'Book 78, Hadith 42', english: 'Vol. 8, Book 73, Hadith 40' },
+  'Bukhari 6416': { reference: 'Sahih al-Bukhari 6416', inBook: 'Book 81, Hadith 5', english: 'Vol. 8, Book 76, Hadith 425' },
+  'Bukhari 6417': { reference: 'Sahih al-Bukhari 6417', inBook: 'Book 81, Hadith 6', english: 'Vol. 8, Book 76, Hadith 426' },
+  'Bukhari 6483': { reference: 'Sahih al-Bukhari 6483', inBook: 'Book 81, Hadith 72', english: 'Vol. 8, Book 76, Hadith 490' },
+  'Muslim 667': { reference: 'Sahih Muslim 667', inBook: 'Book 5, Hadith 355', english: 'Book 4, Hadith 1410' },
+  'Muslim 1014': { reference: 'Sahih Muslim 1014a', inBook: 'Book 12, Hadith 79', english: 'Book 5, Hadith 2211' },
+  'Muslim 1016': { reference: 'Sahih Muslim 1016a', inBook: 'Book 12, Hadith 84', english: 'Book 5, Hadith 2215' },
+  'Muslim 2586': { reference: 'Sahih Muslim 2586a', inBook: 'Book 45, Hadith 84', english: 'Book 32, Hadith 6258' },
+  'Muslim 2626': { reference: 'Sahih Muslim 2626', inBook: 'Book 45, Hadith 187', english: 'Book 32, Hadith 6359' },
+  'Muslim 2628': { reference: 'Sahih Muslim 2628', inBook: 'Book 45, Hadith 189', english: 'Book 32, Hadith 6361' },
+  'Muslim 2858': { reference: 'Sahih Muslim 2858', inBook: 'Book 53, Hadith 66', english: 'Book 40, Hadith 6843' },
+  'Muslim 2957': { reference: 'Sahih Muslim 2957a', inBook: 'Book 55, Hadith 2', english: 'Book 42, Hadith 7059' }
+}
+
+/** One line per cited narration in sunnah.com's own wording, for descriptions and pinned comments. */
+export const hadithReferenceLines = (hadith: Hadith): string[] =>
+  hadithLinks(hadith).map((l) =>
+    [l.reference ?? l.label, l.inBook && `In-book reference: ${l.inBook}`, l.english && `English translation: ${l.english}`, l.url].filter(Boolean).join(' · ')
+  )
+
+const STOP = new Set(['yang', 'dengan', 'untuk', 'kamu', 'kita', 'kami', 'mereka', 'tapi', 'tetapi', 'bisa', 'karena', 'jangan', 'pernah', 'sesuatu', 'sangat',
+  'ternyata', 'bayangkan', 'cuma', 'hanya', 'dari', 'pada', 'dalam', 'akan', 'sudah', 'atau', 'juga', 'lebih', 'seperti', 'menjadi', 'adalah', 'bahwa', 'saat',
+  'ketika', 'kalau', 'bagaimana', 'kenapa', 'mengapa', 'apakah', 'tema', 'hook', 'ending', 'allah', 'rasulullah', 'nabi', 'sisi', 'matamu', 'itu', 'ini'])
+
+/** Words worth matching: long enough to mean something, and not filler or names every hadith shares. */
+const keywords = (text: string): string[] => [...new Set(plainWords(text).split(' ').filter((w) => w.length >= 4 && !STOP.has(w)))]
+
+/**
+ * Library hadiths whose wording or theme matches a pasted idea ("satu buah kurma… sebesar gunung"), best first. Local and
+ * free, so it can follow every keystroke. Indonesian affixes are tolerated by matching stems of five letters or more inside
+ * longer words (menyedekahkan ~ sedekah).
+ */
+export function matchHadiths(text: string, limit = 2): { hadith: Hadith; score: number }[] {
+  const words = keywords(text)
+  if (!words.length) return []
+  const hit = (w: string, bag: string[]): boolean => bag.some((b) => b === w || (b.length >= 5 && w.includes(b)) || (w.length >= 5 && b.includes(w)))
+  return HADITHS.map((hadith) => {
+    const head = keywords(`${hadith.title} ${hadith.theme}`)
+    const body = keywords(`${hadith.anchor} ${hadith.summary} ${hadith.translation}`)
+    const score = words.reduce((n, w) => n + (hit(w, head) ? 2 : hit(w, body) ? 1 : 0), 0)
+    return { hadith, score }
+  }).filter((m) => m.score >= 3).sort((a, b) => b.score - a.score).slice(0, limit)
+}
+
+/** sunnah.com searches English and Arabic only, so common Indonesian words of hadith themes are turned into English. */
+const SEARCH_WORDS: Record<string, string> = {
+  sedekah: 'charity', shadaqah: 'charity', kurma: 'date', gunung: 'mountain', sabar: 'patience', kesabaran: 'patience', ujian: 'trial', teman: 'companion',
+  sahabat: 'companion', dunia: 'world', akhirat: 'hereafter', ilmu: 'knowledge', shalat: 'prayer', salat: 'prayer', sholat: 'prayer', sombong: 'arrogance',
+  ibu: 'mother', ayah: 'father', tetangga: 'neighbor', senyum: 'smile', marah: 'anger', jujur: 'truthfulness', kejujuran: 'truthfulness', bohong: 'lie',
+  dusta: 'lie', malu: 'modesty', rezeki: 'provision', rizki: 'provision', doa: 'supplication', puasa: 'fasting', zakat: 'zakat', utang: 'debt', hutang: 'debt',
+  yatim: 'orphan', kebaikan: 'good deed', niat: 'intention', ikhlas: 'sincerity', taubat: 'repentance', tobat: 'repentance', dosa: 'sin', surga: 'paradise',
+  neraka: 'hellfire', kematian: 'death', mati: 'death', kubur: 'grave', syukur: 'gratitude', tawakal: 'reliance', hati: 'heart', lisan: 'tongue', lidah: 'tongue',
+  hujan: 'rain', pohon: 'tree', tanaman: 'plant', kapal: 'ship', laut: 'sea', api: 'fire', cahaya: 'light', kambing: 'goat', unta: 'camel', kuda: 'horse',
+  anjing: 'dog', semut: 'ant', burung: 'bird', pasar: 'market', hadiah: 'gift', tamu: 'guest', wudhu: 'ablution', wudu: 'ablution', quran: 'quran',
+  maaf: 'forgive', memaafkan: 'forgive', kasih: 'mercy', sayang: 'mercy', rendah: 'humility', pemimpin: 'leader', adil: 'just', zalim: 'oppression',
+  parfum: 'musk', kasturi: 'musk', angin: 'wind', beriman: 'believer', mukmin: 'believer', munafik: 'hypocrite', berbakti: 'kindness parents', orangtua: 'parents'
+}
+
+/** A sunnah.com search for an idea written in Indonesian; the raw text when no theme word is recognised (Arabic works as is). */
+export function sunnahSearchUrl(text: string): string {
+  const english = [...new Set(plainWords(text).split(' ').map((w) => SEARCH_WORDS[w] ?? SEARCH_WORDS[w.replace(/^(ber|me|meny|mem|men|di|ter|ke)/, '').replace(/(kan|an|nya|lah)$/, '')]).filter(Boolean))]
+  const query = english.length ? english.slice(0, 4).join(' ') : text.trim().slice(0, 120)
+  return `https://sunnah.com/search?q=${encodeURIComponent(query)}`
 }
 
 /** True when the narration quotes the translation word for word; punctuation, capitals and voice tags do not count. */
