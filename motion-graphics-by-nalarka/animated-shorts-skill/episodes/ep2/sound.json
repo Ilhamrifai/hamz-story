@@ -1,0 +1,43 @@
+{
+ "bpm": 104,
+ "key": "D",
+ "music": 0.16,
+ "bedDb": 17,
+ "amb": {
+  "1": "wind", "2": "room", "3": "wind", "4": "wind", "5": "wind", "6": "room", "7": "wind", "8": "room",
+  "9": "wind", "10": "wind", "11": "room", "12": "wind", "13": "desk", "14": "wind", "15": "wind", "16": "desk",
+  "17": "wind", "18": "wind", "19": "desk", "20": "desk", "21": "wind", "22": "room", "23": "wind"
+ },
+ "sfx": [
+  { "shot": 1, "at": 0.2, "type": "shimmer" },
+  { "shot": 2, "at": 0, "type": "whoosh" },
+  { "shot": 3, "at": 0, "type": "whoosh" },
+  { "shot": 4, "at": 0, "type": "whoosh" },
+  { "shot": 5, "at": 0.15, "type": "whoosh" },
+  { "shot": 6, "at": 0, "type": "whoosh" },
+  { "shot": 7, "at": 0.1, "type": "tick", "repeat": 3, "every": 0.5 },
+  { "shot": 8, "at": 0.7, "type": "thump" },
+  { "shot": 8, "at": 0.72, "type": "whoosh" },
+  { "shot": 9, "at": 0, "type": "whoosh" },
+  { "shot": 10, "at": 0.3, "type": "shimmer" },
+  { "shot": 11, "at": 0, "type": "whoosh" },
+  { "shot": 12, "at": 0, "type": "whoosh" },
+  { "shot": 13, "at": 1.84, "type": "pop" },
+  { "shot": 13, "at": 2.6, "type": "pop" },
+  { "shot": 13, "at": 3.66, "type": "pop" },
+  { "shot": 14, "at": 0, "type": "whoosh" },
+  { "shot": 14, "at": 0.65, "type": "whoosh", "gain": 0.6 },
+  { "shot": 15, "at": 1.68, "type": "thump", "gain": 0.6 },
+  { "shot": 15, "at": 2.1, "type": "knock", "repeat": 3, "every": 0.35 },
+  { "shot": 16, "at": 0, "type": "whoosh" },
+  { "shot": 17, "at": 0, "type": "whoosh" },
+  { "shot": 18, "at": 0, "type": "whoosh" },
+  { "shot": 19, "at": 0, "type": "whoosh" },
+  { "shot": 19, "at": 2.5, "type": "tick", "repeat": 4, "every": 0.12 },
+  { "shot": 20, "at": 1.2, "type": "tick", "repeat": 4, "every": 0.12 },
+  { "shot": 21, "at": 0, "type": "whoosh" },
+  { "shot": 22, "at": 0, "type": "whoosh" },
+  { "shot": 23, "at": 0, "type": "whoosh" },
+  { "shot": 23, "at": 0.4, "type": "shimmer" }
+ ]
+}

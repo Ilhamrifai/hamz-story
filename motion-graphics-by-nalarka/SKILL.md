@@ -1,129 +1,97 @@
 ---
-name: motion-graphics-by-nalarka
-description: Pembuat video explainer motion graphics yang durasinya menyesuaikan voiceover, maksimal 60 detik (MP4, H.264 + AAC, 30 fps), dari sebuah topik. Claude menulis naskah voiceover lebih dulu, lalu menawarkan dan menanyakan aset (suara voiceover, gambar pendukung, video referensi, musik latar), menyinkronkan semuanya, me-render MP4, dan memverifikasi durasi file hasil render. Gunakan skill ini setiap kali user ingin membuat video motion graphic, video explainer animasi, kinetic typography, video penjelasan singkat dari sebuah topik, atau menyebut "buatkan motion graphic tentang ...", "video penjelasan singkat", atau mengunggah file bernama "Referensi Motion Graphic", "gambar1/gambar2", "Suara Voiceover" untuk dijadikan video, meskipun user tidak menyebut nama skill ini. Seluruh komunikasi dengan user memakai Bahasa Indonesia.
+name: "animated-3d-story-video"
+description: "Make a short vertical 3D-world story animation from scratch: generate ideas, write the script, then build the video in the fixed house style and hand it over ready to render."
 ---
 
-# Motion Graphics by Nalarka
+# Animated 3D story video (house style)
 
-Skill ini mengubah satu topik menjadi video explainer motion graphics yang sudah jadi (MP4), bukan sekadar storyboard atau saran editing. Perannya: motion graphics designer senior, creative director, video editor, sekaligus spesialis sinkronisasi audio.
+This skill makes a 40-60 s vertical (9:16) story video in one fixed house style: every location is a real 3D world (painted flat-colour models with ink outlines), 2D cartoon characters stand inside it, and the camera always moves. It is all code (Remotion + three.js), so no image or model files are needed.
 
-Semua komunikasi dengan user memakai Bahasa Indonesia.
+The style is already defined below. It is based on the finished video "Chicago lifted itself" (a hotel lifted six feet while guests slept, then a whole city raised out of the mud). New videos must look and feel the same.
 
-## Spesifikasi tetap
+## Hard rules
+- Never ask the user for reference videos, examples or a style. The style and rulebook are in this file.
+- Never mention a specific graphics card or the user's hardware. At the end say only "your computer's graphics card".
+- Do the technical work yourself. Ask the user only the questions in the flow below.
+- Keep approved things fixed: script, timing, facts, characters, ink colour #351f22.
+- Be honest about what was checked (stills versus the full video) and list known problems at the end.
+- Do not render the full video yourself; the user renders it.
 
-| Parameter | Nilai |
-|---|---|
-| Durasi file akhir | Mengikuti voiceover: durasi suara + ±1 detik pembuka + ±1,5 detik penutup, dibulatkan ke atas ke detik penuh. Tidak ada durasi minimum. **Maksimal 60 detik** |
-| Frame rate | 30 fps, constant frame rate |
-| Jumlah frame | Durasi total (detik) × 30. Contoh: 43 detik = 1.290 frame |
-| Format | MP4, video H.264, audio AAC |
-| Resolusi | Ikuti orientasi video referensi. Tanpa referensi: tanyakan, dan kalau tidak dijawab pakai 1920×1080 (landscape). Portrait = 1080×1920 |
+## The flow (three steps for the user, everything else automatic)
 
-Tidak ada durasi tetap. Audio yang menentukan panjang video, dan 60 detik adalah batas atas yang keras. Kalau user menyebut target durasi sendiri (misalnya 30 detik), ikuti selama muat dengan voiceover dan tidak melewati 60 detik.
+### Step 1. Ideas (start here, do not ask questions first)
+Immediately generate 5 story ideas. If the user gave a topic, use it; otherwise pick true, surprising stories where something physically big changes (a city rises, a river is moved, a ship is carried over land). For each: one-line title, the visual hook (what moves or changes on screen), the escalation (but / then / so), and 2-3 hard numbers or names. Search the web to confirm facts and drop anything single-source or unclear. Ask: "Which one should I write?" (or let them give their own).
 
-Begitu durasi total dihitung di Tahap 4, angka itu menjadi target pasti untuk render: file hasil harus tepat sebesar itu, tidak kurang dan tidak lebih. Alasannya, voiceover dan visual sudah disinkronkan ke timeline tersebut, jadi selisih sedikit saja membuat akhir video terpotong atau menggantung.
+### Step 2. Script
+Write the script for the chosen idea using the script rules below. Show a short shot table (shot, start time, words, line, on screen) and the voice-over text. Then ask: "Do you want me to make the video from this script?" Make small edits if asked, then ask again.
 
-## Alur kerja
+### Step 3. Make the video, then say it is ready to render
+Only after a yes. Get the voice-over: the user's file if they have one; otherwise generate it with a connected text-to-speech tool if available; otherwise build on estimated timing (3.35 words per second) and say cuts must be re-timed once audio exists. Then build everything without stopping (stages A-F). When done, tell the user the video is ready to render (see Handover).
 
-Ikuti urutan ini. Jangan loncat ke render sebelum tahap 1–3 selesai.
+## Script rules (built-in rulebook)
+- First word at t=0, no intro, premise in the first sentence. Hook 5-23 words (aim 16), ends at about 4-5 s.
+- 9-12 shots, one location per shot, about 140-150 words for about 43-48 s (3.35 words per second, range 3.05-3.65). Total 39-65 s.
+- Beats: But (shot 4), Then (shot 5), the complaint or conflict (shot 6), a pivot "You see" at 53-87% of the runtime (shot 7), "So..." consequence at 80-93% (shot 9), closing line 5-19 words (about 9). No outro, no call to action.
+- Simple words, one idea per sentence, concrete numbers and names. Every claim has a source; leave out single-source or unverifiable details.
+- Output: `script.md` (shot table, rulebook check, fact map, left out on purpose, wording to watch) and a voice-over script PDF: "Chapter N - Title (start time)" followed by one paragraph, 2-3 chapters for a short video.
 
-### Tahap 1 — Tulis naskah voiceover
+## Build stages (automatic)
 
-User memberi topik. Tugas pertama adalah menulis naskah narasi, kecuali user sudah membawa naskah atau file voiceover sendiri (kalau begitu pakai punya user dan lanjut ke tahap 2).
+### A. Timing
+Transcribe the voice-over with timestamps into `sentence_times.json` (starts and ends per sentence). Shot cuts come from real sentence ends, collected in one `CUTS` array; if a shot holds two sentences keep both times.
 
-Pedoman naskah:
-- Panjang mengikuti kebutuhan topik. Tidak ada jumlah kata tetap, tetapi jangan melebihi sekitar 140 kata. Kecepatan baca dalam Bahasa Indonesia sekitar 2,5 kata per detik, dan total video maksimal 60 detik (sudah termasuk ±2,5 detik pembuka dan penutup). Topik sederhana cukup pendek; jangan menambah kalimat hanya demi mengisi durasi. Hitung perkiraan durasi suara dan durasi video, lalu tampilkan.
-- Struktur: hook di 3 detik pertama, lalu 2–3 poin inti, lalu penutup yang menancap. Pecah menjadi kalimat pendek supaya mudah dipecah jadi teks layar dan enak dibaca mesin suara.
-- Bahasa lisan yang jelas dan natural. Tulis angka, singkatan, dan istilah asing sedemikian rupa sehingga tidak salah dibaca TTS.
-- Jangan mengarang fakta. Kalau topik butuh data atau angka, cari dulu lewat web search bila tersedia, atau pakai klaim yang aman dan umum.
-- Panjang naskah dikendalikan di tahap ini. Di tahap 4 voiceover tidak boleh dipotong atau dipercepat, jadi naskah yang akan melewati batas 60 detik harus diperbaiki sekarang.
+### B. Art style (fixed)
+- One ink colour for every outline: #351f22.
+- Models built in code with real depth: extruded walls with window reveals and sills, door panels, awnings, cornices, chimneys, threaded jackscrews, timber crib stacks, brick vaults. Textures are painted flat colours with wear (stains, chips, scratches) drawn on a canvas. Outline = inverted hull plus edge lines.
+- Toon shading with a 3-band gradient. One warm key light from the upper left with shadows, a hemisphere fill, a light vignette, fog colour per location.
+- Depth: blurred foreground object near the lens, sharp midground with characters, softly blurred background (depth-of-field pass focused at the look-at distance).
+- Labels live inside the world (painted signs, a banner on two poles, names on crates, a map title, a desk nameplate). Never floating pills or captions.
+- No flat sky or ground strips, no side-on cardboard buildings.
+- Cuts: a 0.4 s dip to cream at location changes; continuous camera moves where one shot flows into the next.
 
-Format tampilan:
+### C. Characters (2D flat people in the 3D world)
+- Built in code from flat shapes: large round pale head, calm half-lidded eyes, tiny smile, hair fringe, white collar, tie, small pear-shaped two-tone torso with a pocket patch, thin tapered stick limbs, dark disc hands. Hand-drawn ink band with varying, slightly wobbly thickness around every shape.
+- Variants by palette, hat (top hat, bowler, cap, none) and glasses only. Never redesign the base character.
+- Flat shading. Idle bob and nod, arm sway. Turn toward the camera with limited yaw (clamp about 0.7 rad) so they are never edge-on. Soft contact-shadow blob on the ground.
+- Size: body 40-60% of frame height in medium shots, 70%+ in close shots. Three people side by side need the camera about 4 m away.
 
+### D. 3D worlds
+- Put every location in one scene at different x offsets (for example 0, 40, 80, 120, 200, 300, 400) so the camera can travel and light can switch per location.
+- Build shared helpers once: facade (extruded wall with window and door openings and an interior backdrop), liftable building (facade + needle beams + jackscrews + timber stacks + a brick foundation under it), lamp post, barrel, plank sidewalk, mud ground, brick tunnel, room.
+- Procedural models only (the cloud workspace cannot download assets).
+- A door opening must be a notch in the outline, not a hole touching the bottom edge, or triangulation breaks.
+- If a starter project is attached or present in the folder (files such as kit.js, char3.js, world1.js, areas.js, Full.jsx), copy and adapt it. Otherwise build the kit from this spec.
+
+### E. Camera plan and animation
+- Write `camera_plan.md`: per shot, the time, location, camera path (start -> end), speed, foreground / midground / background objects and in-world labels.
+- Rules: net travel in every shot; about 10% of frame width per second on average (25-40% travel or push per shot); mix of push (about half), crane (a third), sideways track (a fifth); carry the camera from one subject to the next inside a location; dissolve between locations.
+- Geometry for an 80 degree vertical field of view at 9:16: frame width at the subject = 0.93 x distance, frame height = 1.68 x distance.
+- Sync to the words: for each camera key set a beat time from the sentence timing (word positions by proportion) so the camera reaches each subject as it is named. Smooth with a monotone cubic time warp, zero speed at first and last key (ease in, ease out), no straight-line blending, almost no wobble:
+```js
+function warpU(T, t) { // T = beat times per path key; returns path position 0..1
+  const n = T.length; if (t <= T[0]) return 0; if (t >= T[n-1]) return 1;
+  const sec = []; for (let i = 0; i < n-1; i++) sec.push((1/(n-1)) / (T[i+1]-T[i]));
+  const m = [0]; for (let i = 1; i < n-1; i++) m.push(2*sec[i-1]*sec[i]/(sec[i-1]+sec[i])); m.push(0);
+  let i = 0; while (t > T[i+1]) i++;
+  const h = T[i+1]-T[i], x = (t-T[i])/h, x2 = x*x, x3 = x2*x;
+  return (2*x3-3*x2+1)*(i/(n-1)) + (x3-2*x2+x)*h*m[i] + (-2*x3+3*x2)*((i+1)/(n-1)) + (x3-x2)*h*m[i+1];
+}
 ```
-## Naskah Voiceover — [Topik]
-Perkiraan: ± [N] kata ≈ [N] detik suara ≈ [N] detik video
+- Tie on-screen events to words: a label appears on its number word, a street rises on "raised", water pools on "couldn't drain", an arrow is drawn on "go up".
+- Keep the camera clear of characters and props; end every move at rest.
+- Drive all animation from the frame number (`useCurrentFrame`), never wall-clock time. Render the 3D scene in a `ThreeCanvas`, with the post-processing composer in a `useFrame` at priority 1.
 
-**[Hook]** ...
-**[Inti 1]** ...
-**[Inti 2]** ...
-**[Penutup]** ...
-```
+### F. Check it (stills)
+Render single frames at the beat times at half scale (`npx remotion still ... --scale=0.5 --gl=swangle --browser-executable=<preinstalled chromium>`; about 90 s each in the cloud, one at a time, never edit source while one renders). Tile into a contact sheet and look for: objects hiding a name, face or label; characters cropped at the frame edge; props behind heads; poles or lamps crossing the subject; anything passing through the lens; black polygons or empty openings; camera inside a wall; wrong fact on screen. Fix by moving objects out of the camera's line of sight; repeat until clean. Never render the full video in the cloud (no graphics card, many hours).
 
-### Tahap 2 — Tawarkan dan kumpulkan aset
+## Handover (what to tell the user)
+Short and plain: "The video is ready to render. Open the folder and double-click render.bat. It uses your computer's graphics card and takes a few minutes. When it finishes, tell me and I'll check it and send it with the voice-over script PDF."
+Only if asked or if it renders slowly: Node.js must be installed; the first run downloads packages and a browser; on a laptop set the Remotion browser and the Claude app to High performance in Windows Settings > System > Display > Graphics, then restart the app.
+The folder contains `render.bat` and `test_render.bat` (30-frame test). `render.bat`: `npm install`, then `npx remotion render src/index.jsx <Id> out\\full_silent.mp4 --gl=angle --concurrency=4 --image-format=jpeg --jpeg-quality=92 --crf=17`, then `npx remotion ffmpeg -y -i out\\full_silent.mp4 -i voiceover.wav -map 0:v -map 1:a -c:v copy -c:a aac -b:a 192k -shortest final.mp4`. Write .bat files with CRLF line endings and `pause` at the end.
+You cannot start programs on the user's Windows desktop, so do not try repeatedly: ask once.
 
-Di pesan yang sama dengan naskah (atau setelah user menyetujui naskah), tampilkan daftar media di bawah dan tanyakan mana yang mau di-upload. Cukup satu kali bertanya, rinci, jangan berulang-ulang.
+## After they render
+Check the real video: `ffprobe` for size, fps, duration and audio, and one frame per shot in a contact sheet. Deliver the mp4 and the voice-over script PDF. Say what was checked, what is still wrong, and offer one next step.
 
-| Media | Nama file yang disarankan | Status | Kalau user tidak punya |
-|---|---|---|---|
-| Suara voiceover (rekaman sendiri atau suara AI dari naskah yang sudah disetujui) | `Suara Voiceover` | Sangat disarankan, karena jadi acuan timing | Lihat bagian "Tanpa voiceover" di bawah |
-| Gambar, ilustrasi, ikon pendukung | `gambar1`, `gambar2`, `gambar3`, dst. | Opsional | Claude membuat elemen grafis motion graphic sendiri |
-| Video referensi gaya | `Referensi Motion Graphic` | Opsional | Pakai gaya editorial minimalis default (lihat `references/panduan-visual.md`) |
-| Musik latar | `Musik Latar` | Opsional | Claude membuat musik latar sederhana, atau render tanpa musik |
-| Orientasi layar | — | Tanyakan | Default landscape 1920×1080 |
-
-Tawarkan juga secara eksplisit opsi "serahkan saja ke Claude, buat acak/otomatis" untuk user yang tidak mau repot menyiapkan referensi.
-
-### Tahap 3 — Cek kesiapan
-
-- **Semua file yang dibutuhkan sudah diupload**: langsung eksekusi tanpa bertanya lagi. Pakai aset user sebagai bahan utama.
-- **Ada yang belum ada dan user belum menjawab**: tanyakan dulu. Jangan menebak.
-- **User memilih tidak memberi referensi/aset atau meminta acak**: lanjut dengan default, tulis asumsinya dalam satu kalimat.
-- **File penting tidak bisa dibuka atau rusak**: beri tahu user. Jangan pura-pura sudah memprosesnya.
-
-Kalau user mengupload gambar, semua visual dibangun dari gambar itu dan disesuaikan dengan voiceover. Jangan menggantinya dengan stok generik atau visual yang tidak berhubungan. Kalau tidak ada gambar, buat elemen grafis sendiri (bentuk, ikon, ilustrasi vektor, tipografi, diagram) lewat kode. Jujurlah bahwa ini grafis buatan kode, bukan foto atau gambar AI fotorealistik.
-
-**Tanpa voiceover.** Cek dulu apakah ada TTS di lingkungan (lihat `references/render-dan-verifikasi.md`). Kalau tidak ada, jangan berpura-pura bisa: sarankan user membuat suara dari naskah yang sudah disetujui lalu mengupload hasilnya. Kalau user tetap ingin lanjut, tawarkan versi draf tanpa suara dengan timing perkiraan, dan beri label jelas bahwa itu draf, bukan hasil final yang tersinkron.
-
-### Tahap 4 — Analisis aset dan kendalikan durasi
-
-1. Inventarisasi semua file, pahami fungsi tiap aset terhadap naskah.
-2. Ukur durasi asli voiceover dengan `ffprobe`, jangan menebak dari jumlah kata.
-3. Cari ritme bicara (jeda, pergantian kalimat, kata yang ditekankan) dengan alat analisis audio. Claude tidak mendengar audio secara langsung, jadi sebut metode yang dipakai dan akui kalau timing per kata hanya perkiraan.
-4. Kalau ada video referensi, ekstrak frame dan pelajari bahasa visualnya: palet warna, tipografi, komposisi, ritme potongan, jenis transisi, kedalaman. Referensi hanya sumber inspirasi. Jangan menyalin adegan, penempatan teks, atau urutan animasinya.
-
-Durasi video final dihitung dari audio yang sebenarnya:
-
-> durasi total = durasi voiceover + ±1 detik pembuka (suara mulai sekitar detik ke-1) + ±1,5 detik penutup, dibulatkan ke atas ke detik penuh
-> jumlah frame = durasi total × 30
-
-Contoh: voiceover 37,3 detik → 37,3 + 2,5 = 39,8 → video 40 detik (1.200 frame). Voiceover 52,6 detik → 55,1 → video 56 detik (1.680 frame).
-
-- **Durasi total 60 detik atau kurang**: lanjut. Angka hasil hitungan menjadi durasi pasti video. Waktu di pembuka dan penutup diisi visual yang bermakna (judul, aksen, ringkasan), bukan layar kosong, beku, atau hitam. Suara tidak diregangkan.
-- **Durasi total lebih dari 60 detik** (artinya voiceover lebih dari sekitar 57 detik): berhenti sebelum render. Jangan memotong kata, mempercepat suara, atau memampatkan jeda. Beri tahu user bahwa voiceover terlalu panjang untuk batas 60 detik dan minta keputusan: naskah dipersingkat, voiceover dibuat ulang, atau solusi lain yang user setujui.
-- **User menyebut target durasi sendiri**: pakai target itu sebagai durasi total kalau voiceover muat (suara + pembuka + penutup ≤ target) dan target tidak lebih dari 60 detik. Kalau tidak muat, jelaskan dan minta keputusan seperti di atas.
-
-### Tahap 5 — Rencanakan timeline (internal)
-
-Susun timeline dari 00:00 sampai durasi total hasil hitungan Tahap 4, berdasarkan audio sebenarnya. Jumlah scene mengikuti kebutuhan narasi, bukan angka tetap. Untuk setiap segmen tentukan: waktu mulai–selesai, frasa voiceover, teks di layar, aset visual, animasi dan penekanan, transisi ke segmen berikutnya, dan hubungannya dengan musik.
-
-Ritme dibuat bervariasi: pembuka yang langsung menarik perhatian, bagian tengah yang dinamis, penutup yang memuaskan. Penjelasan penting diberi gerak yang lebih tenang dan terbaca. Timeline ini hanya perencanaan. Lanjut ke produksi, jangan berhenti di sini.
-
-### Tahap 6 — Produksi dan render
-
-Baca dua file referensi sebelum membangun apa pun:
-- `references/panduan-visual.md` untuk arah kreatif, tipografi, animasi aset, transisi, dan mixing audio.
-- `references/render-dan-verifikasi.md` untuk cek lingkungan, pipeline render, perintah ffmpeg, dan cara verifikasi.
-
-### Tahap 7 — Kontrol kualitas dan serah terima
-
-Periksa file MP4 hasil ekspor dari awal sampai akhir, bukan hanya timeline editor. Yang diverifikasi:
-
-1. Gaya terinspirasi referensi tetapi tidak menyalin shot per shot.
-2. Teks terbaca, ejaan benar, dan sinkron dengan narasi.
-3. Aset muncul di momen yang relevan, tidak terpotong, tidak terdistorsi.
-4. Transisi halus, bervariasi, dan punya tujuan.
-5. Musik mendukung dan suara tetap dominan.
-6. Tidak ada frame hitam, frame beku, glitch, atau audio cacat yang tidak disengaja.
-7. MP4 bisa diputar. Durasi aktual sama dengan durasi total yang dihitung di Tahap 4 (dan tidak lebih dari 60 detik), jumlah frame = durasi × 30, 30 fps, codec dan resolusi sesuai spesifikasi, dan tidak ada konten setelah detik terakhir. Semuanya dibuktikan dari metadata file hasil ekspor.
-
-Perbaiki masalah yang ditemukan sebelum menyerahkan file. Serahkan MP4 lewat `present_files`. File proyek/sumber boleh disertakan sebagai tambahan, tetapi MP4 wajib ada.
-
-Pesan serah terima singkat: hasil verifikasi (durasi, frame, resolusi, codec), aset user mana yang dipakai, apa yang dibuat otomatis, dan keterbatasan yang relevan (misalnya musik sintetis atau timing perkiraan).
-
-## Kejujuran soal hasil
-
-- Jangan menyatakan video selesai kalau MP4 belum benar-benar dibuat dan diperiksa.
-- Jangan menyatakan durasi terverifikasi kalau tidak diukur dari file hasil ekspor.
-- Kalau lingkungan tidak bisa menjamin durasi atau tidak bisa me-render sama sekali, jelaskan keterbatasannya apa adanya, lalu serahkan apa yang memang sudah jadi (naskah, timeline, kode sumber) dengan label yang jelas.
-- Jangan mengubah isi naskah user, menambah fakta, atau memutar makna.
+## Known limits
+Models are procedural, not imported. Resolution 720x1280. Ground-floor openings of lifted facades once rendered as black patches (cause not found); report it if it appears.

@@ -1,0 +1,918 @@
+{
+ "voice": "gemini (Bang Story)",
+ "speed": 1,
+ "total": 74.88,
+ "shots": [
+  {
+   "id": 1,
+   "start": 0,
+   "end": 3.8,
+   "words": [
+    {
+     "w": "Sekutu",
+     "start": 0.4,
+     "end": 0.7
+    },
+    {
+     "w": "mengecat",
+     "start": 0.96,
+     "end": 1.26
+    },
+    {
+     "w": "kapal-kapalnya",
+     "start": 1.44,
+     "end": 2.06
+    },
+    {
+     "w": "supaya",
+     "start": 2.16,
+     "end": 2.5
+    },
+    {
+     "w": "semakin",
+     "start": 2.58,
+     "end": 3.02
+    },
+    {
+     "w": "mencolok,",
+     "start": 3.02,
+     "end": 3.8
+    }
+   ]
+  },
+  {
+   "id": 2,
+   "start": 4,
+   "end": 5.54,
+   "words": [
+    {
+     "w": "demi",
+     "start": 4,
+     "end": 4.24
+    },
+    {
+     "w": "lolos",
+     "start": 4.24,
+     "end": 4.46
+    },
+    {
+     "w": "dari",
+     "start": 4.64,
+     "end": 4.78
+    },
+    {
+     "w": "torpedo.",
+     "start": 4.94,
+     "end": 5.54
+    }
+   ]
+  },
+  {
+   "id": 3,
+   "start": 5.92,
+   "end": 7.27,
+   "words": [
+    {
+     "w": "Kedengarannya",
+     "start": 5.92,
+     "end": 6.44
+    },
+    {
+     "w": "gila,",
+     "start": 6.44,
+     "end": 6.86
+    },
+    {
+     "w": "kan?",
+     "start": 6.86,
+     "end": 7.27
+    }
+   ]
+  },
+  {
+   "id": 4,
+   "start": 7.66,
+   "end": 10.86,
+   "words": [
+    {
+     "w": "Tapi",
+     "start": 7.66,
+     "end": 7.86
+    },
+    {
+     "w": "di",
+     "start": 7.86,
+     "end": 8
+    },
+    {
+     "w": "Perang",
+     "start": 8,
+     "end": 8.22
+    },
+    {
+     "w": "Dunia",
+     "start": 8.22,
+     "end": 8.32
+    },
+    {
+     "w": "I,",
+     "start": 8.72,
+     "end": 8.96
+    },
+    {
+     "w": "ide",
+     "start": 9.28,
+     "end": 9.48
+    },
+    {
+     "w": "ini",
+     "start": 9.48,
+     "end": 9.66
+    },
+    {
+     "w": "dipakai",
+     "start": 9.66,
+     "end": 10
+    },
+    {
+     "w": "sungguhan.",
+     "start": 10.02,
+     "end": 10.86
+    }
+   ]
+  },
+  {
+   "id": 5,
+   "start": 11.6,
+   "end": 13.36,
+   "words": [
+    {
+     "w": "Ini",
+     "start": 11.6,
+     "end": 11.88
+    },
+    {
+     "w": "Perang",
+     "start": 11.88,
+     "end": 11.97
+    },
+    {
+     "w": "Dunia",
+     "start": 12.2,
+     "end": 12.49
+    },
+    {
+     "w": "I.",
+     "start": 12.72,
+     "end": 13.36
+    }
+   ]
+  },
+  {
+   "id": 6,
+   "start": 13.72,
+   "end": 17.24,
+   "words": [
+    {
+     "w": "Di",
+     "start": 13.72,
+     "end": 13.84
+    },
+    {
+     "w": "bawah",
+     "start": 13.84,
+     "end": 14.14
+    },
+    {
+     "w": "laut,",
+     "start": 14.16,
+     "end": 14.3
+    },
+    {
+     "w": "kapten",
+     "start": 14.8,
+     "end": 15.1
+    },
+    {
+     "w": "kapal",
+     "start": 15.14,
+     "end": 15.38
+    },
+    {
+     "w": "selam",
+     "start": 15.38,
+     "end": 15.46
+    },
+    {
+     "w": "mengintip",
+     "start": 15.7,
+     "end": 16.13
+    },
+    {
+     "w": "lewat",
+     "start": 16.14,
+     "end": 16.4
+    },
+    {
+     "w": "periskop.",
+     "start": 16.4,
+     "end": 17.24
+    }
+   ]
+  },
+  {
+   "id": 7,
+   "start": 17.66,
+   "end": 19.28,
+   "words": [
+    {
+     "w": "Dia",
+     "start": 17.66,
+     "end": 17.84
+    },
+    {
+     "w": "menunggu",
+     "start": 17.84,
+     "end": 18.11
+    },
+    {
+     "w": "kapal",
+     "start": 18.26,
+     "end": 18.35
+    },
+    {
+     "w": "sekutu",
+     "start": 18.52,
+     "end": 18.82
+    },
+    {
+     "w": "lewat,",
+     "start": 18.86,
+     "end": 19.28
+    }
+   ]
+  },
+  {
+   "id": 8,
+   "start": 19.7,
+   "end": 22.52,
+   "words": [
+    {
+     "w": "lalu",
+     "start": 19.7,
+     "end": 20
+    },
+    {
+     "w": "bersiap",
+     "start": 20,
+     "end": 20.11
+    },
+    {
+     "w": "menembakkan",
+     "start": 20.42,
+     "end": 21.05
+    },
+    {
+     "w": "torpedo",
+     "start": 21.2,
+     "end": 21.48
+    },
+    {
+     "w": "ke",
+     "start": 21.48,
+     "end": 21.62
+    },
+    {
+     "w": "arahnya.",
+     "start": 21.62,
+     "end": 22.52
+    }
+   ]
+  },
+  {
+   "id": 9,
+   "start": 23.18,
+   "end": 26,
+   "words": [
+    {
+     "w": "Kapal-kapal",
+     "start": 23.18,
+     "end": 23.42
+    },
+    {
+     "w": "itu",
+     "start": 23.66,
+     "end": 23.92
+    },
+    {
+     "w": "dicat",
+     "start": 23.92,
+     "end": 24.1
+    },
+    {
+     "w": "pola",
+     "start": 24.26,
+     "end": 24.41
+    },
+    {
+     "w": "geometris",
+     "start": 24.66,
+     "end": 25.08
+    },
+    {
+     "w": "yang",
+     "start": 25.08,
+     "end": 25.42
+    },
+    {
+     "w": "ramai.",
+     "start": 25.42,
+     "end": 26
+    }
+   ]
+  },
+  {
+   "id": 10,
+   "start": 26.38,
+   "end": 29.76,
+   "words": [
+    {
+     "w": "Dari",
+     "start": 26.38,
+     "end": 26.64
+    },
+    {
+     "w": "jauh,",
+     "start": 26.64,
+     "end": 26.94
+    },
+    {
+     "w": "mirip",
+     "start": 27.26,
+     "end": 27.56
+    },
+    {
+     "w": "kain",
+     "start": 27.58,
+     "end": 27.88
+    },
+    {
+     "w": "pasar",
+     "start": 27.9,
+     "end": 28.2
+    },
+    {
+     "w": "raksasa",
+     "start": 28.26,
+     "end": 28.46
+    },
+    {
+     "w": "yang",
+     "start": 28.7,
+     "end": 28.88
+    },
+    {
+     "w": "mengapung.",
+     "start": 28.88,
+     "end": 29.76
+    }
+   ]
+  },
+  {
+   "id": 11,
+   "start": 30.58,
+   "end": 33.6,
+   "words": [
+    {
+     "w": "Sang",
+     "start": 30.58,
+     "end": 30.58
+    },
+    {
+     "w": "kapten",
+     "start": 30.58,
+     "end": 31.1
+    },
+    {
+     "w": "kapal",
+     "start": 31.1,
+     "end": 31.34
+    },
+    {
+     "w": "selam",
+     "start": 31.34,
+     "end": 31.6
+    },
+    {
+     "w": "mengernyit,",
+     "start": 31.6,
+     "end": 32.06
+    },
+    {
+     "w": "bingung",
+     "start": 32.56,
+     "end": 32.86
+    },
+    {
+     "w": "menatapnya.",
+     "start": 32.98,
+     "end": 33.6
+    }
+   ]
+  },
+  {
+   "id": 12,
+   "start": 34.22,
+   "end": 36.24,
+   "words": [
+    {
+     "w": "Soalnya,",
+     "start": 34.22,
+     "end": 34.52
+    },
+    {
+     "w": "tujuannya",
+     "start": 34.78,
+     "end": 34.92
+    },
+    {
+     "w": "bukan",
+     "start": 35.28,
+     "end": 35.48
+    },
+    {
+     "w": "bersembunyi.",
+     "start": 35.48,
+     "end": 36.24
+    }
+   ]
+  },
+  {
+   "id": 13,
+   "start": 36.8,
+   "end": 41.28,
+   "words": [
+    {
+     "w": "Cat",
+     "start": 36.8,
+     "end": 37.04
+    },
+    {
+     "w": "itu",
+     "start": 37.04,
+     "end": 37.12
+    },
+    {
+     "w": "diklaim",
+     "start": 37.12,
+     "end": 37.22
+    },
+    {
+     "w": "mengacaukan",
+     "start": 37.54,
+     "end": 37.99
+    },
+    {
+     "w": "tebakan",
+     "start": 38.14,
+     "end": 38.48
+    },
+    {
+     "w": "jarak,",
+     "start": 38.64,
+     "end": 39.01
+    },
+    {
+     "w": "arah",
+     "start": 39.4,
+     "end": 39.7
+    },
+    {
+     "w": "haluan,",
+     "start": 39.72,
+     "end": 40.04
+    },
+    {
+     "w": "dan",
+     "start": 40.32,
+     "end": 40.46
+    },
+    {
+     "w": "kecepatan.",
+     "start": 40.46,
+     "end": 41.28
+    }
+   ]
+  },
+  {
+   "id": 14,
+   "start": 41.94,
+   "end": 44.28,
+   "words": [
+    {
+     "w": "Seperti",
+     "start": 41.94,
+     "end": 42.2
+    },
+    {
+     "w": "melempar",
+     "start": 42.2,
+     "end": 42.5
+    },
+    {
+     "w": "bola",
+     "start": 42.66,
+     "end": 42.9
+    },
+    {
+     "w": "ke",
+     "start": 42.9,
+     "end": 43.06
+    },
+    {
+     "w": "teman",
+     "start": 43.06,
+     "end": 43.28
+    },
+    {
+     "w": "yang",
+     "start": 43.28,
+     "end": 43.42
+    },
+    {
+     "w": "sedang",
+     "start": 43.42,
+     "end": 43.62
+    },
+    {
+     "w": "berlari:",
+     "start": 43.64,
+     "end": 44.28
+    }
+   ]
+  },
+  {
+   "id": 15,
+   "start": 44.62,
+   "end": 47.2,
+   "words": [
+    {
+     "w": "tebakan",
+     "start": 44.62,
+     "end": 44.7
+    },
+    {
+     "w": "meleset",
+     "start": 45,
+     "end": 45.14
+    },
+    {
+     "w": "sedikit,",
+     "start": 45.36,
+     "end": 45.76
+    },
+    {
+     "w": "bola",
+     "start": 46.1,
+     "end": 46.3
+    },
+    {
+     "w": "jatuh",
+     "start": 46.3,
+     "end": 46.46
+    },
+    {
+     "w": "kosong.",
+     "start": 46.66,
+     "end": 47.2
+    }
+   ]
+  },
+  {
+   "id": 16,
+   "start": 47.92,
+   "end": 51.28,
+   "words": [
+    {
+     "w": "Penelitian",
+     "start": 47.92,
+     "end": 48.22
+    },
+    {
+     "w": "menunjukkan",
+     "start": 48.38,
+     "end": 48.93
+    },
+    {
+     "w": "pola",
+     "start": 49.1,
+     "end": 49.3
+    },
+    {
+     "w": "ini",
+     "start": 49.3,
+     "end": 49.56
+    },
+    {
+     "w": "bisa",
+     "start": 49.56,
+     "end": 49.74
+    },
+    {
+     "w": "mengacaukan",
+     "start": 49.74,
+     "end": 50.2
+    },
+    {
+     "w": "persepsi",
+     "start": 50.36,
+     "end": 50.68
+    },
+    {
+     "w": "kecepatan,",
+     "start": 50.68,
+     "end": 51.28
+    }
+   ]
+  },
+  {
+   "id": 17,
+   "start": 51.82,
+   "end": 53.92,
+   "words": [
+    {
+     "w": "paling",
+     "start": 51.82,
+     "end": 52.12
+    },
+    {
+     "w": "besar",
+     "start": 52.12,
+     "end": 52.36
+    },
+    {
+     "w": "pada",
+     "start": 52.36,
+     "end": 52.6
+    },
+    {
+     "w": "kapal",
+     "start": 52.6,
+     "end": 52.86
+    },
+    {
+     "w": "yang",
+     "start": 52.86,
+     "end": 53.06
+    },
+    {
+     "w": "melaju",
+     "start": 53.06,
+     "end": 53.22
+    },
+    {
+     "w": "kencang.",
+     "start": 53.46,
+     "end": 53.92
+    }
+   ]
+  },
+  {
+   "id": 18,
+   "start": 54.54,
+   "end": 58,
+   "words": [
+    {
+     "w": "Untuk",
+     "start": 54.54,
+     "end": 54.82
+    },
+    {
+     "w": "arah,",
+     "start": 54.82,
+     "end": 55.12
+    },
+    {
+     "w": "efeknya",
+     "start": 55.42,
+     "end": 55.72
+    },
+    {
+     "w": "mungkin",
+     "start": 55.76,
+     "end": 56.02
+    },
+    {
+     "w": "hanya",
+     "start": 56.02,
+     "end": 56.28
+    },
+    {
+     "w": "jalan",
+     "start": 56.28,
+     "end": 56.58
+    },
+    {
+     "w": "bila",
+     "start": 56.64,
+     "end": 56.94
+    },
+    {
+     "w": "kapalnya",
+     "start": 56.94,
+     "end": 57.03
+    },
+    {
+     "w": "cukup",
+     "start": 57.32,
+     "end": 57.6
+    },
+    {
+     "w": "cepat.",
+     "start": 57.6,
+     "end": 58
+    }
+   ]
+  },
+  {
+   "id": 19,
+   "start": 58.94,
+   "end": 61.97,
+   "words": [
+    {
+     "w": "Eksperimen",
+     "start": 58.94,
+     "end": 59.24
+    },
+    {
+     "w": "1919",
+     "start": 59.56,
+     "end": 59.73
+    },
+    {
+     "w": "melaporkan",
+     "start": 60.04,
+     "end": 60.46
+    },
+    {
+     "w": "salah",
+     "start": 60.68,
+     "end": 60.78
+    },
+    {
+     "w": "arah",
+     "start": 61,
+     "end": 61.3
+    },
+    {
+     "w": "hingga",
+     "start": 61.32,
+     "end": 61.8
+    },
+    {
+     "w": "60°,",
+     "start": 61.84,
+     "end": 61.97
+    }
+   ]
+  },
+  {
+   "id": 20,
+   "start": 63.06,
+   "end": 64.92,
+   "words": [
+    {
+     "w": "tapi",
+     "start": 63.06,
+     "end": 63.24
+    },
+    {
+     "w": "hitung",
+     "start": 63.24,
+     "end": 63.35
+    },
+    {
+     "w": "ulang",
+     "start": 63.54,
+     "end": 63.79
+    },
+    {
+     "w": "cuma",
+     "start": 64,
+     "end": 64.18
+    },
+    {
+     "w": "sekitar",
+     "start": 64.18,
+     "end": 64.43
+    },
+    {
+     "w": "7°.",
+     "start": 64.62,
+     "end": 64.92
+    }
+   ]
+  },
+  {
+   "id": 21,
+   "start": 66.18,
+   "end": 68.32,
+   "words": [
+    {
+     "w": "Di",
+     "start": 66.18,
+     "end": 66.4
+    },
+    {
+     "w": "dunia",
+     "start": 66.4,
+     "end": 66.66
+    },
+    {
+     "w": "nyata,",
+     "start": 66.66,
+     "end": 66.96
+    },
+    {
+     "w": "belum",
+     "start": 67.44,
+     "end": 67.66
+    },
+    {
+     "w": "terbukti.",
+     "start": 67.66,
+     "end": 68.32
+    }
+   ]
+  },
+  {
+   "id": 22,
+   "start": 69.06,
+   "end": 71.09,
+   "words": [
+    {
+     "w": "Jadi,",
+     "start": 69.06,
+     "end": 69.36
+    },
+    {
+     "w": "cara",
+     "start": 69.66,
+     "end": 69.8
+    },
+    {
+     "w": "bersembunyi",
+     "start": 69.8,
+     "end": 69.96
+    },
+    {
+     "w": "dari",
+     "start": 70.3,
+     "end": 70.54
+    },
+    {
+     "w": "torpedo?",
+     "start": 70.54,
+     "end": 71.09
+    }
+   ]
+  },
+  {
+   "id": 23,
+   "start": 71.72,
+   "end": 74.8,
+   "words": [
+    {
+     "w": "Sekutu",
+     "start": 71.72,
+     "end": 72.02
+    },
+    {
+     "w": "mengecat",
+     "start": 72.16,
+     "end": 72.46
+    },
+    {
+     "w": "kapalnya",
+     "start": 72.68,
+     "end": 72.8
+    },
+    {
+     "w": "supaya",
+     "start": 73.24,
+     "end": 73.54
+    },
+    {
+     "w": "semakin",
+     "start": 73.68,
+     "end": 73.84
+    },
+    {
+     "w": "mencolok.",
+     "start": 74.16,
+     "end": 74.8
+    }
+   ]
+  }
+ ]
+}

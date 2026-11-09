@@ -1,0 +1,8 @@
+Set up this folder so I can make animated Shorts with code. Do it step by step and fix any error yourself.
+
+1. Check what's installed and install only what's missing: Node.js 20 or newer, Python 3 with numpy and Pillow, and yt-dlp.
+2. My skill file is in my Downloads folder: animated-shorts-skill.zip. Unzip everything from it into this folder.
+3. Run npm install.
+4. Make a test picture with: npx remotion still src/index.ts Shot out/test.png --props='{"id":1}' --frame=20
+   Then show me the picture.
+5. When it all works, write "Setup complete" and tell me how long it took.
