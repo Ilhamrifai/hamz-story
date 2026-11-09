@@ -41,7 +41,7 @@ export function ExplainerOptions({ disabled, onReferenceBusy }: { disabled: bool
       <p className="text-[13px] leading-relaxed text-ink-2"><strong>{plan.fixed ? `${plan.scenes} adegan utama` : `Sekitar ${plan.scenes} adegan utama`}</strong>, rata-rata {plan.secondsPerScene} detik. {editorial ? 'Hook 3 detik → 2–3 poin inti → penutup yang menancap, maksimal 140 kata.' : plan.scenes === 3 ? 'Pembuka → proses di dalam objek → hasil atau perbandingan.' : 'Objek dan kondisi awal → perkembangan proses dan hasil.'} Tiap adegan berisi beberapa gerak mengikuti narasi; pergantian gerak tidak menambah klip.</p>
       {plan.exceedsLimit && <p role="alert" className="text-xs text-bad-ink">Maksimal 60 detik per adegan. Pilih Otomatis atau kurangi durasi total sebelum menyusun naskah.</p>}
       <span className="text-xs font-semibold">Gaya footage animasi</span>
-      <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-5" aria-label="Gaya motion graphics">{EXPLAINER_STYLES.map((s) => <button key={s.id} type="button" aria-label={`Gaya ${s.label}`} aria-pressed={options.style === s.id} onClick={() => {
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-5" aria-label="Gaya motion graphics">{EXPLAINER_STYLES.filter((s) => s.id !== 'hikmah').map((s) => <button key={s.id} type="button" aria-label={`Gaya ${s.label}`} aria-pressed={options.style === s.id} onClick={() => {
         updateEditor({ explainer: { ...options, style: s.id } })
         if (s.id === 'editorial' && project.durationSec > EDITORIAL_MAX_SECONDS) updateProject({ durationSec: EDITORIAL_MAX_SECONDS })
       }} className={cx('min-w-0 rounded-xl border p-2 text-left', options.style === s.id ? 'border-accent bg-sun-soft' : 'border-line hover:border-ink-2')}>

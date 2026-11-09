@@ -6,6 +6,8 @@ import { clipNumber, errorText, mmss } from '../../lib/format'
 import { useApp } from '../../store/app'
 import { isRunning, useProject } from '../../store/project'
 import { useElapsed } from '../../lib/progress'
+import { hikmahExportProblem } from '@shared/hikmahCheck'
+import { AudioLicenseSummary, HikmahSourceCheck } from './PublishChecks'
 
 const RESOLUTIONS: { id: ExportOptions['resolution']; label: string; sub: string; mb: number }[] = [
   { id: 720, label: '720p', sub: 'Lebih kecil', mb: 0.4 },
@@ -64,6 +66,7 @@ export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => 
     .map((c, i) => ({ c, i }))
     .filter(({ c }) => !(c.imageAssetId || (c.motionType === 'video' && c.videoAssetId)))
   const noVoice = clips.filter((c) => !c.audioAssetId).length
+  const hadithProblem = hikmahExportProblem(project.editor, clips)
   const res = RESOLUTIONS.find((r) => r.id === opts.resolution)!
   const sizeMb = Math.round((totalMs / 1000) * res.mb * (opts.fps === 60 ? 1.5 : 1))
   const set = (p: Partial<ExportOptions>): void => setOpts({ ...opts, ...p })
@@ -183,6 +186,7 @@ export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => 
               <span>{noVoice} klip belum punya suara narasi. Klip itu akan tampil tanpa suara dan tanpa caption.</span>
             </div>
           )}
+          <HikmahSourceCheck />
           <label className="flex flex-col gap-1.5">
             <span className="text-sm font-semibold">Nama file</span>
             <div className="flex h-[46px] overflow-hidden rounded-xl border border-line-2">
@@ -242,6 +246,7 @@ export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => 
               </div>
             ))}
           </div>
+          <AudioLicenseSummary />
           <div className="flex flex-col gap-1.5">
             <span className="text-sm font-semibold">Simpan ke</span>
             <div className="flex gap-2">
@@ -287,7 +292,7 @@ export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => 
           )}
           <div className="flex items-center gap-2.5">
             <span className="flex-1 text-[13px] text-muted">
-              {running && 'Kamu boleh menutup dialog ini, ekspor tetap berjalan.'}
+              {running ? 'Kamu boleh menutup dialog ini, ekspor tetap berjalan.' : hadithProblem && missing.length === 0 ? 'Periksa sumber hadis di atas dulu.' : ''}
             </span>
             {running ? (
               <Button variant="danger" onClick={() => job && void window.api.generate.cancel(job.id)}>
@@ -296,7 +301,7 @@ export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => 
             ) : (
               <Button onClick={onClose}>Batal</Button>
             )}
-            <Button variant="primary" size="lg" icon={<Download className="size-[18px]" />} loading={running} disabled={missing.length > 0} onClick={() => void start()}>
+            <Button variant="primary" size="lg" icon={<Download className="size-[18px]" />} loading={running} disabled={missing.length > 0 || !!hadithProblem} onClick={() => void start()}>
               {running ? 'Mengekspor…' : 'Mulai ekspor'}
             </Button>
           </div>

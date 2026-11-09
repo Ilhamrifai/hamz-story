@@ -315,6 +315,57 @@ karena kode 3D buatan model mudah menaruh kamera di dalam dinding, dan rencana y
 kurang bagus, bukan render yang gagal. Kamera memakai kata framing dengan alasan yang sama. Remotion dan Python dari
 repo asalnya sengaja tidak dipakai (lisensi, ukuran, dan pengguna tidak bisa dianggap punya Python).
 
+## Hikmah hadis: teks hadis milik aplikasi, bukan tulisan AI
+
+Model bahasa bisa salah mengutip hadis, mengubah nomor riwayat, atau menulis harakat yang keliru, dan di konten agama
+kesalahan itu tidak bisa ditoleransi seperti kesalahan gaya. Karena itu teks Arab, terjemahan, dan nomor riwayat disimpan di
+`HADITHS` dan diperiksa terhadap sumbernya. AI hanya menulis bagian di sekitarnya. Naskah yang tidak memuat terjemahan kata
+per kata ditolak, bukan diperbaiki diam-diam, dan kartu di video digambar `kit.hadith` dari data yang sama. Teks Arab
+dibentuk oleh font Amiri yang dibundel, karena Canvas memakai font sistem bila tidak ada font Arab, dan hasilnya berbeda
+di tiap komputer.
+
+Riset web disembunyikan di proyek ini, karena satu-satunya sumber agama yang boleh dipakai naskah adalah hadis itu sendiri.
+Gaya `hikmah` juga disembunyikan dari pilihan gaya explainer di proyek lain, karena kartunya butuh hadis proyek.
+
+## Hikmah hadis: gaya narasi dipilih per hadis, bukan beat tetap
+
+Rumus awal (ajak membayangkan, kaitkan dengan dua kekhawatiran anak muda, lalu hadis) meniru satu video referensi.
+Hasilnya, setiap video membahas tagihan, media sosial, dan rasa tertinggal, sehingga channel terdengar seperti satu template.
+Mengganti kalimat contoh tidak menolong, karena model tetap mengikuti urutan beat-nya. Sekarang aturan hanya menetapkan
+struktur dan larangan, gaya dipilih sesuai isi hadis, dan model diberi tahu apa yang sudah dipakai video sebelumnya.
+Topik modern tidak dilarang total: hadis tentang utang memang boleh membahas utang, jadi yang dilarang hanya topik
+yang sudah berulang, dan contoh modern dibatasi satu.
+
+## Pemeriksaan sebelum terbit: dicek mesin, dikonfirmasi manusia
+
+Untuk channel yang membuat puluhan video hadis, kesalahan satu nomor riwayat lebih mahal daripada satu klik tambahan.
+Cek otomatis hanya bisa menangkap yang terukur (kutipan berubah, nomor lain, kitab lain, sabda kedua, ayat), jadi ekspor
+tetap menunggu centang dari orang yang membuka sumbernya. Centangnya terikat ke isi naskah lewat hash, bukan sekali
+untuk selamanya, karena naskah yang diubah sesudahnya belum diperiksa siapa pun. Pemeriksaan dijalankan di dialog dan di
+`startExport` dengan fungsi bersama yang sama.
+
+Kemiripan naskah dihitung lokal karena harus murah dan bisa diulang tiap kali pengguna berhenti mengetik. Rangkaian 5 kata
+menangkap kalimat yang disalin tanpa ikut menghitung kata umum, dan terjemahan hadis dibuang karena dua video tentang hadis
+yang sama memang wajib mengutipnya persis. Lisensi audio tidak memblokir ekspor: suara buatan aplikasi tidak butuh lisensi,
+dan pengguna yang lupa mencatat cukup diingatkan di paket upload.
+
+## Musik gratis: petikan senar dari kode, bukan sampel
+
+Skill animated-shorts (lihat [audits/animated-shorts-skill.md](audits/animated-shorts-skill.md)) membuat musiknya sendiri dari kode
+agar video bisa dimonetisasi tanpa lisensi. Idenya dipakai, kodenya ditulis ulang di `services/musicSynth.ts` karena skill itu tidak
+punya lisensi. Petikan dipilih karena nadanya meluruh sendiri, sehingga musik tidak bertabrakan dengan narasi yang berjalan
+sepanjang video. Melodi diambil dari tangga nada pentatonik supaya nada acak tetap cocok dengan akor di bawahnya. Level
+diseragamkan ke puncak -1 dB; rata-rata keempat suasana -21 dB ±1, jadi mengganti suasana tidak membuat volume meloncat.
+
+## Transisi Motion kartun 3D mengikuti pengukuran 20 video
+
+Versi baru panduan gaya yang sama mengukur 20 Shorts terpopuler (bukan satu video). Hasilnya: potongan keras justru paling
+jarang, kebanyakan setup berganti dengan dissolve 4 sampai 10 frame, 4 sampai 7 detik pertama adalah satu gerak kamera
+utuh, dan hanya 3 dari 18 video yang memotong sebelum detik ke-8. Aturan rencana diubah agar `fade` menjadi pilihan utama dan
+adegan pertama memakai `glide` di satu set. Dissolve mesin (8 frame) sudah masuk rentang itu. Pivot "You see," (11 dari 16
+video) muncul tepat setelah hook atau di sekitar 73% video, dan hook boleh berbentuk lampau lalu adegan diceritakan seolah
+sedang terjadi.
+
 ## Motion graphic editorial: panduan Nalarka diadaptasi, bukan dijalankan
 
 Panduan aslinya ditulis untuk agen yang merender dengan Python atau Remotion lalu mencampur audio dengan perintah ffmpeg
@@ -507,3 +558,51 @@ Kunci edit `transition:<clipId>:<nextClipId>` menjaga perubahan volume, waktu, d
 Duplikasi proyek memetakan kedua ID. Pratinjau biasa, percobaan transisi, timeline, dan ekspor memakai daftar bunyi yang sama;
 whoosh gerak video yang sudah berada di sambungan mencegah bunyi ganda. Saklar transisi hanya mematikan bunyi sambungan,
 sedangkan saklar Efek suara otomatis tetap mematikan seluruh bunyi otomatis.
+
+## Whip dan snap di Motion kartun 3D: gerak cepat lalu diam, blur 2D
+
+Video kartun 3D referensi (55 detik, 1080×1920) jarang memakai dissolve. Pindah tempat atau topik di awal kalimat memakai sapuan
+kamera cepat dengan blur. Profil beda-frame menunjukkan pola yang sama di seluruh video: sekitar 0,5 detik bergerak di kata pertama
+kalimat, lalu framing diam sementara narasi berlanjut. `whip` meniru polanya: kamera menoleh keluar dengan θ = A·u² selama 0,2 detik,
+lalu masuk dengan θ = A·(1−u)³ selama 0,3 detik. Kecepatan sudut di kedua sisi potongan sama (3A/T, sekitar 400°/detik), jadi mata
+membacanya sebagai satu sapuan. `snap` mendorong ke framing baru dalam 0,4 detik dengan easing quartic-out.
+
+Blur pertama kali dibuat dari 7 render 3D per frame. Pada 400°/detik, jarak antar-render sekitar 45 px, jadi yang terlihat deretan
+salinan, bukan garis gerak. Sekarang frame dirender sekali, lalu `motionSmearAt` menghitung pergeseran (whip) atau perubahan skala
+(snap) selama setengah frame (rana 180°). `renderAt` kemudian menumpuk salinan 2D yang berjarak sekitar 2 px. Hasilnya halus dan
+render 8 detik hanya bertambah sekitar 2 detik.
+
+Arah matahari dan penyaringan pemandangan per shot memakai kamera tanpa sapuan (`cameraAt(..., swing = false)`). Kalau tidak, sapuan
+40° di awal shot ikut mengubah cahaya dan pepohonan sepanjang shot. Rencana tanpa whip atau snap memakai jalur kode yang sama dengan
+sebelumnya: sapuan 0 dan tanpa blur, sehingga hasil render lama tetap identik.
+
+## Properti kartun bergerak lewat `changes` per shot, bukan keyframe global
+
+Video referensi kedua (torpedo, 82 detik) bertumpu pada benda, bukan kamera. Gelembung tumbuh dari kecil sampai memenuhi layar
+selama kata "mengembang… selebar 18 meter", semburan air naik sementara kapal patah dan miring, dan bola api muncul besar lalu mengecil
+ke ukurannya. Selama itu kamera hampir diam. `CartoonShot.changes` menyimpan perubahan ukuran, tinggi, naik-turun, dan kemiringan
+satu properti dari `start` ke `end`, dengan easing `smooth`, `out`, `in`, atau `pop` (`propChangeAt` di `shared/cartoon.ts`).
+
+Perubahan hanya berlaku di shot-nya sendiri, sama seperti aktor dan efek. Dengan begitu satu shot bisa dibaca, diuji, dan diubah waktunya
+(`retimeCartoonPlan`) tanpa bergantung pada shot lain. Shot berikutnya yang perlu mempertahankan keadaan baru mengulanginya dengan nilai
+from dan to yang sama. Properti biasanya digabung jadi satu mesh per material demi kecepatan. Hanya properti yang menjadi target
+`changes` yang dibangun di grupnya sendiri, dengan titik putar di dasarnya, jadi rencana tanpa `changes` dirender identik dengan
+sebelumnya. Target yang tidak ada di set shot dibuang, dan nilainya dibatasi (ukuran 0,05–6) agar properti yang sedang dibidik kamera
+tidak pernah hilang.
+
+## Kapal dan latar laut dibangun di kode, bukan dirakit AI
+
+Proyek kapal zig-zag pertama dengan Motion kartun 3D menunjukkan batasnya. AI harus merakit kapal dari 7–11 kotak, semua adegan memakai
+latar `seaside`, dan framing *medium* pada "kapal" sebesar puluhan meter hanya menampilkan dinding abu-abu. Video referensi memakai model
+kapal lengkap dan dunia bawah laut. Sekarang kapal perang, kapal kargo, kapal selam, torpedo, periskop, pelampung, dan jangkar menjadi
+`KITS` di `sets.ts` (garis air di y = 0, haluan ke +z; kapal selam dan torpedo membujur di sumbu x karena bagian hanya bisa diputar pada
+sumbu z). Ada tiga latar baru: `ocean` (air menjadi tanah di y = 0), `underwater` (permukaan 22 m di atas, kabut biru dekat, tanpa langit),
+dan `deck` (dek 14 m di y = 0, laut 3 m di bawahnya).
+
+Pola cat (`pattern`) adalah tekstur di atas material toon, jadi garis tinta dan bayangan dua-nada tetap ada. Pola hanya mengenai bagian
+berwarna badan, sehingga jendela, pagar, dan garis air tetap terbaca. Pola diulang 4 kali di sisi panjang, karena satu salinan yang
+diregangkan sepanjang lambung 22 m hanya menampilkan satu pita.
+
+Shot wide dan full pada kapal memakai panjang kapal (`KIND_SPAN`) dibagi rasio layar, karena layar 9:16 sempit secara horizontal.
+Properti yang melayang lebih dari 3 m dibidik di tengah ketinggiannya, sehingga lambung tampak di atas dan dasar laut di bawah. Properti
+dan latar lama tidak berubah, dan render rencana lama tetap identik.

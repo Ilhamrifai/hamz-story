@@ -29,6 +29,7 @@ const api: StudioApi = {
     list: call('projects:list'),
     create: call('projects:create'),
     get: call('projects:get'),
+    hadithUsage: call('projects:hadithUsage'),
     save: call('projects:save'),
     remove: call('projects:remove'),
     duplicate: call('projects:duplicate')
@@ -61,6 +62,8 @@ const api: StudioApi = {
     thumbnailIdeas: call('story:thumbnailIdeas'),
     hooks: call('story:hooks'),
     factCheck: call('story:factCheck'),
+    similar: call('story:similar'),
+    reviewStoryboard: call('story:reviewStoryboard'),
     research: call('story:research'),
     readSource: call('story:readSource'),
     geoIdeas: call('story:geoIdeas')
@@ -111,9 +114,11 @@ const api: StudioApi = {
     setActive: call('assets:setActive'),
     setWords: call('assets:setWords'),
     pickMusic: call('assets:pickMusic'),
+    synthMusic: call('assets:synthMusic'),
     pickSoundEffect: call('assets:pickSoundEffect'),
     prepareMotionSounds: call('assets:prepareMotionSounds'),
     critique: call('assets:critique'),
+    setLicense: call('assets:setLicense'),
     analyzeVideoSounds: call('assets:analyzeVideoSounds'),
     pickImage: call('assets:pickImage'),
     importClip: call('assets:importClip'),

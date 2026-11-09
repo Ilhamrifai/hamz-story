@@ -5,11 +5,12 @@ import { app, type BrowserWindow } from 'electron'
 import ffmpegStatic from 'ffmpeg-static'
 import { estimateWordTimings } from '@shared/captions'
 import { editorialCode } from '@shared/editorial'
+import { HIKMAH_FONTS, hadithById, hikmahCode } from '@shared/hadith'
 import { anchorPoint } from '@shared/overlays'
 import { flowTargets, guessTargets, targetKey } from '@shared/flowKit'
 import { generateCartoon, saveCartoonDraft } from './cartoon'
 import { renderAnimation } from './services/animationRender'
-import { editorialFonts, inspectEditorialVideo } from './services/editorialRender'
+import { editorialFonts, inspectEditorialVideo, renderFonts } from './services/editorialRender'
 import { startExport } from './exporter'
 import { importFlowVideos, rememberPicked, writeFlowKit } from './flowKit'
 import { addStyleRefs } from './styleRefs'
@@ -214,7 +215,7 @@ export function attachDevHarness(win: BrowserWindow): void {
     width?: number
     height?: number
     durationMs?: number
-    main?: 'editorialRender' | 'cartoon' | 'seedCartoon' | 'seed' | 'export' | 'key' | 'overlays' | 'speech' | 'videos' | 'import' | 'upscale' | 'flowExport' | 'flowImport' | 'styleRefs'
+    main?: 'editorialRender' | 'hikmahRender' | 'cartoon' | 'seedCartoon' | 'seed' | 'export' | 'key' | 'overlays' | 'speech' | 'videos' | 'import' | 'upscale' | 'flowExport' | 'flowImport' | 'styleRefs'
     /**
      * For main "flowImport": video files the user would pick, matched to pictures as the import dialog guesses.
      * For main "styleRefs": example pictures for style `styleId`.
@@ -233,6 +234,8 @@ export function attachDevHarness(win: BrowserWindow): void {
     duckAmbience?: boolean
     /** For main "import": a file the user would pick in the import dialog, for clip `clip` (0-based) of the demo. */
     file?: string
+    /** Hadith id for hikmahRender. */
+    hadith?: string
     kind?: 'image' | 'video'
     /** For main "import": the clip's further picture (ClipShot id) the file becomes. */
     shotId?: string
@@ -273,6 +276,11 @@ export function attachDevHarness(win: BrowserWindow): void {
           const rendered = await renderAnimation({ code: editorialCode(readFileSync(step.file, 'utf8')), width: step.width ?? 1920, height: step.height ?? 1080, durationMs: step.durationMs ?? 8000, output: step.exportTo, signal: new AbortController().signal, progress: () => {}, fonts: editorialFonts() })
           const checked = await inspectEditorialVideo(step.exportTo, Math.round(rendered.durationMs / 1000 * 30), new AbortController().signal)
           if (log) appendFileSync(log, `[harness] editorial ${rendered.durationMs}ms ${rendered.encoder} frames=${checked.frames} notes=${JSON.stringify(checked.notes)}\n`)
+        }
+        if (step.main === 'hikmahRender' && step.file && step.exportTo) {
+          const rendered = await renderAnimation({ code: hikmahCode(readFileSync(step.file, 'utf8'), hadithById(step.hadith)), width: step.width ?? 1080, height: step.height ?? 1920, durationMs: step.durationMs ?? 8000, output: step.exportTo, signal: new AbortController().signal, progress: () => {}, fonts: renderFonts(HIKMAH_FONTS) })
+          const checked = await inspectEditorialVideo(step.exportTo, Math.round(rendered.durationMs / 1000 * 30), new AbortController().signal)
+          if (log) appendFileSync(log, `[harness] hikmah ${rendered.durationMs}ms ${rendered.encoder} frames=${checked.frames} notes=${JSON.stringify(checked.notes)}\n`)
         }
         if (step.main === 'seedCartoon') {
           demoId = seedCartoon()

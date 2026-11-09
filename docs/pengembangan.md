@@ -110,6 +110,7 @@ node_modules\electron\dist\electron.exe .
 | `main: "flowImport"` + `files` | *Impor video sekaligus* tanpa dialog file: memasangkan `files` (MP4) seperti tebakan dialog, lalu mengimpornya; hasilnya masuk `STUDIO_LOG` |
 | `main: "styleRefs"` + `styleId`, `files` | menambah gambar contoh gaya (PNG/JPG) tanpa dialog file, seperti *Tambah contoh* di pemilih gaya |
 | `main: "key"` + `provider`, `ok` | menyimpan kunci palsu dengan status tes lulus/gagal |
+| `main: "hikmahRender"` + `file`, `exportTo`, `hadith` | merender badan kode Canvas dari `file` dengan kit Hikmah hadis dan kartu hadis `hadith` (id di `shared/hadith.ts`), tanpa AI; jumlah frame masuk `STUDIO_LOG` |
 | `main: "export"` + `exportTo`, `projectId` | mengekspor proyek demo (atau proyek tertentu) ke folder |
 | `js` | menjalankan JavaScript di halaman (boleh `async`); hasil `console.log` masuk ke `STUDIO_LOG` |
 | `drag` | seret mouse sungguhan: `selector`, `at` (`left`/`right`/`center`), `dx`, `fy` (posisi vertikal 0–1) |
@@ -122,6 +123,8 @@ node_modules\electron\dist\electron.exe .
 
 Tips:
 
+- Kalau perintah dijalankan dari terminal VS Code atau agen AI, hapus `ELECTRON_RUN_AS_NODE` dulu
+  (`env -u ELECTRON_RUN_AS_NODE …` di Bash). Kalau tidak, Electron berjalan sebagai Node dan langsung gagal di `electron.app`.
 - **Jangan** memanggil `location.reload()` di dalam fungsi `async` yang ditunggu; buat langkah tersendiri.
 - `drag`, `click`, dan `key` memakai input Electron sungguhan (`sendInputEvent`), jadi pointer capture dan
   shortcut keyboard bekerja seperti dipakai manusia. Event buatan JavaScript tidak cukup untuk menyeret.

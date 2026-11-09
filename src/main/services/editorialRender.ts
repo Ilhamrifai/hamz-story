@@ -7,8 +7,13 @@ import { binPath, fontsDir } from '../paths'
 
 export interface RenderFont { family: string; weight: string; data: string }
 
+/** Bundled font files, handed to the sandbox as data because it has no file or network access. */
+export function renderFonts(list: readonly { family: string; weight: string; file: string }[]): RenderFont[] {
+  return list.map((f) => ({ family: f.family, weight: f.weight, data: readFileSync(join(fontsDir(), f.file)).toString('base64') }))
+}
+
 export function editorialFonts(): RenderFont[] {
-  return EDITORIAL_FONTS.map((f) => ({ family: f.family, weight: f.weight, data: readFileSync(join(fontsDir(), f.file)).toString('base64') }))
+  return renderFonts(EDITORIAL_FONTS)
 }
 
 // A held closing pose is intended, so only a longer freeze is worth pointing out.

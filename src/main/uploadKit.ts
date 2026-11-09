@@ -2,6 +2,8 @@ import { writeFileSync } from 'node:fs'
 import { LANGUAGES } from '@shared/models'
 import { getStyle } from '@shared/styles'
 import type { Asset, ProjectBundle } from '@shared/types'
+import { audioCredits, audioInventory } from '@shared/audioLicense'
+import { hadithById, hadithLinks, hadithReference } from '@shared/hadith'
 import { generateJson } from './services/llm'
 
 /**
@@ -211,11 +213,20 @@ export async function writeUploadKit(
   const sources = [...new Set([...researched, ...claims.map((c) => c.source.trim()).filter(Boolean)])]
   const open = claims.filter((c) => c.verdict !== 'likely' && !c.done).length
   if (open) notes.unshift(`Masih ada ${open} klaim di cek fakta (langkah Naskah) yang belum kamu tandai sudah dicek. Periksa dulu sebelum upload.`)
+  const audio = audioInventory(bundle.project.editor, bundle.clips, Object.fromEntries(bundle.assets.map((a) => [a.id, a])))
+  const unlicensed = audio.filter((u) => u.missing).length
+  if (unlicensed) notes.unshift(`${unlicensed} file audio belum dicatat sumber dan lisensinya (dialog ekspor › Lisensi audio). Catat dulu supaya mudah menjawab klaim hak cipta.`)
+  const credits = audioCredits(audio)
+  // The hadith's reference goes in the description too: viewers who want to check it should not have to pause on the card.
+  const hadith = hadithById(bundle.project.editor.hikmah?.hadithId)
+  const hadithLine = hadith ? [`Hadis: ${hadithReference(hadith)}, diriwayatkan oleh ${hadith.narrator}.`, ...hadithLinks(hadith).map((l) => l.url)].join('\n') : ''
   const section = (name: string, body: string): string => `=== ${name} ===\n${body.trim()}\n`
   const descriptionBlock = [
     description,
     chapters.length ? `Chapter:\n${chapters.map((c) => `${stamp(c.start)} ${c.title}`).join('\n')}` : '',
+    hadithLine,
     sources.length ? `${bundle.project.language === 'id' ? 'Sumber' : 'Sources'}:\n${sources.map((s) => `- ${s}`).join('\n')}` : '',
+    credits.length ? `${bundle.project.language === 'id' ? 'Musik dan efek suara' : 'Music and sound effects'}:\n${credits.map((c) => `- ${c}`).join('\n')}` : '',
     disclosure(bundle),
     kit.hashtags.slice(0, 3).join(' ')
   ]

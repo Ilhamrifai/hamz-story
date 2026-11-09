@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import type { CartoonPart, CartoonProp, CartoonSet, CartoonSetting } from '@shared/cartoon'
+import type { CartoonPart, CartoonPattern, CartoonProp, CartoonSet, CartoonSetting } from '@shared/cartoon'
 import type { CameraPose } from './camera'
 import { Batch, V, addVeg, boxGeo, house, inTheWay, lam, setSight, vegRad, type Ray, type VegKind } from './vendor/build'
 import { NOINK } from './vendor/ink'
@@ -12,6 +12,10 @@ export interface BuiltSet {
   water: THREE.Texture | null
   /** A room has its own walls, so no sky, clouds or sun disc. */
   indoor: boolean
+  /** Props a shot changes over time, each in its own group with the pivot at its base; the rest stay merged. */
+  movers: Map<string, THREE.Group>
+  /** Under the sea: no sky, clouds or sun disc, and a close blue fog instead of the day haze. */
+  underwater: boolean
 }
 
 const GROUND_SIZE = 1000
@@ -44,7 +48,11 @@ const GROUNDS: Record<CartoonSetting, () => THREE.Texture> = {
   room: () => planksHD(),
   space: () => mottled('dust', '#a8a6ad', '#85838b', '#c6c4cb'),
   railway: () => grassHD(),
-  station: () => mottled('stationFloor', '#b3a796', '#978b7a', '#c9beac')
+  station: () => mottled('stationFloor', '#b3a796', '#978b7a', '#c9beac'),
+  // Ocean and deck stand on open water; this ground is never drawn for them (see buildSet).
+  ocean: () => water(),
+  underwater: () => mottled('seabed', '#d9c48f', '#b9a26c', '#ecdcae'),
+  deck: () => water()
 }
 
 const HILLS: Partial<Record<CartoonSetting, string>> = {
@@ -66,8 +74,44 @@ function placed(base: THREE.Matrix4, x: number, y: number, z: number, w: number,
   return base.clone().multiply(new THREE.Matrix4().compose(V(x, y, z), q, V(w, h, d)))
 }
 
-function parts(b: Batch, base: THREE.Matrix4, list: CartoonPart[]): void {
-  for (const p of list) b.add(GEOMETRY[p.shape], color(p.color), placed(base, p.x, p.y, p.z, p.w, p.h, p.d, p.tilt))
+function parts(b: Batch, base: THREE.Matrix4, list: CartoonPart[], pattern: CartoonPattern = 'none', body = ''): void {
+  // Only the body colour takes the pattern, so windows, rails and the waterline stay readable on a dazzle ship.
+  for (const p of list) b.add(GEOMETRY[p.shape], pattern !== 'none' && body && p.color.toLowerCase() === body.toLowerCase() ? patterned(pattern, body) : color(p.color), placed(base, p.x, p.y, p.z, p.w, p.h, p.d, p.tilt))
+}
+
+/**
+ * Paint as a texture over the toon material, so the ink and the two-tone shading stay. Each box face maps the whole
+ * texture, which stretches dazzle into the long slanting bands real First World War ships carried.
+ */
+function patterned(pattern: CartoonPattern, body: string): THREE.Material {
+  // Repeated along the long side: one copy stretched over a 22 m hull showed a single band at a time.
+  return lam(`pattern_${pattern}_${body}`, () => ({ map: rep(ctex(`pattern_${pattern}_${body}`, 512, 512, (g, r) => {
+    g.fillStyle = body
+    g.fillRect(0, 0, 512, 512)
+    if (pattern === 'stripes') {
+      g.fillStyle = '#f4f1ea'
+      for (let y = 0; y < 512; y += 64) g.fillRect(0, y, 512, 32)
+      return
+    }
+    if (pattern === 'dots') {
+      g.fillStyle = '#f4f1ea'
+      for (let y = 32; y < 512; y += 64) for (let x = (y / 64) % 2 ? 64 : 32; x < 512; x += 64) { g.beginPath(); g.arc(x, y, 14, 0, 7); g.fill() }
+      return
+    }
+    // Dazzle: hard-edged wedges in black, white and a blue grey, crossing at sharp angles.
+    const inks = ['#1d2129', '#f4f1ea', '#5d7894', '#1d2129', '#f4f1ea']
+    for (let i = 0; i < 14; i++) {
+      g.fillStyle = inks[i % inks.length]
+      const x0 = r() * 512, slope = 0.5 + r() * 1.2, w = 26 + r() * 60, dir = i % 2 ? 1 : -1
+      g.beginPath()
+      g.moveTo(x0, -20)
+      g.lineTo(x0 + w, -20)
+      g.lineTo(x0 + w + dir * slope * 552, 532)
+      g.lineTo(x0 + dir * slope * 552, 532)
+      g.closePath()
+      g.fill()
+    }
+  }), 4, 1) }))
 }
 
 /** Each prop is plain shapes in the shared two-tone material, so the world ink outlines it like everything else. */
@@ -101,8 +145,84 @@ const KITS: Partial<Record<CartoonProp['kind'], (tint: string) => CartoonPart[]>
     part('box', 0, 1, 0, 1.6, 0.7, 2.6, c || '#a8724a'),
     part('box', 0, 0.62, 1.9, 0.08, 0.08, 1.8, '#7a4f33'),
     ...[-0.9, 0.9].map((x) => part('sphere', x, 0.55, -0.3, 0.14, 1.1, 1.1, '#6e4b33'))
-  ]
+  ],
+  // Ships float with the waterline at y = 0 (ocean, deck and the seaside water), bow toward +z, about 26 m long. The
+  // hull runs below 0 so the water hides its bottom. Built here once, so the model never stacks boxes into a grey wall.
+  warship: (c) => {
+    const body = c || KIT_BODY.warship
+    return [
+      part('box', 0, 0.2, 0, 4.6, 2.8, 22, body), part('sphere', 0, 0.2, 11, 4.6, 2.8, 6, body), part('sphere', 0, 0.2, -11, 4.6, 2.8, 3, body),
+      part('box', 0, -0.95, 0, 4.66, 0.5, 22.1, '#a8342c'),
+      part('box', 0, 1.65, 0, 4.4, 0.14, 22, '#b7ab96'),
+      part('box', 0, 2.85, 1.5, 3.2, 2.3, 5, '#cdd2d9'), part('box', 0, 4.55, 2.2, 2.6, 1.2, 3, '#cdd2d9'),
+      part('box', 0, 4.65, 3.72, 2.3, 0.42, 0.06, '#26303c'),
+      ...[-2.6, -5.4].flatMap((z) => [part('cylinder', 0, 4.3, z, 1.2, 3.4, 1.2, '#5b636e'), part('cylinder', 0, 6.05, z, 1.24, 0.5, 1.24, '#22262d')]),
+      part('cylinder', 0, 7, 3.6, 0.2, 8.4, 0.2, '#4b525c'), part('box', 0, 9.6, 3.6, 2.6, 0.12, 0.12, '#4b525c'),
+      part('cylinder', 0, 2.2, 7.6, 2, 0.9, 2, '#8b939e'), ...[-0.35, 0.35].map((x) => part('box', x, 2.35, 9.3, 0.24, 0.24, 3.2, '#4b525c')),
+      part('cylinder', 0, 2.2, -8.6, 2, 0.9, 2, '#8b939e'), ...[-0.35, 0.35].map((x) => part('box', x, 2.35, -10.3, 0.24, 0.24, 3.2, '#4b525c')),
+      ...[-2.2, 2.2].flatMap((x) => [part('box', x, 2.25, 0, 0.06, 0.06, 20, '#e8e4dc'), ...[-9, -6, -3, 0, 3, 6, 9].map((z) => part('box', x, 1.95, z, 0.06, 0.6, 0.06, '#e8e4dc'))]),
+      ...[-2.33, 2.33].flatMap((x) => [-8, -5, -2, 1, 4, 7].map((z) => part('sphere', x, 0.95, z, 0.08, 0.36, 0.36, '#1f252d'))),
+      ...[-1.85, 1.85].map((x) => part('box', x, 2.2, -6.5, 0.8, 0.6, 2.6, '#f2ede2'))
+    ]
+  },
+  cargoship: (c) => {
+    const body = c || KIT_BODY.cargoship
+    const boxes = ['#e0563f', '#3f7fc9', '#f2b632', '#3fa860', '#8a5cc9', '#e08a3f']
+    return [
+      part('box', 0, 0.3, 0, 5.6, 3, 26, body), part('sphere', 0, 0.3, 13, 5.6, 3, 6, body),
+      part('box', 0, -0.95, 0, 5.66, 0.5, 26.1, '#2f3540'),
+      part('box', 0, 1.85, 0, 5.4, 0.14, 26, '#8d8f94'),
+      ...[-1.75, 0, 1.75].flatMap((x, i) => [9, 5.6, 2.2, -1.2].flatMap((z, j) => [0, 1].map((layer) => part('box', x, 2.6 + layer * 1.35, z, 1.7, 1.3, 3.3, boxes[(i * 4 + j * 2 + layer) % boxes.length])))),
+      part('box', 0, 5, -8.6, 5, 6.2, 3.4, '#f2ede2'), part('box', 0, 7.4, -6.88, 4.6, 0.5, 0.06, '#26303c'),
+      part('cylinder', 0, 8.9, -10, 1.3, 2.2, 1.3, body), part('cylinder', 0, 10.1, -10, 1.34, 0.4, 1.34, '#22262d')
+    ]
+  },
+  // Lies along x: the only turn a part can take is about z, which lays a cylinder on its side.
+  submarine: (c) => {
+    const body = c || KIT_BODY.submarine
+    return [
+      part('cylinder', 0, 1.4, 0, 2.4, 15, 2.4, body), part('sphere', 7.5, 1.4, 0, 3.6, 2.4, 2.4, body),
+      { ...part('cone', -9.2, 1.4, 0, 2.4, 3.4, 2.4, body), tilt: 90 },
+      part('box', 1.6, 3.3, 0, 2.8, 1.9, 1.1, body), part('box', 1.6, 4.3, 0, 2.9, 0.12, 1.2, '#22262d'),
+      part('cylinder', 2.3, 5.2, 0, 0.16, 1.9, 0.16, '#4b525c'), part('box', 2.3, 6.15, 0.08, 0.2, 0.25, 0.42, '#4b525c'),
+      part('box', -9.6, 1.4, 0, 0.6, 0.12, 3.6, body), part('box', -9.6, 1.4, 0, 0.6, 3.6, 0.12, body),
+      { ...part('cylinder', -11, 1.4, 0, 1.2, 0.18, 1.2, '#b8913e'), tilt: 90 }
+    ]
+  },
+  periscope: (c) => [
+    part('cylinder', 0, 1.6, 0, 0.32, 3.2, 0.32, c || KIT_BODY.periscope), part('box', 0, 3.3, 0.1, 0.46, 0.5, 0.72, c || KIT_BODY.periscope),
+    part('sphere', 0, 3.3, 0.48, 0.3, 0.3, 0.12, '#9fd2ee'), part('box', 0, 1.3, 0, 1.3, 0.1, 0.1, '#22262d')
+  ],
+  // Lies along x, nose toward +x, about 6 m long and 1 m off the ground: lift moves it, changes slide it.
+  torpedo: (c) => {
+    const body = c || KIT_BODY.torpedo
+    return [
+      { ...part('cylinder', 0, 1, 0, 0.56, 5.2, 0.56, body), tilt: 90 }, part('sphere', 2.6, 1, 0, 1.2, 0.56, 0.56, '#c9a24a'),
+      { ...part('cylinder', 1.7, 1, 0, 0.6, 0.18, 0.6, '#c9a24a'), tilt: 90 }, { ...part('cone', -3, 1, 0, 0.56, 0.9, 0.56, body), tilt: 90 },
+      part('box', -3.2, 1, 0, 0.5, 0.95, 0.05, '#3a3f48'), part('box', -3.2, 1, 0, 0.5, 0.05, 0.95, '#3a3f48'),
+      { ...part('cylinder', -3.55, 1, 0, 0.7, 0.06, 0.7, '#b8913e'), tilt: 90 }
+    ]
+  },
+  buoy: (c) => [
+    part('cylinder', 0, 0.35, 0, 1.15, 1.1, 1.15, c || KIT_BODY.buoy), part('cylinder', 0, 0.55, 0, 1.18, 0.26, 1.18, '#f4f1ea'),
+    part('cone', 0, 1.15, 0, 0.9, 0.6, 0.9, c || KIT_BODY.buoy), part('cylinder', 0, 1.9, 0, 0.08, 1.2, 0.08, '#3a3f48'), part('box', 0.27, 2.3, 0, 0.5, 0.34, 0.03, '#f2c230')
+  ],
+  anchor: (c) => {
+    const body = c || KIT_BODY.anchor
+    return [
+      part('box', 0, 1.7, 0, 0.36, 3.1, 0.36, body), part('box', 0, 3.05, 0, 2.1, 0.26, 0.26, body), part('sphere', 0, 3.5, 0, 0.7, 0.7, 0.18, body),
+      part('sphere', 0, 0.3, 0, 0.7, 0.6, 0.5, body),
+      { ...part('box', -0.6, 0.62, 0, 0.32, 1.7, 0.32, body), tilt: 50 }, { ...part('box', 0.6, 0.62, 0, 0.32, 1.7, 0.32, body), tilt: -50 },
+      { ...part('cone', -1.15, 1.2, 0, 0.6, 0.6, 0.34, body), tilt: 50 }, { ...part('cone', 1.15, 1.2, 0, 0.6, 0.6, 0.34, body), tilt: -50 }
+    ]
+  }
 }
+
+/** The body colour of each built-in kit, the colour a pattern paints over. */
+const KIT_BODY = {
+  warship: '#7d8794', cargoship: '#c94b3c', submarine: '#3b4250', periscope: '#5b636e', torpedo: '#5d6b4f', buoy: '#d23b2f', anchor: '#3a3f48'
+}
+const kitBody = (kind: CartoonProp['kind']): string => (KIT_BODY as Record<string, string | undefined>)[kind] ?? ''
 
 function part(shape: CartoonPart['shape'], x: number, y: number, z: number, w: number, h: number, d: number, tint: string): CartoonPart {
   return { shape, x, y, z, w, h, d, color: tint, tilt: 0 }
@@ -167,7 +287,8 @@ function wrap(g: CanvasRenderingContext2D, text: string, width: number): string[
 
 function addProp(b: Batch, out: BuiltSet, prop: CartoonProp, siIndex: number): void {
   const yaw = (prop.yaw * Math.PI) / 180
-  const base = new THREE.Matrix4().compose(V(prop.x, 0, prop.z), new THREE.Quaternion().setFromAxisAngle(V(0, 1, 0), yaw), V(prop.scale, prop.scale, prop.scale))
+  const base = new THREE.Matrix4().compose(V(prop.x, prop.y ?? 0, prop.z), new THREE.Quaternion().setFromAxisAngle(V(0, 1, 0), yaw), V(prop.scale, prop.scale, prop.scale))
+  const pattern = prop.pattern ?? 'none'
   if (prop.kind === 'house') {
     house(b, prop.x, prop.z, yaw, 8 * prop.scale, 7 * prop.scale, 7 + (siIndex % 3) * 1.4, siIndex)
     return
@@ -178,7 +299,7 @@ function addProp(b: Batch, out: BuiltSet, prop: CartoonProp, siIndex: number): v
     return
   }
   if (prop.kind === 'custom') {
-    parts(b, base, prop.parts)
+    parts(b, base, prop.parts, pattern, prop.color)
     return
   }
   if (prop.kind === 'banner') {
@@ -196,7 +317,7 @@ function addProp(b: Batch, out: BuiltSet, prop: CartoonProp, siIndex: number): v
     return
   }
   const kit = KITS[prop.kind]
-  if (kit) parts(b, base, kit(prop.color))
+  if (kit) parts(b, base, kit(prop.color), pattern, prop.color || kitBody(prop.kind))
   if (prop.kind === 'lamp') {
     const glow = new THREE.Mesh(unitSphere, new THREE.MeshBasicMaterial({ color: new THREE.Color(5, 3.8, 2) }))
     glow.applyMatrix4(placed(base, 0, 4.1, 0, 0.5, 0.6, 0.5))
@@ -286,7 +407,90 @@ const SCENERY: Partial<Record<CartoonSetting, (b: Batch, r: () => number) => voi
     veg(b, r, 'bush', 24, CLEAR, 60, 0.9, 1.6)
   },
   station: (b, r) => veg(b, r, 'round', 14, 20, 120, 6, 9),
-  city: towers
+  city: towers,
+  ocean: (b, r) => islands(b, r),
+  deck: (b, r) => islands(b, r),
+  underwater: seabed
+}
+
+/** A few low green islands on the horizon, so open water has a scale and a horizon line. */
+function islands(b: Batch, r: () => number): void {
+  const land = color('#6fa856'), sand = color('#e8d29c')
+  for (let i = 0; i < 5; i++) {
+    const a = r() * Math.PI * 2, d = 150 + r() * 120, w = 18 + r() * 30, h = 5 + r() * 8
+    const x = Math.cos(a) * d, z = Math.sin(a) * d
+    if (inTheWay(x - w, x + w, 0, h, z - w, z + w, true)) continue
+    b.add(unitSphere, sand, new THREE.Matrix4().compose(V(x, 0, z), new THREE.Quaternion(), V(w * 2.3, 1.6, w * 2.3)))
+    b.add(unitSphere, land, new THREE.Matrix4().compose(V(x, 0, z), new THREE.Quaternion(), V(w * 2, h * 2, w * 2)))
+  }
+}
+
+/** Rocks, coral, weed and still fish on the sand, all outside the action and every sight line. */
+function seabed(b: Batch, r: () => number): void {
+  const corals = ['#f08a7a', '#f2b632', '#b07fd9', '#ff9f68', '#e86a9a']
+  const place = (count: number, minR: number, maxR: number, add: (x: number, z: number, s: number) => void, size: number): void => {
+    for (let i = 0; i < count; i++) {
+      const a = r() * Math.PI * 2, d = minR + r() * (maxR - minR), x = Math.cos(a) * d, z = Math.sin(a) * d, s = (0.6 + r() * 0.9) * size
+      if (!inTheWay(x - s, x + s, 0, s * 2, z - s, z + s, true)) add(x, z, s)
+    }
+  }
+  place(26, CLEAR, 70, (x, z, s) => b.add(unitSphere, color(r() < 0.5 ? '#8f8a84' : '#a5a099'), new THREE.Matrix4().compose(V(x, s * 0.3, z), new THREE.Quaternion(), V(s * 2.2, s * 1.2, s * 1.8))), 1.4)
+  place(34, CLEAR - 2, 55, (x, z, s) => {
+    const tint = color(corals[Math.floor(r() * corals.length)])
+    for (let k = 0; k < 3; k++) b.add(unitSphere, tint, new THREE.Matrix4().compose(V(x + (r() - 0.5) * s, s * (0.4 + k * 0.45), z + (r() - 0.5) * s), new THREE.Quaternion(), V(s * 0.9, s * 0.9, s * 0.9)))
+  }, 0.9)
+  place(60, CLEAR - 3, 60, (x, z, s) => {
+    const weed = color(r() < 0.5 ? '#3f9a5a' : '#57b56a')
+    for (let k = 0; k < 3; k++) b.add(unitCone, weed, new THREE.Matrix4().compose(V(x + (k - 1) * 0.25, s * 1.6, z + (r() - 0.5) * 0.3), new THREE.Quaternion().setFromAxisAngle(V(0, 0, 1), (r() - 0.5) * 0.4), V(0.22, s * 3.2, 0.22)))
+  }, 1.2)
+  place(30, CLEAR, 45, (x, z, s) => {
+    const y = 2 + r() * 9, fish = color(r() < 0.5 ? '#f2b632' : '#ff8a4c'), turn = new THREE.Quaternion().setFromAxisAngle(V(0, 1, 0), r() * Math.PI * 2)
+    b.add(unitSphere, fish, new THREE.Matrix4().compose(V(x, y, z), turn, V(0.25 * s, 0.32 * s, 0.6 * s)))
+    b.add(unitCone, fish, new THREE.Matrix4().compose(V(x, y, z).add(V(0, 0, -0.38 * s).applyQuaternion(turn)), turn.clone().multiply(new THREE.Quaternion().setFromAxisAngle(V(1, 0, 0), -Math.PI / 2)), V(0.3 * s, 0.25 * s, 0.1 * s)))
+  }, 0.8)
+}
+
+/** The water surface seen from below and soft shafts of light, for the classic look of the reference shorts. */
+function underwaterSky(root: THREE.Group, r: () => number): void {
+  const surface = new THREE.Mesh(new THREE.PlaneGeometry(GROUND_SIZE, GROUND_SIZE), new THREE.MeshBasicMaterial({ map: rep(water(), 40, 40), color: '#bfe6ff', side: THREE.DoubleSide, fog: false }))
+  surface.rotation.x = Math.PI / 2
+  surface.position.y = UNDERWATER_SURFACE
+  surface.layers.set(NOINK)
+  root.add(surface)
+  const shaft = new THREE.MeshBasicMaterial({ color: '#e8f8ff', transparent: true, opacity: 0.14, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, fog: false })
+  for (let i = 0; i < 14; i++) {
+    const a = r() * Math.PI * 2, d = 4 + r() * 40, x = Math.cos(a) * d, z = Math.sin(a) * d, w = 1.5 + r() * 3
+    const ray = new THREE.Mesh(new THREE.PlaneGeometry(w, UNDERWATER_SURFACE * 1.3), shaft)
+    ray.position.set(x, UNDERWATER_SURFACE * 0.55, z)
+    ray.rotation.set(0, r() * Math.PI, 0.25)
+    ray.layers.set(NOINK)
+    root.add(ray)
+  }
+}
+
+/** Height of the sea surface above the seabed: room for a diver, fish and a hull floating overhead. */
+const UNDERWATER_SURFACE = 22
+
+/**
+ * The deck of a big ship, 14 m wide and 80 m long, its top at y = 0 so people stand on it as on any ground. The sea
+ * lies 3 m below the rails; the bridge stands at the stern, out of the way of the action.
+ */
+function deck(b: Batch): void {
+  const planks = lam('deckPlanks', () => ({ map: rep(planksHD(), 4, 22) }))
+  b.add(boxGeo(V(-7, -3, -40), V(7, -0.1, 40)), color('#6f7884'))
+  b.add(boxGeo(V(-7, -0.1, -40), V(7, 0, 40)), planks)
+  const rail = color('#eeeae2')
+  for (const x of [-6.8, 6.8]) {
+    if (!inTheWay(x - 0.05, x + 0.05, 0.95, 1.05, -40, 40)) b.add(boxGeo(V(x - 0.04, 1, -40), V(x + 0.04, 1.08, 40)), rail)
+    if (!inTheWay(x - 0.05, x + 0.05, 0.5, 0.58, -40, 40)) b.add(boxGeo(V(x - 0.03, 0.52, -40), V(x + 0.03, 0.58, 40)), rail)
+    for (let z = -38; z <= 38; z += 2) if (!inTheWay(x - 0.05, x + 0.05, 0, 1.05, z - 0.05, z + 0.05, true)) b.add(unitCylinder, rail, new THREE.Matrix4().compose(V(x, 0.53, z), new THREE.Quaternion(), V(0.07, 1.06, 0.07)))
+  }
+  for (const [x, z] of [[-5.6, 10], [5.6, 10], [-5.6, -14], [5.6, -14]]) if (!inTheWay(x - 0.3, x + 0.3, 0, 0.6, z - 0.3, z + 0.3, true)) b.add(unitCylinder, color('#3a3f48'), new THREE.Matrix4().compose(V(x, 0.3, z), new THREE.Quaternion(), V(0.45, 0.6, 0.45)))
+  if (!inTheWay(-5, 5, 0, 8, -36, -28)) {
+    b.add(boxGeo(V(-5, 0, -36), V(5, 7, -28)), color('#f2ede2'))
+    b.add(boxGeo(V(-4.6, 5, -28.02), V(4.6, 6.1, -27.96)), color('#26303c'))
+    b.add(unitCylinder, color('#c94b3c'), new THREE.Matrix4().compose(V(0, 9, -33), new THREE.Quaternion(), V(1.8, 4, 1.8)))
+  }
 }
 
 function room(b: Batch): void {
@@ -354,9 +558,9 @@ function raysOf(paths: CameraPose[], aspect: number): Ray[] {
   return out
 }
 
-export function buildSet(set: CartoonSet, paths: CameraPose[], aspect: number, seed: number): BuiltSet {
+export function buildSet(set: CartoonSet, paths: CameraPose[], aspect: number, seed: number, moving: ReadonlySet<string> = new Set()): BuiltSet {
   setSight(raysOf(paths, aspect))
-  const built: BuiltSet = { root: new THREE.Group(), nightOnly: [], water: null, indoor: set.setting === 'room' }
+  const built: BuiltSet = { root: new THREE.Group(), nightOnly: [], water: null, indoor: set.setting === 'room', movers: new Map(), underwater: set.setting === 'underwater' }
   const b = new Batch()
   const r = rng(seed + 11)
   const ground = GROUNDS[set.setting]()
@@ -365,11 +569,25 @@ export function buildSet(set: CartoonSet, paths: CameraPose[], aspect: number, s
   const shore = set.setting === 'seaside'
   // Seaside land stops at x = 6; the plan's rules tell the model so actors stay on the sand.
   const landWidth = shore ? GROUND_SIZE / 2 + 6 : GROUND_SIZE
-  const land = new THREE.Mesh(new THREE.PlaneGeometry(landWidth, GROUND_SIZE), groundMat)
-  land.rotation.x = -Math.PI / 2
-  land.position.x = shore ? 6 - landWidth / 2 : 0
-  land.receiveShadow = true
-  built.root.add(land)
+  // Open water has no land at all: the sea plane below is the whole ground, at y = 0 (3 m under a deck).
+  const afloat = set.setting === 'ocean' || set.setting === 'deck'
+  if (afloat) {
+    const texture = rep(water(), 60, 60)
+    const sea = new THREE.Mesh(new THREE.PlaneGeometry(GROUND_SIZE, GROUND_SIZE), new THREE.MeshBasicMaterial({ map: texture }))
+    sea.rotation.x = -Math.PI / 2
+    sea.position.y = set.setting === 'deck' ? -3 : 0
+    sea.layers.set(NOINK)
+    built.root.add(sea)
+    built.water = texture
+  } else {
+    const land = new THREE.Mesh(new THREE.PlaneGeometry(landWidth, GROUND_SIZE), groundMat)
+    land.rotation.x = -Math.PI / 2
+    land.position.x = shore ? 6 - landWidth / 2 : 0
+    land.receiveShadow = true
+    built.root.add(land)
+  }
+  if (set.setting === 'deck') deck(b)
+  if (set.setting === 'underwater') underwaterSky(built.root, r)
   if (shore) {
     const texture = rep(water(), 60, 60)
     const sea = new THREE.Mesh(new THREE.PlaneGeometry(GROUND_SIZE, GROUND_SIZE), new THREE.MeshBasicMaterial({ map: texture }))
@@ -397,7 +615,18 @@ export function buildSet(set: CartoonSet, paths: CameraPose[], aspect: number, s
     }
   }
   if (set.scenery) SCENERY[set.setting]?.(b, r)
-  set.props.forEach((prop, i) => addProp(b, built, prop, i))
+  set.props.forEach((prop, i) => {
+    if (!moving.has(prop.id) || built.movers.has(prop.id)) return addProp(b, built, prop, i)
+    // Built at the origin and moved into place, so scale, lift and lean all act about the prop's own base.
+    const group = new THREE.Group()
+    group.position.set(prop.x, prop.y ?? 0, prop.z)
+    group.userData.baseY = prop.y ?? 0
+    const own = new Batch()
+    addProp(own, { ...built, root: group }, { ...prop, x: 0, y: 0, z: 0 }, i)
+    own.build(group)
+    built.root.add(group)
+    built.movers.set(prop.id, group)
+  })
   b.build(built.root)
   setSight([])
   return built

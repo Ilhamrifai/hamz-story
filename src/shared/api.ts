@@ -1,6 +1,7 @@
 import type { SoundLibraryEntry } from './soundLibrary'
 import type { FlowVideoFile } from './flowKit'
 import type { GeoIdea } from './geo'
+import type { MusicMood } from './musicMoods'
 import type { MotionDraft } from './motionScene'
 import type { CartoonDraft } from './cartoon'
 import type { Critique } from './critic'
@@ -16,6 +17,7 @@ import type {
   AspectRatio,
   AppSettings,
   Asset,
+  AudioLicense,
   ChannelPreset,
   CharacterPatchEvent,
   Clip,
@@ -26,6 +28,8 @@ import type {
   WordTiming,
   ExportOptions,
   FactCheck,
+  ScriptMatch,
+  StoryboardReview,
   GflowStatus,
   HookIdea,
   Job,
@@ -70,6 +74,8 @@ export interface StudioApi {
   }
   projects: {
     list(): Promise<ProjectSummary[]>
+    /** Projects per Hikmah hadith id, so the picker shows which hadiths already have a video. */
+    hadithUsage(): Promise<Record<string, { projectId: string; title: string }[]>>
     create(input: NewProjectInput): Promise<ProjectBundle>
     get(id: string): Promise<ProjectBundle>
     save(snapshot: ProjectSnapshot): Promise<{ updatedAt: number }>
@@ -129,6 +135,10 @@ export interface StudioApi {
     hooks(projectId: string): Promise<HookIdea[]>
     /** The script's checkable facts with verdicts and search queries (keeps what the user already checked). */
     factCheck(projectId: string): Promise<FactCheck>
+    /** Earlier projects whose narration reads like this text (local, no AI), plus those on the same hadith. */
+    similar(projectId: string, narration: string): Promise<ScriptMatch[]>
+    /** One request to the active model with a frame of every clip: does each picture follow its narration? */
+    reviewStoryboard(projectId: string): Promise<StoryboardReview>
     /** Reads publications/web sources and attaches exact supporting quotations. */
     research(projectId: string): Promise<{ research: Research; note: string | null }>
     readSource(projectId: string, url: string): Promise<{ source: ResearchSource; facts: ResearchFact[]; note: string | null }>
@@ -210,11 +220,15 @@ export interface StudioApi {
     /** Caption words of a voice clip, after the text was fixed by hand. */
     setWords(assetId: string, words: WordTiming[]): Promise<Asset>
     pickMusic(projectId: string): Promise<Asset | null>
+    /** Writes free background music in a mood (no AI, no download), at least `seconds` long. */
+    synthMusic(projectId: string, mood: MusicMood, seconds: number): Promise<Asset>
     pickSoundEffect(projectId: string): Promise<Asset | null>
     /** Gives older motion videos their sounds and creates any sound file the project is missing. */
     prepareMotionSounds(projectId: string): Promise<void>
     /** An independent model scores a finished motion video against a rubric; one request to the active model. */
     critique(assetId: string): Promise<Critique>
+    /** Records where an imported or library sound came from; null clears it. */
+    setLicense(assetId: string, license: AudioLicense | null): Promise<Asset>
     /** Looks at the footage on the timeline that have no sounds yet; one request to the active model per video. */
     /** `again` rechecks every video on the timeline, one AI request each; videoIds are the ones that got a new list. */
     /** again: true rechecks every video; 'ownAudio' adds sounds on top of videos that play their own soundtrack. */

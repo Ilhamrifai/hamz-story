@@ -27,6 +27,7 @@ import {
   Puzzle,
   RefreshCw,
   Ruler,
+  ScanEye,
   Smartphone,
   Sparkles,
   Trash2,
@@ -36,6 +37,8 @@ import {
   Workflow
 } from 'lucide-react'
 import { gflowDuration, gflowModel } from '@shared/gflow'
+import { storyboardReviewKey } from '@shared/storyboardReview'
+import { StoryboardReviewDialog } from './ReviewTools'
 import { VISUAL_LAYOUTS, textLabels, type VisualLayout } from '@shared/layouts'
 import { effectiveResolution, fitDuration, getImageModel, getVideoModel } from '@shared/higgsfield'
 import { CAMERA_PRESETS, MOTION_STRENGTHS, cropCss, isFocusPreset, shotCamera } from '@shared/motion'
@@ -43,7 +46,7 @@ import { usesShots, type ShotSpan } from '@shared/timeline'
 import { needsVisual, pasteableVideoPrompt } from '@shared/script'
 import { hasAnimationVisual } from '@shared/animation'
 import { geminiVoiceName, geminiVoiceTone } from '@shared/models'
-import type { Asset, Clip, ClipShot, MotionType, ShotEdit } from '@shared/types'
+import type { Asset, Clip, ClipShot, MotionType, ShotEdit, StoryboardReview } from '@shared/types'
 import { AutoTextarea } from '../../components/AutoTextarea'
 import { CharacterAvatar } from '../../components/CharacterAvatar'
 import { FocusPicker } from '../../components/FocusPicker'
@@ -851,6 +854,14 @@ function ClipPanel({ clip, index, total }: { clip: Clip; index: number; total: n
   )
 }
 
+/** The review button says whether the last review still describes the clips and how many it flagged. */
+function reviewLabel(review: StoryboardReview | undefined, clips: Clip[]): string {
+  if (!review) return 'Periksa storyboard'
+  if (review.key !== storyboardReviewKey(clips)) return 'Periksa ulang storyboard'
+  const issues = review.items.filter((it) => it.verdict !== 'match' && clips.some((c) => c.id === it.clipId)).length
+  return issues ? `Periksa storyboard · ${issues} catatan` : 'Storyboard cocok'
+}
+
 export function StoryboardStep() {
   const { project, clips, characters, assets, jobs, selectedClipId, select, addClip, updateProject, flush, load } = useProject()
   const { toast } = useApp()
@@ -858,6 +869,7 @@ export function StoryboardStep() {
   const [openChar, setOpenChar] = useState<string | null>(null)
   const [credits, setCredits] = useState<number | null>(null)
   const [pickingVideos, setPickingVideos] = useState(false)
+  const [reviewOpen, setReviewOpen] = useState(false)
   const [planning, setPlanning] = useState(false)
   const visualsProgress = useVisualsProgress(project?.id, planning)
   const planElapsed = useElapsed(planning)
@@ -1028,10 +1040,14 @@ export function StoryboardStep() {
               {clips.length} klip · {mmss(stats.total)}
             </span>
             <div className="flex-1" />
+            <Button variant="ghost" icon={<ScanEye className="size-[17px]" />} onClick={() => setReviewOpen(true)} title="AI mencocokkan gambar tiap klip dengan narasinya">
+              {reviewLabel(project.editor.storyboardReview, clips)}
+            </Button>
             <Button variant="ghost" icon={<Plus className="size-[17px]" />} onClick={() => addClip(sel?.id ?? null)}>
               Tambah klip
             </Button>
           </div>
+          <StoryboardReviewDialog open={reviewOpen} onClose={() => setReviewOpen(false)} />
           {project.editor.cartoon && !project.editor.affiliate && <CartoonPanel selected={sel ?? null} />}
           {(project.editor.cooking || project.editor.geo) && !project.editor.affiliate && <CookingPanel />}
           {stale > 0 && !project.editor.cartoon && !project.editor.geo && (

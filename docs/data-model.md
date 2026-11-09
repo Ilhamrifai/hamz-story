@@ -124,6 +124,9 @@ Tambahkan di semua tempat berikut, atau data akan hilang diam-diam:
 | `durationMs`, `width`, `height` | hasil probe FFmpeg |
 | `meta` | JSON bebas, lihat di bawah |
 
+`meta.license` (`AudioLicense`: `license` dari `AUDIO_LICENSES`, `source`, `url?`) mencatat asal musik atau efek suara impor dan file
+perpustakaan efek (`shared/audioLicense.ts`, IPC `assets:setLicense`).
+
 `meta` untuk audio narasi:
 
 | Kunci | Arti |
@@ -159,6 +162,8 @@ Narasi dianggap **basi** (perlu direkam ulang) kalau `asset.prompt` berbeda dari
 | `creativeVisuals` | sakelar *Visual kreatif* langkah Naskah: rencana visual boleh membuat gambar perbandingan/peta/diagram berlabel (`shared/layouts.ts`); kosong = semua gambar tanpa teks |
 | `factCheck` | hasil cek fakta terakhir (`FactCheck`): klaim per adegan dengan `verdict`, `query`, dan `source`/`done` yang diisi pengguna. Sumber yang diisi masuk paket upload |
 | `cartoon` | penanda proyek Motion kartun 3D (objek kosong): rumus naskah dan panel Storyboard mengikutinya |
+| `hikmah` | proyek Hikmah hadis: `{ hadithId, verified? }` dari `HADITHS` (`shared/hadith.ts`); dipasangkan dengan `explainer.style = 'hikmah'`. Naskah wajib mengutip terjemahannya, kartu video memakai teksnya. `approach` = id `HIKMAH_APPROACHES` (kosong = otomatis), `modern`/`fresh` = sakelar contoh modern dan hindari pola video sebelumnya (kosong = nyala), `chosen = { approach, reason }` = gaya yang dipakai naskah terakhir. `verified = { key, at }` adalah centang "sudah memeriksa sumber" di dialog ekspor; `key` = `hikmahVerifyKey` (hadis + kata-kata narasi), jadi mengubah naskah atau hadis membatalkannya |
+| `storyboardReview` | hasil terakhir *Periksa storyboard* (`StoryboardReview`): ringkasan, `items` per klip (`verdict` match/weak/mismatch, `issue`, `fix`), dan `key` = `storyboardReviewKey(clips)` untuk menandai hasil lama |
 | `research` | sumber fakta dari langkah Ide (`Research`): `facts` (teks, `sourceIds`, `use`), `sources` (judul, link, situs, `manual` untuk link pengguna), `engine` (`google`/`wikipedia`), `useInScript`, dan `usage` (ID klip → ID fakta, diisi saat naskah disusun). Ditulis ke `<video>-sumber.txt` saat ekspor |
 
 Properti opsional baru di `EditorSettings` tidak butuh migrasi; berikan nilai bawaan saat dibaca (`?? 0`).

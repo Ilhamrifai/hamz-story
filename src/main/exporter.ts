@@ -27,6 +27,7 @@ import { getStyle } from '@shared/styles'
 import { getVoiceFx } from '@shared/voiceFx'
 import { audioFadeFilters, musicFades, soundEffectLanes } from '@shared/audioMix'
 import { allSoundEffects } from '@shared/motionSound'
+import { hikmahExportProblem } from '@shared/hikmahCheck'
 import { duckPoints, duckVolumeExpr, musicDuckSpans, soundKindOf } from '@shared/ducking'
 import { SHOT_FADE_SEC, clipCaptionWords, clipShots, musicSpan, usesShots, voiceSpan } from '@shared/timeline'
 import { anchorOffset, contrastColor, overlayEnd, sceneLabelOverlays, textEffects } from '@shared/overlays'
@@ -35,7 +36,7 @@ import { emit } from './events'
 import { runJob, type TaskCtx } from './jobs'
 import { fontMeasure } from './fontMetrics'
 import { assetAbsPath, binPath, dataDir, fontsDir } from './paths'
-import { getBundle, insertJob, touchProject } from './repo'
+import { clipsOf, getBundle, getProject, insertJob, touchProject } from './repo'
 import { prepareMotionSounds } from './motionSounds'
 import { copyThumbnailNextTo } from './thumbnail'
 import { upscaleImage, upscalerReady } from './upscaler'
@@ -934,6 +935,9 @@ async function renderProject(ctx: TaskCtx, projectId: string, opts: ExportOption
 }
 
 export function startExport(projectId: string, opts: ExportOptions): Job {
+  // The dialog shows the same check; refusing here keeps an unverified hadith video from leaving any other way.
+  const hikmah = hikmahExportProblem(getProject(projectId).editor, clipsOf(projectId))
+  if (hikmah) throw new Error(hikmah)
   const job = insertJob({ projectId, kind: 'export', provider: 'ffmpeg', payload: { ...opts } })
   emit.job(job)
   return runJob(job, 'export', async (ctx) => {

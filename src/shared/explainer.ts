@@ -1,4 +1,5 @@
 import { EDITORIAL_DIRECTION, EDITORIAL_MAX_SECONDS, EDITORIAL_MAX_WORDS } from './editorial'
+import { HIKMAH_DIRECTION } from './hadith'
 import { stripVoiceTags } from './speech'
 import type { ExplainerSettings, WordTiming } from './types'
 
@@ -27,7 +28,10 @@ export const EXPLAINER_STYLES = [
   { id: 'flat', label: 'Kartun datar', note: 'Kartun hangat warna pastel dengan garis tinta yang sedikit bergetar. Cocok untuk sains sehari-hari.',
     direction: 'Original warm flat cartoon: pastel fills, a tapered dark ink outline drawn as two slightly offset passes, a line that boils (shifts a few px) on an 8-frame cycle derived from t, a soft violet shade on one side of each shape, fine paper grain and a light vignette. Rounded friendly shapes, one character or object as the clear focus, big readable labels.' },
   { id: 'editorial', label: 'Editorial kinetik', note: 'Teks besar bergerak mengikuti suara, latar bersih, satu warna aksen. Video maksimal 60 detik.',
-    direction: EDITORIAL_DIRECTION }
+    direction: EDITORIAL_DIRECTION },
+  // Only offered on Hikmah hadis projects, because its card needs the project's hadith.
+  { id: 'hikmah', label: 'Hikmah hadis', note: 'Satu benda perumpamaan sepanjang video, langit yang berganti suasana, dan kartu hadis yang teksnya dipasang aplikasi.',
+    direction: HIKMAH_DIRECTION }
 ] as const
 
 export function explainerStyle(value: unknown) {

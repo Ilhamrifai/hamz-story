@@ -22,11 +22,13 @@ import { ModelSection } from './ModelSection'
 import { ResearchPanel } from './ResearchPanel'
 import { VideoReferencePanel } from './VideoReferencePanel'
 import { ExplainerOptions } from './ExplainerOptions'
+import { HikmahOptions } from './HikmahOptions'
 import { CARTOON_SCENE_SEC } from '@shared/cartoon'
 import { COOKING_DURATIONS, COOKING_SCENES, cookingScene, cookingSegmentCount, cookingSegmentSec } from '@shared/cooking'
 import { GEO_DURATIONS } from '@shared/geo'
 import { EDITORIAL_MAX_SECONDS } from '@shared/editorial'
 import { explainerPlan } from '@shared/explainer'
+import { HIKMAH_DURATIONS, hadithById, hadithReference } from '@shared/hadith'
 
 /** One sample plays at a time, from the list rows or the button beside the picker. */
 function usePreviewPlayer(): { playing: string | null; toggle: (id: string, url: string) => void } {
@@ -149,6 +151,8 @@ export function IdeaStep() {
   const cartoon = !!project?.editor.cartoon && !project.editor.affiliate
   const cooking = !!project?.editor.cooking && !project.editor.affiliate
   const geo = !!project?.editor.geo && !project.editor.affiliate
+  const hikmah = !!project?.editor.hikmah && !project.editor.affiliate
+  const hadith = hikmah ? hadithById(project?.editor.hikmah?.hadithId) : undefined
   // Both formats chain fixed-length generations, each starting from the last frame of the one before.
   const chain = cooking || geo
   const [segmentSec, setSegmentSec] = useState(8)
@@ -247,7 +251,7 @@ export function IdeaStep() {
 
             <div className="flex flex-col gap-2 rounded-2xl border-[1.5px] border-ink bg-surface px-[18px] pb-3 pt-4 shadow-ink-md">
               <label htmlFor="sinopsis" className="text-[13px] font-semibold text-ink-2">
-                {project.editor.affiliate ? 'Arahan tambahan (opsional)' : geo ? 'Topik geografi' : 'Ide cerita atau sinopsis'}
+                {project.editor.affiliate ? 'Arahan tambahan (opsional)' : geo ? 'Topik geografi' : hikmah ? 'Sudut pandang untuk penonton' : 'Ide cerita atau sinopsis'}
               </label>
               <textarea
                 id="sinopsis"
@@ -264,12 +268,13 @@ export function IdeaStep() {
               </div>
             </div>
 
-            {!cooking && <ResearchPanel />}
+            {/* The hadith is the only religious source, so web research would only add claims the script must not use. */}
+            {!cooking && !hikmah && <ResearchPanel />}
 
             <div className="flex flex-col gap-2">
               <span className="text-sm font-semibold">Target durasi seluruh video</span>
               <div className="flex flex-wrap gap-2">
-                {(cooking ? COOKING_DURATIONS : geo ? GEO_DURATIONS : DURATIONS).filter((d) => chain || cartoon || project.editor.affiliate || project.editor.explainer?.style !== 'editorial' || d.sec <= EDITORIAL_MAX_SECONDS).map((d) => (
+                {(cooking ? COOKING_DURATIONS : geo ? GEO_DURATIONS : hikmah ? HIKMAH_DURATIONS : DURATIONS).filter((d) => chain || cartoon || project.editor.affiliate || project.editor.explainer?.style !== 'editorial' || d.sec <= EDITORIAL_MAX_SECONDS).map((d) => (
                   <Chip key={d.sec} on={project.durationSec === d.sec} onClick={() => updateProject({ durationSec: d.sec })} className="h-10 px-4">
                     {d.label}
                   </Chip>
@@ -304,6 +309,16 @@ export function IdeaStep() {
                     ? { cartoon: { look: 'classic' }, captionStyle: 'tebal', captionWords: 1, captionPlace: { x: 0.5, y: 0.68 } }
                     : { cartoon: {} })} />
                 </div>
+              </div>
+              : hikmah
+              ? <div className="flex flex-col gap-3 rounded-2xl border border-line bg-surface p-4 text-sm leading-relaxed text-ink-2">
+                <p><span className="font-semibold text-ink">Hikmah hadis aktif.</span> Naskah wajib mengutip terjemahan hadis ini apa adanya; kalau AI mengubahnya, naskah tidak disimpan. Kartu hadis di video memakai teks Arab dan terjemahan dari aplikasi, bukan tulisan AI. Nabi, sahabat, dan malaikat tidak pernah digambar.</p>
+                <HikmahOptions disabled={busy} />
+                {hadith ? <div className="flex flex-col gap-2 border-t border-line pt-3">
+                  <p dir="rtl" lang="ar" className="text-right text-lg leading-loose text-ink">{hadith.arabic}</p>
+                  <p>{hadith.translation}</p>
+                  <p className="text-xs text-muted">{hadithReference(hadith)} · diriwayatkan oleh {hadith.narrator}. Terjemahan ditulis dari teks Arabnya; tanda … berarti bagian hadis yang tidak dikutip.</p>
+                </div> : <p role="alert" className="text-xs text-bad-ink">Hadis proyek ini tidak ditemukan. Pilih hadis lain.</p>}
               </div>
               : <ExplainerOptions disabled={busy} onReferenceBusy={setReferenceBusy} />}
 

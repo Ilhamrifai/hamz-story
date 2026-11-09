@@ -147,11 +147,16 @@ async function message(key: string, body: Record<string, unknown>, toolName: str
 
 export async function generateJson(model: string, request: { system: string; prompt: string; schema: object; name: string; signal?: AbortSignal; maxOutputTokens?: number; images?: VisionImage[] }): Promise<unknown> {
   const key = keyFor()
-  // Animation source needs more room than short JSON. Keep older models within their output limits.
-  const outputCap = /^claude-3-(haiku|sonnet|opus)-/.test(model) ? 4096 : /^claude-3-5-/.test(model) ? 8192 : 16_384
+  // Keep older models within their output limits. Requests always stream, so a large ceiling cannot hit an HTTP
+  // timeout, and max_tokens is only a ceiling: billing follows what the model actually writes.
+  const outputCap = /^claude-3-(haiku|sonnet|opus)-/.test(model) ? 4096 : /^claude-3-5-/.test(model) ? 8192
+    : /^claude-opus-4(-1)?(-\d{8})?$/.test(model) ? 32_000 : 64_000
   const requested = request.maxOutputTokens ?? 8192
   if (!Number.isInteger(requested) || requested < 1) throw new Error('Batas panjang jawaban Claude tidak valid.')
-  const maxTokens = Math.min(requested, outputCap)
+  // Claude 5-generation and Fable models think before answering even when `thinking` is omitted, and those tokens
+  // count toward max_tokens. Without headroom a long animation was cut off before its code was finished.
+  const thinksByDefault = /^claude-(fable|mythos|opus-5|sonnet-5|haiku-5)/.test(model)
+  const maxTokens = Math.min(requested + (thinksByDefault ? 32_000 : 0), outputCap)
   const toolName = /^[a-zA-Z0-9_-]{1,64}$/.test(request.name) ? request.name : 'structured_result'
   const system = `${request.system}\n\nReturn ONE JSON object matching this schema, with no markdown or commentary:\n${JSON.stringify(request.schema)}`
   for (const mode of ['schema', 'tool', 'plain'] as const) {

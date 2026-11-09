@@ -56,6 +56,11 @@ Aturan edit (`renderer/src/pages/project/editor/Timeline.tsx`):
   Satu file bisa dipakai lagi atau diduplikat tanpa impor ulang. Klik item membuka volume, waktu mulai di video,
   titik masuk file, durasi, dan fade masuk/keluar. Tepi kiri ikut mengubah titik masuk file; tepi kanan dibatasi
   sisa sumber, dan efek tidak diulang. Potong (`S`) dan Hapus (`Delete`) berlaku pada efek yang dipilih.
+- **Musik gratis**: Editor → Musik → **Buat musik gratis** menulis WAV stereo 48 kHz dengan `services/musicSynth.ts`
+  (petikan senar Karplus-Strong, lonceng, pad, dan ketukan rendah) dalam empat suasana dari `shared/musicMoods.ts`. Panjangnya
+  mengikuti total video, dibulatkan ke birama penuh lalu ditutup akor yang berdering ±2,5 detik. Hasilnya aset `music` biasa,
+  jadi volume, ducking, fade, dan ekspor tidak membedakannya dari file impor. Seed acak disimpan di `meta.synthMusic`;
+  seed yang sama selalu memberi byte yang sama. Tidak ada AI, jaringan, atau lisensi.
 - **Fade musik**: kontrol masuk/keluar dalam tab Musik mengikuti potongan musik di timeline. Bawaan proyek lama
   tetap masuk langsung dan keluar selama 2 detik; pratinjau sekarang juga mengikuti fade akhir itu.
   `shared/audioMix.ts` membatasi fade sesuai durasi dan menyediakan envelope linear serta filter FFmpeg bersama.
@@ -93,6 +98,17 @@ Aturan edit (`renderer/src/pages/project/editor/Timeline.tsx`):
   `layoutCaptionLines` dengan lebar dari canvas, sehingga barisnya sama dengan ekspor.
 
 ## Ekspor (`src/main/exporter.ts`)
+
+Sebelum render, dialog ekspor menampilkan dua pemeriksaan:
+
+- **Periksa sumber hadis** (hanya proyek Hikmah hadis, `shared/hikmahCheck.ts`): teks Arab, terjemahan, nomor riwayat, link
+  sunnah.com, dan cek otomatis atas narasi (terjemahan dikutip utuh, tidak ada nomor riwayat lain, kitab lain, sabda kedua,
+  atau ayat). Ekspor terkunci sampai cek wajib lulus dan pengguna mencentang konfirmasi. `startExport` memanggil
+  `hikmahExportProblem` yang sama, jadi ekspor lewat jalur lain juga ditolak.
+- **Lisensi audio** (`shared/audioLicense.ts`): `audioInventory` mendaftar musik, efek (`allSoundEffects`, jalur yang sama
+  dengan ekspor), dan narasi. Musik/efek buatan aplikasi, suara AI, dan suara asli video dianggap jelas asalnya; file impor
+  dan perpustakaan efek perlu dicatat. Tidak memblokir ekspor; yang belum dicatat jadi catatan di paket upload, dan baris
+  kredit (`audioCredits`) serta rujukan hadis masuk ke deskripsi.
 
 1. **Rencana segmen** (`planSegments`): awal setiap klip dibulatkan ke frame utuh. Setiap segmen dirender
    `own + overlap + pad` frame (`pad` = 2 frame cadangan), supaya xfade tidak pernah kehabisan gambar.

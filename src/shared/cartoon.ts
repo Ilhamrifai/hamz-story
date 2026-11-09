@@ -1,10 +1,15 @@
 // A cartoon scene is data: the model never writes code for this engine, and every value is clamped here before it
 // reaches the renderer, so a bad answer costs a weak shot rather than a broken render.
 
-export const CARTOON_SETTINGS = ['town', 'countryside', 'forest', 'seaside', 'desert', 'snow', 'city', 'room', 'space', 'railway', 'station'] as const
+export const CARTOON_SETTINGS = ['town', 'countryside', 'forest', 'seaside', 'desert', 'snow', 'city', 'room', 'space', 'railway', 'station', 'ocean', 'underwater', 'deck'] as const
 export const CARTOON_LIGHTS = ['day', 'golden', 'night'] as const
 export const CARTOON_FRAMINGS = ['wide', 'full', 'medium', 'closeup', 'low', 'aerial', 'insert'] as const
-export const CARTOON_TRANSITIONS = ['cut', 'glide', 'fade', 'flash'] as const
+export const CARTOON_TRANSITIONS = ['cut', 'glide', 'fade', 'flash', 'whip', 'snap'] as const
+/** Seconds of a whip's swing out of the old shot and into the new one; the camera and the whoosh cue both use them. */
+export const CARTOON_WHIP_OUT_SEC = 0.2
+export const CARTOON_WHIP_IN_SEC = 0.3
+/** How a prop change moves between its from and to values (see propChangeAt). */
+export const CARTOON_EASES = ['smooth', 'out', 'in', 'pop'] as const
 export const CARTOON_MODES = ['stand', 'walk', 'march', 'sit', 'fall', 'wave', 'saw', 'hammer', 'point'] as const
 export const CARTOON_MAX_TILT = 15
 /** Something a character carries; the engine draws it in their hand. */
@@ -13,7 +18,9 @@ export const CARTOON_EXPRESSIONS = ['neutral', 'stern', 'grin', 'laugh', 'whistl
 export const CARTOON_HATS = ['none', 'hair', 'cap', 'tophat', 'bonnet', 'shako'] as const
 export const CARTOON_BUILDS = ['adult', 'stout', 'kid'] as const
 export const CARTOON_FX = ['burst', 'splash', 'puff', 'stars', 'ring', 'notes', 'creak'] as const
-export const CARTOON_PROPS = ['house', 'tree', 'pine', 'bush', 'hedge', 'rock', 'lamp', 'fence', 'crate', 'barrel', 'table', 'chair', 'sign', 'tower', 'boat', 'car', 'cart', 'banner', 'custom'] as const
+export const CARTOON_PROPS = ['house', 'tree', 'pine', 'bush', 'hedge', 'rock', 'lamp', 'fence', 'crate', 'barrel', 'table', 'chair', 'sign', 'tower', 'boat', 'car', 'cart', 'banner', 'warship', 'cargoship', 'submarine', 'periscope', 'torpedo', 'buoy', 'anchor', 'custom'] as const
+/** Paint over a prop's body colour: dazzle is the zig-zag camouflage of First World War ships. */
+export const CARTOON_PATTERNS = ['none', 'dazzle', 'stripes', 'dots'] as const
 export const CARTOON_SHAPES = ['box', 'cylinder', 'cone', 'sphere'] as const
 
 export type CartoonSetting = (typeof CARTOON_SETTINGS)[number]
@@ -28,6 +35,8 @@ export type CartoonBuild = (typeof CARTOON_BUILDS)[number]
 export type CartoonFxKind = (typeof CARTOON_FX)[number]
 export type CartoonPropKind = (typeof CARTOON_PROPS)[number]
 export type CartoonShape = (typeof CARTOON_SHAPES)[number]
+export type CartoonEase = (typeof CARTOON_EASES)[number]
+export type CartoonPattern = (typeof CARTOON_PATTERNS)[number]
 
 export interface CartoonCharacter {
   id: string
@@ -72,6 +81,10 @@ export interface CartoonProp {
   text: string
   /** Pieces of a custom prop, relative to its base. */
   parts: CartoonPart[]
+  /** Metres above the ground: a ship's hull seen from underwater, a sign on a wall. 0 for nearly everything. */
+  y: number
+  /** Painted over the parts in the prop's body colour. */
+  pattern: CartoonPattern
 }
 
 export interface CartoonSet {
@@ -126,6 +139,31 @@ export interface CartoonFx {
   size: number
 }
 
+/**
+ * A prop changing over time inside one shot: a bubble swelling, a water column rising, a hull tilting as it breaks.
+ * Before `start` the prop holds the from values, after `end` the to values. A change holds only in its own shot, so a
+ * later shot that keeps the new state repeats it with equal from and to.
+ */
+export interface CartoonChange {
+  /** Prop id in the shot's set. */
+  target: string
+  start: number
+  end: number
+  ease: CartoonEase
+  /** Uniform size multiplier on top of the prop's own scale. */
+  fromScale: number
+  toScale: number
+  /** Extra vertical stretch, for something rising out of the ground or water. */
+  fromHeight: number
+  toHeight: number
+  /** Metres up (negative sinks). */
+  fromLift: number
+  toLift: number
+  /** Degrees of lean toward +x, about the prop's base. */
+  fromTilt: number
+  toTilt: number
+}
+
 export interface CartoonShot {
   start: number
   end: number
@@ -147,6 +185,8 @@ export interface CartoonShot {
   fx: CartoonFx[]
   /** Seconds at which the camera takes an impact shake. */
   kicks: number[]
+  /** Props that grow, rise or lean during the shot. */
+  changes: CartoonChange[]
 }
 
 export interface CartoonPlan {
@@ -206,6 +246,8 @@ function readProp(raw: Record<string, unknown>, i: number): CartoonProp {
   return {
     id: id(raw.id) || `benda${i + 1}`,
     kind: pick(raw.kind, CARTOON_PROPS, 'crate'),
+    y: num(raw.y, -10, 40, 0),
+    pattern: pick(raw.pattern, CARTOON_PATTERNS, 'none'),
     x: num(raw.x, -AREA, AREA, 0),
     z: num(raw.z, -AREA, AREA, 0),
     yaw: num(raw.yaw, -360, 360, 0),
@@ -293,9 +335,51 @@ function readShots(raw: unknown, duration: number, sets: CartoonSet[], cast: Car
         z: num(f.z, -AREA, AREA, 0),
         size: num(f.size, 0.2, 8, 1)
       })),
-      kicks: (Array.isArray(s.kicks) ? s.kicks : []).map((k) => num(k, start, end, start)).slice(0, 8)
+      kicks: (Array.isArray(s.kicks) ? s.kicks : []).map((k) => num(k, start, end, start)).slice(0, 8),
+      changes: readChanges(s.changes, start, end, sets.find((set) => set.id === s.set) ?? sets[0])
     }
   })
+}
+
+/** Only props of the shot's own set can change; a size of 0 would hide a prop the camera may be aiming at. */
+function readChanges(raw: unknown, start: number, end: number, set: CartoonSet): CartoonChange[] {
+  const props = new Set(set.props.map((p) => p.id))
+  return items(raw, 8).flatMap((c) => {
+    const target = id(c.target)
+    if (!props.has(target)) return []
+    const from = num(c.start, start, end, start)
+    const scale = (v: unknown): number => num(v, 0.05, 6, 1)
+    return [{
+      target,
+      start: from,
+      end: num(c.end, from, end, Math.min(end, from + 1)),
+      ease: pick(c.ease, CARTOON_EASES, 'smooth'),
+      fromScale: scale(c.fromScale), toScale: scale(c.toScale),
+      fromHeight: scale(c.fromHeight), toHeight: scale(c.toHeight),
+      fromLift: num(c.fromLift, -20, 40, 0), toLift: num(c.toLift, -20, 40, 0),
+      fromTilt: num(c.fromTilt, -180, 180, 0), toTilt: num(c.toTilt, -180, 180, 0)
+    }]
+  })
+}
+
+const EASE: Record<CartoonEase, (u: number) => number> = {
+  smooth: (u) => u * u * u * (u * (6 * u - 15) + 10),
+  // Fast then settling, like gas swelling or a plume rising: most of the change lands on the word, then it rests.
+  out: (u) => 1 - Math.pow(1 - u, 4),
+  in: (u) => u * u * u,
+  // Overshoots by about 10 percent and settles back, for something that bursts into place.
+  pop: (u) => 1 + 2.70158 * Math.pow(u - 1, 3) + 1.70158 * Math.pow(u - 1, 2)
+}
+
+/** A prop's change state at time t in a shot; identity when nothing changes it. Shared so tests and the engine agree. */
+export function propChangeAt(shot: Pick<CartoonShot, 'changes'>, target: string, t: number): { scale: number; height: number; lift: number; tilt: number } {
+  const list = (shot.changes ?? []).filter((c) => c.target === target).sort((a, b) => a.start - b.start)
+  if (!list.length) return { scale: 1, height: 1, lift: 0, tilt: 0 }
+  const c = t < list[0].start ? list[0] : [...list].reverse().find((x) => x.start <= t)!
+  const span = c.end - c.start
+  const k = t < c.start ? 0 : span > 0 ? EASE[c.ease](Math.min(1, (t - c.start) / span)) : 1
+  const lerp = (a: number, b: number): number => a + (b - a) * k
+  return { scale: Math.max(0.01, lerp(c.fromScale, c.toScale)), height: Math.max(0.01, lerp(c.fromHeight, c.toHeight)), lift: lerp(c.fromLift, c.toLift), tilt: lerp(c.fromTilt, c.toTilt) }
 }
 
 /** Turns untrusted JSON into a plan the engine can always draw. Throws only when nothing usable came back. */
@@ -328,7 +412,8 @@ export function retimeCartoonPlan(plan: CartoonPlan, duration: number): CartoonP
       end: i === plan.shots.length - 1 ? duration : at(s.end),
       actors: s.actors.map((a) => ({ ...a, moveStart: at(a.moveStart), moveEnd: at(a.moveEnd), faces: a.faces.map((f) => ({ ...f, at: at(f.at) })) })),
       fx: s.fx.map((f) => ({ ...f, at: at(f.at) })),
-      kicks: s.kicks.map(at)
+      kicks: s.kicks.map(at),
+      changes: (s.changes ?? []).map((c) => ({ ...c, start: at(c.start), end: at(c.end) }))
     }))
   }
 }
@@ -345,7 +430,7 @@ const CHARACTER_SCHEMA = object({
 })
 
 const PROP_SCHEMA = object({
-  id: STRING, kind: enumOf(CARTOON_PROPS), x: NUMBER, z: NUMBER, yaw: NUMBER, scale: NUMBER, color: STRING, text: STRING,
+  id: STRING, kind: enumOf(CARTOON_PROPS), x: NUMBER, y: NUMBER, z: NUMBER, yaw: NUMBER, scale: NUMBER, color: STRING, text: STRING, pattern: enumOf(CARTOON_PATTERNS),
   parts: arrayOf(object({ shape: enumOf(CARTOON_SHAPES), x: NUMBER, y: NUMBER, z: NUMBER, w: NUMBER, h: NUMBER, d: NUMBER, color: STRING, tilt: NUMBER }))
 })
 
@@ -359,7 +444,11 @@ const SHOT_SCHEMA = object({
   })),
   crowds: arrayOf(object({ count: NUMBER, x: NUMBER, z: NUMBER, radius: NUMBER, mode: enumOf(CARTOON_MODES), expr: enumOf(CARTOON_EXPRESSIONS) })),
   fx: arrayOf(object({ kind: enumOf(CARTOON_FX), at: NUMBER, target: STRING, x: NUMBER, y: NUMBER, z: NUMBER, size: NUMBER })),
-  kicks: arrayOf(NUMBER)
+  kicks: arrayOf(NUMBER),
+  changes: arrayOf(object({
+    target: STRING, start: NUMBER, end: NUMBER, ease: enumOf(CARTOON_EASES),
+    fromScale: NUMBER, toScale: NUMBER, fromHeight: NUMBER, toHeight: NUMBER, fromLift: NUMBER, toLift: NUMBER, fromTilt: NUMBER, toTilt: NUMBER
+  }))
 })
 
 export const CARTOON_PLAN_SCHEMA = object({
@@ -373,15 +462,15 @@ export const CARTOON_PLAN_SCHEMA = object({
 export const CLASSIC_SKIN = '#fbf8f2'
 
 /** Extra direction for the classic look: punchier camera, attitude and period props. */
-export const CARTOON_CLASSIC_RULES = 'Classic look: the app paints every face white, so ignore skin. Direct like a punchy history cartoon: mostly closeup, medium and low framings, a dutch roll of 4 to 8 degrees on drama, punch true on jokes, one character leaning with attitude on the beat that is about them (tilt 8 to 15; everyone else 0) and carrying period props (cane, moneybag, suitcase, paper), golden light for warm or greedy moments, and a banner or sign whenever the story has a slogan, a price or a rule.'
+export const CARTOON_CLASSIC_RULES = 'Classic look: the app paints every face white, so ignore skin. Direct like a punchy history cartoon: mostly closeup, medium and low framings, a dutch roll of 4 to 8 degrees on drama, punch true on jokes, a hat or distinct hair on almost every character, one character leaning with attitude on the beat that is about them (tilt 8 to 15; everyone else 0) and carrying period props (cane, moneybag, suitcase, paper), golden light for warm or greedy moments, and a banner or sign whenever the story has a slogan, a price or a rule.'
 
 /** The storytelling formula of this format, measured on short animated stories. Facts still come from the research step. */
 export const CARTOON_SCRIPT_RULES = [
   'This is a short animated story with cartoon characters, told by one narrator at a fast steady pace with almost no pauses.',
   'Open with a paradox stated as fact in the very first sentence, with no setup: someone did something that sounds impossible or dumb, with real stakes. The first sentence already shows who it is about and what they want.',
-  'Then give the setting in one or two concrete lines (year, place, what people were proud of), in the present tense.',
+  'Then give the setting in one or two concrete lines (year, place, what people were proud of). The hook may be in the past tense; from the setting on, tell it in the present tense, as if it is happening now.',
   'Escalate over three to five beats, each a little bigger than the last, with one or two exaggeration jokes that rest on real facts. Every failed try costs something the viewer can see: a dent, a mess, a fall.',
-  'Pivot to the real mechanism with one simple everyday analogy the viewer has felt themselves, then the consequence.',
+  'Pivot to the real reason with a short spoken turn like "You see," in the narration language (in Indonesian "Soalnya," or "Ternyata,"), either right after the hook or at about 70 to 75 percent of the video, then one simple everyday analogy the viewer has felt themselves, then the consequence.',
   'The payoff comes from the real fact, never from luck. End on an ironic callback to the opening in one short line that leads straight back into the first sentence, so a replay feels like one loop. No subscribe request, no outro: the video ends on the last word.',
   'Every sentence must be easy to show literally with characters and props. Pick stories with a physical cause and effect.',
   'Never describe what the viewer can already see. Use plain spoken language and short sentences.'

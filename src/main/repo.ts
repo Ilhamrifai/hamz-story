@@ -1,6 +1,7 @@
 import { COOKING_STYLE_ID, isCookingStyle } from '@shared/cooking'
 import { GEO_STYLE_ID } from '@shared/geo'
 import { explainerSettings } from '@shared/explainer'
+import { hadithById } from '@shared/hadith'
 import { randomUUID } from 'node:crypto'
 import { cpSync, existsSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
@@ -195,6 +196,8 @@ export function createProject(input: NewProjectInput, extras: ProjectExtras = {}
     const error = affiliateBriefError(affiliate)
     if (error) throw new Error(error)
   }
+  const hadith = input.hikmah && !affiliate ? hadithById(input.hikmah) : undefined
+  if (input.hikmah && !affiliate && !hadith) throw new Error('Hadis yang dipilih tidak ditemukan. Pilih hadis lain.')
   const s = getSettings()
   const now = Date.now()
   const id = randomUUID()
@@ -207,17 +210,17 @@ export function createProject(input: NewProjectInput, extras: ProjectExtras = {}
     )
     .run(
       id,
-      affiliate ? `Affiliate · ${affiliate.productName}` : 'Proyek tanpa judul',
-      input.synopsis?.trim() || (affiliate ? `Video affiliate ${affiliate.productName}` : ''),
+      affiliate ? `Affiliate · ${affiliate.productName}` : hadith ? `Hikmah · ${hadith.title}` : 'Proyek tanpa judul',
+      input.synopsis?.trim() || (affiliate ? `Video affiliate ${affiliate.productName}` : hadith ? `Hikmah hadis: ${hadith.title} (${hadith.source})` : ''),
       input.durationSec ?? (affiliate ? 30 : 60),
       input.language ?? s.defaultLanguage,
-      input.aspectRatio ?? (affiliate || input.cartoon || input.cooking || input.geo ? '9:16' : '16:9'),
+      input.aspectRatio ?? (affiliate || input.cartoon || input.cooking || input.geo || hadith ? '9:16' : '16:9'),
       input.cooking && !affiliate ? (isCookingStyle(input.styleId) ? input.styleId : COOKING_STYLE_ID) : input.geo && !affiliate ? GEO_STYLE_ID : input.styleId ?? (affiliate ? 'cinematic' : 'stickman'),
       tts,
       extras.ttsVoice ?? (tts === 'gemini' ? 'Charon' : ''),
       extras.imageModel ?? s.imageModel,
       extras.videoModel ?? s.videoModel,
-      JSON.stringify({ ...DEFAULT_EDITOR, ...extras.editor, ...(affiliate ? { affiliate } : {}), ...(input.cooking && !affiliate ? { cooking: {}, explainer: undefined } : input.geo && !affiliate ? { geo: { segmentSec: 8 }, explainer: undefined } : input.cartoon && !affiliate ? { cartoon: {}, explainer: undefined } : input.explainer && !affiliate ? { explainer: explainerSettings(input.explainer) } : {}) }),
+      JSON.stringify({ ...DEFAULT_EDITOR, ...extras.editor, ...(affiliate ? { affiliate } : {}), ...(input.cooking && !affiliate ? { cooking: {}, explainer: undefined } : input.geo && !affiliate ? { geo: { segmentSec: 8 }, explainer: undefined } : input.cartoon && !affiliate ? { cartoon: {}, explainer: undefined } : hadith ? { explainer: { style: 'hikmah', scenes: 'auto' }, hikmah: { hadithId: hadith.id } } : input.explainer && !affiliate ? { explainer: explainerSettings(input.explainer) } : {}) }),
       now,
       now
     )

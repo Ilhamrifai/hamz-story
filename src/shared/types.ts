@@ -139,6 +139,20 @@ export interface EditorSettings {
    * Anime. segmentSec is the generation length the plan was timed for; a voiced clip never gets shorter than it.
    */
   geo?: { segmentSec: number }
+  /** Present only for Hikmah hadis projects: the hadith (shared/hadith.ts) the script quotes and the video's card shows. */
+  hikmah?: {
+    hadithId: string
+    /** The user's confirmation that they checked the source; `key` is hikmahVerifyKey of the script it covered. */
+    verified?: { key: string; at: number }
+    /** Narrative approach id from HIKMAH_APPROACHES; unset lets the writer pick one that fits the hadith. */
+    approach?: string
+    /** Allow one modern-life example when it truly fits. Unset counts as on. */
+    modern?: boolean
+    /** Show the writer recent Hikmah scripts so it does not repeat their openings and examples. Unset counts as on. */
+    fresh?: boolean
+    /** What the last script used: the approach (picked or chosen) and why, in the project's language. */
+    chosen?: { approach: string; reason: string }
+  }
   captionStyle: CaptionStyleId
   captionPosition: CaptionPosition
   /** Where the caption was dragged in the preview (centre of the text, fractions of the frame); overrides captionPosition. */
@@ -186,6 +200,8 @@ export interface EditorSettings {
   voiceFx?: VoiceFxId
   /** The last fact check of the script (Naskah step), with the sources the user confirmed. */
   factCheck?: FactCheck
+  /** The last AI review of whether each clip's picture follows its narration (Storyboard step). */
+  storyboardReview?: StoryboardReview
   /** Facts and sources found for the idea (Ide step, Cari sumber); written next to the exported video. */
   research?: Research
   /**
@@ -453,6 +469,34 @@ export interface WordTiming {
   end: number
 }
 
+export interface StoryboardReviewItem {
+  clipId: string
+  verdict: 'match' | 'weak' | 'mismatch'
+  /** What does not fit, in the project's language; empty when it matches. */
+  issue: string
+  /** One concrete change to the picture or its prompt. */
+  fix: string
+}
+
+export interface StoryboardReview {
+  checkedAt: number
+  /** storyboardReviewKey of the clips it looked at, so an edited storyboard shows the review as old. */
+  key: string
+  model: string
+  summary: string
+  items: StoryboardReviewItem[]
+}
+
+/** Another project whose script reads much like this one (Naskah step). */
+export interface ScriptMatch {
+  projectId: string
+  title: string
+  /** Share of the shorter script's word sequences found in the other one, 0–1. */
+  score: number
+  sameHadith: boolean
+  updatedAt: number
+}
+
 export interface AssetMeta {
   words?: WordTiming[]
   estimatedTimings?: boolean
@@ -463,6 +507,8 @@ export interface AssetMeta {
   critique?: Critique
   /** On an audio file: which motion sound it is. */
   motionSound?: MotionSoundKind
+  /** On music the app wrote itself: the recipe, so the same piece can be told apart from an imported file. */
+  synthMusic?: { mood: string; seed: number }
   /** On a sound library file placed by hand: its kind, which decides whether it dips the music (shared/ducking.ts). */
   soundKind?: MotionSoundKind
   /** On an audio asset: the file path of the video this was taken from. A path survives a project copy, an asset id does not. */
@@ -471,7 +517,17 @@ export interface AssetMeta {
   motionSoundSource?: string
   /** That file has left the library, so this copy no longer takes a turn. Kept in case the file returns. */
   motionSoundRetired?: boolean
+  /** On imported music or a sound effect file: where the user got it and under which license (shared/audioLicense.ts). */
+  license?: AudioLicense
   [key: string]: unknown
+}
+
+export interface AudioLicense {
+  /** An id from AUDIO_LICENSES. */
+  license: string
+  /** Author, title or site, as it should be credited. */
+  source: string
+  url?: string
 }
 
 export interface Asset {
@@ -551,6 +607,8 @@ export interface NewProjectInput {
   cooking?: boolean
   /** Start a Peta geografi project. */
   geo?: boolean
+  /** Start a Hikmah hadis project on this hadith id (shared/hadith.ts). */
+  hikmah?: string
   /** Start a motion graphics project with these settings. */
   explainer?: ExplainerSettings
   /** Temporary IDs returned by the product photo picker; converted to project assets on creation. */
@@ -578,7 +636,7 @@ export interface AffiliateBrief {
 }
 
 export interface ExplainerSettings {
-  style: 'notebook' | 'diagram' | 'minimal' | 'cutout' | 'editorial' | 'blueprint' | 'pixel' | 'terminal' | 'woodcut' | 'watercolor' | 'glass' | 'flat'
+  style: 'notebook' | 'diagram' | 'minimal' | 'cutout' | 'editorial' | 'blueprint' | 'pixel' | 'terminal' | 'woodcut' | 'watercolor' | 'glass' | 'flat' | 'hikmah'
   scenes?: 'auto' | 2 | 3
   referenceVideoAssetId?: string
 }

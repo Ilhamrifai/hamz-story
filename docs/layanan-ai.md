@@ -93,6 +93,32 @@ gerak di kodenya. Rencana layer cut-out tidak memakai AI untuk ini: bunyinya dih
 
 Video Higgsfield, Flow, dan video impor dibaca oleh `main/videoSounds.ts`. FFmpeg mengukur puncak gerak di komputer pengguna, lalu frame berukuran paling besar 512 px dan daftar puncak dikirim ke model AI aktif dalam satu permintaan per video. Model memilih jenis bunyinya, dan waktunya diambil dari puncak terdekat dalam jarak 0,35 detik (`readVideoSoundCues`). Video baru dari Higgsfield, Flow, dan impor manual Flow diperiksa otomatis satu per satu, kecuali sakelar **Efek suara otomatis** proyek itu mati. Video lama dan impor lain hanya diperiksa lewat tombol. Daftar kosong berarti sudah diperiksa dan tidak ada kejadian jelas. Video yang gagal tetap tanpa daftar agar bisa dicoba lagi, tanpa pengulangan otomatis yang menghabiskan kuota.
 
+### Hikmah hadis
+
+Tab **Hikmah hadis** di Home membuat proyek explainer bergaya `hikmah` dengan satu hadis dari `HADITHS` (`shared/hadith.ts`):
+13 hadis perumpamaan dari Shahih Bukhari dan Muslim. Penyusun cerita menerima terjemahan, ringkasan, dan benda perumpamaannya
+sebagai satu-satunya sumber agama (`HIKMAH_SCRIPT_RULES`), dan naskah yang tidak mengutip terjemahan apa adanya ditolak
+(`quotesHadith`). Animasi tiap klip memakai Animasi kode biasa dengan `HIKMAH_CRAFT_RULES` (hukum anti-slide Bang Motion)
+dan kit `hikmahCode`. `kit.hadith` menggambar kartu dari data aplikasi dengan font Amiri, jadi AI tidak menulis teks hadis.
+Asal teks dan cara memeriksanya: [audits/bang-motion.md](audits/bang-motion.md).
+
+Naskahnya tidak memakai urutan beat tetap. `HIKMAH_SCRIPT_RULES` hanya menetapkan struktur (hook, pengembangan, inti, penutup)
+dan larangan (mengarang dialog/peristiwa, mencampur hadis dengan penjelasan, klise `HIKMAH_CLICHES`). Gayanya dari
+`HIKMAH_APPROACHES`: pilihan pengguna (`editor.hikmah.approach`), atau dipilih AI sendiri dan dilaporkan di field `approach`
+skema naskah, lalu disimpan di `editor.hikmah.chosen`. `hikmahGuide` (`story.ts`) menambahkan ke prompt pembuka, penutup,
+gaya, dan topik modern (`HIKMAH_MODERN_TOPICS`) dari 8 proyek Hikmah terakhir (`recentHikmahScripts`, `similarity.ts`);
+topik yang muncul di dua video atau lebih dilarang. `modern: false` mematikan contoh modern sama sekali.
+
+### Periksa storyboard
+
+Tombol **Periksa storyboard** di header Storyboard (`main/storyboardReview.ts`) mengirim satu permintaan ke model cerita aktif:
+narasi, rencana visual, dan 1–2 frame per gambar klip (maksimal 36 gambar, lewat `frameAt`). Model menilai tiap klip
+cocok/kurang kena/tidak cocok dengan narasinya, ditambah kesinambungan antar-adegan. Untuk Hikmah hadis, gambar yang
+menampilkan nabi, sahabat, malaikat, atau wajah manusia ditandai tidak cocok. Hasilnya disimpan di `editor.storyboardReview`.
+
+Kemiripan naskah (`main/similarity.ts`) tidak memakai AI: narasi dipecah jadi rangkaian 5 kata, terjemahan semua hadis
+dibuang dulu, lalu dibandingkan dengan semua proyek lain. Panel di langkah Naskah memperingatkan mulai 20% sama.
+
 ### Motion kartun 3D
 
 Tab **Motion kartun 3D** di Home (`editor.cartoon`), atau **Video kreatif → Motion kartun 3D** per klip di proyek apa pun.

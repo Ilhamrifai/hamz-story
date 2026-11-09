@@ -9,6 +9,7 @@ import { Badge, Button, IconButton, Menu, Switch, confirmDialog, cx, inputCls } 
 import { clipNumber, errorText, mmss } from '../../lib/format'
 import { useElapsed, useVisualsProgress, visualsLabel } from '../../lib/progress'
 import { FactCheckDialog, HookPicker, openClaims } from './ScriptTools'
+import { HikmahFreshness, SimilarityNotice } from './ReviewTools'
 import { useApp } from '../../store/app'
 import { useProject } from '../../store/project'
 
@@ -276,6 +277,9 @@ export function ScriptStep() {
             onClose={() => setFactOpen(false)}
             onGoTo={(i) => clips[i] && document.getElementById(`scene-${clips[i].id}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' })}
           />
+
+          <SimilarityNotice />
+          <HikmahFreshness />
 
           <div className="flex items-center gap-3.5 rounded-xl border border-line-2 bg-surface px-4 py-3">
             <Switch on={project.editor.creativeVisuals === true} onChange={(v) => updateEditor({ creativeVisuals: v })} label="Visual kreatif" />

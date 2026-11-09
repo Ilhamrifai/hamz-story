@@ -1,4 +1,4 @@
-import type { CartoonPlan } from './cartoon'
+import { CARTOON_WHIP_OUT_SEC, type CartoonPlan } from './cartoon'
 import { toolBeats } from './cartoonActing'
 import type { MotionKey, MotionLayer, MotionProperty, MotionScene } from './motionScene'
 import { transitionSecOf } from './motion'
@@ -13,7 +13,7 @@ export const SYNTH_SOUND_KINDS = ['thud', 'burst', 'splash', 'puff', 'stars', 'r
 export type SynthSoundKind = (typeof SYNTH_SOUND_KINDS)[number]
 /** Sounds beyond the synth: they play only when the user's sound library has a file for them. */
 export const LIBRARY_SOUND_KINDS = ['riser', 'click', 'typing', 'buzz', 'shatter', 'clang', 'boing', 'slide', 'thunder', 'wind', 'rain', 'gasp', 'laugh', 'applause', 'paper', 'shutter', 'pour', 'scrape', 'drone', 'glitch', 'alarm', 'plane', 'ship',
-  'chain', 'strain', 'sparks', 'engine', 'wake', 'underwater', 'lapping', 'harbor', 'brake'] as const
+  'chain', 'strain', 'sparks', 'engine', 'wake', 'underwater', 'lapping', 'harbor', 'brake', 'jingle', 'boom'] as const
 export const MOTION_SOUND_KINDS = [...SYNTH_SOUND_KINDS, ...LIBRARY_SOUND_KINDS] as const
 export type MotionSoundKind = SynthSoundKind | (typeof LIBRARY_SOUND_KINDS)[number]
 
@@ -37,7 +37,8 @@ export const MOTION_SOUND_LABELS: Record<MotionSoundKind, string> = {
   riser: 'Riser', click: 'Klik', typing: 'Mengetik', buzz: 'Buzzer salah', shatter: 'Kaca pecah', clang: 'Logam', boing: 'Boing', slide: 'Peluit geser', thunder: 'Petir',
   wind: 'Angin', rain: 'Hujan', gasp: 'Terkesiap', laugh: 'Tawa', applause: 'Tepuk tangan', paper: 'Kertas', shutter: 'Rana kamera', pour: 'Menuang', scrape: 'Spatula',
   scan: 'Pindai digital', beep: 'Bip radar', subdrop: 'Bass dalam', drone: 'Dengung latar', glitch: 'Glitch', alarm: 'Alarm', plane: 'Pesawat lewat', ship: 'Klakson kapal',
-  chain: 'Rantai', strain: 'Logam tegang', sparks: 'Percikan logam', engine: 'Mesin kapal', wake: 'Air deras', underwater: 'Suasana bawah air', lapping: 'Ombak kecil', harbor: 'Suasana pelabuhan', brake: 'Decit rem'
+  chain: 'Rantai', strain: 'Logam tegang', sparks: 'Percikan logam', engine: 'Mesin kapal', wake: 'Air deras', underwater: 'Suasana bawah air', lapping: 'Ombak kecil', harbor: 'Suasana pelabuhan', brake: 'Decit rem',
+  jingle: 'Jingle penutup', boom: 'Dentuman puncak'
 }
 
 /** Under the narrator: effects are mixed after music ducking, so nothing else makes room for the voice. */
@@ -45,7 +46,9 @@ const VOLUME_DB: Record<MotionSoundKind, number> = {
   thud: -11, burst: -12, splash: -13, puff: -17, stars: -16, ring: -15, notes: -18, creak: -18, step1: -25, step2: -25, whoosh: -19, flash: -17, shock: -16, pop: -15, tick: -18, rasp: -17, knock: -14, chop: -14, sizzle: -18, bubble: -20, crackle: -22,
   riser: -17, click: -18, typing: -20, buzz: -16, shatter: -13, clang: -14, boing: -15, slide: -16, thunder: -14, wind: -22, rain: -22, gasp: -16, laugh: -16, applause: -18, paper: -20, shutter: -17, pour: -18, scrape: -19,
   scan: -20, beep: -19, subdrop: -12, drone: -24, glitch: -18, alarm: -20, plane: -18, ship: -18,
-  chain: -15, strain: -16, sparks: -18, engine: -21, wake: -20, underwater: -24, lapping: -22, harbor: -25, brake: -16
+  chain: -15, strain: -16, sparks: -18, engine: -21, wake: -20, underwater: -24, lapping: -22, harbor: -25, brake: -16,
+  // The jingle plays after the last word, so it has no voice to sit under; the boom must be felt under the voice.
+  jingle: -12, boom: -11
 }
 
 /** A video's own sound is the whole soundtrack in a format without a narrator. */
@@ -71,6 +74,9 @@ export function cartoonSoundCues(plan: CartoonPlan): MotionSoundCue[] {
     if (previous && shot.transition === 'flash') add('flash', shot.start)
     // A glide only moves the lens inside one set; camera.ts ignores it across sets.
     if (previous && shot.transition === 'glide' && previous.set === shot.set) add('whoosh', shot.start)
+    // The swing starts before the cut, and the whoosh with it, so the sound rises through the swing and peaks as it lands.
+    if (previous && shot.transition === 'whip') add('whoosh', Math.max(previous.start, shot.start - CARTOON_WHIP_OUT_SEC))
+    if (previous && shot.transition === 'snap' && previous.set === shot.set) add('whoosh', shot.start)
     for (const f of shot.fx) add(FX_SOUND[f.kind], f.at)
     for (const k of shot.kicks) add('thud', k)
     for (const a of shot.actors) {

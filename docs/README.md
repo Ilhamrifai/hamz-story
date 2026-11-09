@@ -13,6 +13,8 @@ Mulai dari [AGENTS.md](../AGENTS.md): ringkasan proyek, perintah, peta kode, dan
 | [alur-produksi.md](alur-produksi.md) | Ide → naskah → visual → gambar/video → narasi → caption, termasuk prompt AI |
 | [editor-dan-ekspor.md](editor-dan-ekspor.md) | Model timeline, pratinjau, transisi, gerak kamera, caption, dan susunan render FFmpeg |
 | [layanan-ai.md](layanan-ai.md) | LLM, TTS, Higgsfield, Whisper, YouTube embed, kunci API, cara menambah penyedia/model |
+| [Audit Bang Motion & sumber hadis](audits/bang-motion.md) | Keamanan repo Bang Motion, aturan yang diambil, asal dan cara memeriksa teks Arab hadis Hikmah hadis |
+| [Audit animated-shorts-skill](audits/animated-shorts-skill.md) | Pemeriksaan keamanan paket Nalarka, apa yang dipakai (musik dari kode, ukuran 20 video) dan yang tidak |
 | [Audit Google Flow Skill](audits/google-flow-skill.md) | Cakupan audit 51 file, temuan keamanan, patch lokal, hash sumber dan batas verifikasi |
 | [pengembangan.md](pengembangan.md) | Setup, perintah, dev harness, cara menguji, debugging, build installer, rilis |
 | [konvensi.md](konvensi.md) | Gaya kode, bahasa, design token, komponen, aturan UI |

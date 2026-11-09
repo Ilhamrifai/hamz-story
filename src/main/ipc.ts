@@ -1,8 +1,9 @@
-import { randomUUID } from 'node:crypto'
-import { copyFileSync, existsSync, mkdirSync } from 'node:fs'
+import { randomInt, randomUUID } from 'node:crypto'
+import { copyFileSync, existsSync, mkdirSync, writeFileSync } from 'node:fs'
 import { basename, dirname, extname, join } from 'node:path'
 import { app, BrowserWindow, clipboard, dialog, ipcMain, shell } from 'electron'
 import { VISUAL_LAYOUTS, type VisualLayout } from '@shared/layouts'
+import { MUSIC_MOODS } from '@shared/musicMoods'
 import type {
   ApiProvider,
   Asset,
@@ -75,6 +76,7 @@ import {
 import { clearSecret, keyStatuses, recordCheck, setSecret } from './secrets'
 import { dropCache, getSettings, setSettings } from './settings'
 import { probeDurationMs, probeSize } from './services/audio'
+import { synthMusicWav } from './services/musicSynth'
 import * as eleven from './services/elevenlabs'
 import * as gemini from './services/gemini'
 import * as hf from './services/higgsfield'
@@ -91,6 +93,9 @@ import { makeCookingVideos } from './cooking'
 import { suggestGeoIdeas } from './geo'
 import { prepareMotionSounds } from './motionSounds'
 import { critiqueVideo } from './critic'
+import { hadithUsage, similarScripts } from './similarity'
+import { reviewStoryboard } from './storyboardReview'
+import { readAudioLicense } from '@shared/audioLicense'
 import { ensureSoundLibrary, soundLibraryStatus, useLibrarySound } from './soundLibrary'
 import { analyzeProjectVideoSounds } from './videoSounds'
 import { generateAnimation, recommendAnimationIdeas, planAnimationScene, getAnimationDraft, saveAnimationDraft, adaptAnimationDraft } from './animation'
@@ -174,6 +179,7 @@ export function registerIpc(): void {
   handle('presets:save', (projectId: string, name: string) => savePreset(projectId, String(name ?? '')))
   handle('presets:remove', (id: string) => removePreset(id))
   handle('projects:get', (id: string) => getBundle(id))
+  handle('projects:hadithUsage', () => hadithUsage())
   handle('projects:save', (snap: ProjectSnapshot) => ({ updatedAt: saveSnapshot(snap) }))
   handle('projects:remove', (id: string) => removeProject(id))
   handle('projects:duplicate', (id: string) => duplicateProject(id))
@@ -183,6 +189,8 @@ export function registerIpc(): void {
   handle('story:thumbnailIdeas', (projectId: string) => generateThumbnailIdeas(projectId))
   handle('story:hooks', (projectId: string) => generateHooks(projectId))
   handle('story:factCheck', (projectId: string) => generateFactCheck(projectId))
+  handle('story:similar', (projectId: string, narration: string) => similarScripts(projectId, narration))
+  handle('story:reviewStoryboard', (projectId: string) => reviewStoryboard(projectId))
   handle('story:research', (projectId: string) => researchIdea(projectId))
   handle('story:readSource', (projectId: string, url: string) => readResearchSource(projectId, url))
   handle('story:geoIdeas', (language: string) => suggestGeoIdeas(language))
@@ -300,6 +308,18 @@ export function registerIpc(): void {
     emit.asset(fresh)
     return fresh
   })
+  // Where an imported or library sound came from; null clears it.
+  handle('assets:setLicense', (assetId: string, license: unknown) => {
+    const a = getAsset(assetId)
+    if (!a || (a.kind !== 'audio' && a.kind !== 'music')) throw new Error('File audio tidak ditemukan')
+    const clean = readAudioLicense(license)
+    if (license != null && !clean) throw new Error('Pilih lisensinya dulu.')
+    const { license: _old, ...rest } = a.meta
+    updateAssetMeta(a.id, clean ? { ...rest, license: clean } : rest)
+    const fresh = getAsset(a.id)!
+    emit.asset(fresh)
+    return fresh
+  })
   const pickAudio = async (projectId: string, effect: boolean): Promise<Asset | null> => {
     getProject(projectId)
     const win = BrowserWindow.getFocusedWindow()
@@ -329,6 +349,27 @@ export function registerIpc(): void {
   }
   handle('assets:pickMusic', (projectId: string) => pickAudio(projectId, false))
   handle('assets:pickSoundEffect', (projectId: string) => pickAudio(projectId, true))
+  handle('assets:synthMusic', (projectId: string, mood: unknown, seconds: unknown) => {
+    getProject(projectId)
+    const choice = MUSIC_MOODS.find((m) => m.id === mood)
+    if (!choice) throw new Error('Suasana musik tidak dikenal.')
+    // A new seed every time, so pressing the button again gives a different tune in the same mood.
+    const seed = randomInt(1, 2 ** 31)
+    const { wav, durationMs } = synthMusicWav(choice.id, typeof seconds === 'number' && Number.isFinite(seconds) ? seconds : 60, seed)
+    const rel = `music/${randomUUID()}.wav`
+    const abs = assetAbsPath(projectId, rel)
+    mkdirSync(dirname(abs), { recursive: true })
+    writeFileSync(abs, wav)
+    return insertAsset({
+      projectId,
+      kind: 'music',
+      provider: 'local',
+      prompt: `Musik ${choice.label.toLowerCase()} (dibuat aplikasi)`,
+      localPath: rel,
+      durationMs,
+      meta: { synthMusic: { mood: choice.id, seed } }
+    })
+  })
   handle('assets:prepareMotionSounds', prepareMotionSounds)
   handle('assets:critique', critiqueVideo)
   handle('soundLibrary:status', soundLibraryStatus)

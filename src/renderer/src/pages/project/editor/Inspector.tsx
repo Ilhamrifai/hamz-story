@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { AudioLines, Check, Clapperboard, Copy, ExternalLink, Film, Layers, Mic, Move, Music, Play, RefreshCw, Sparkles, Type, Volume2, X } from 'lucide-react'
+import { AudioLines, Check, Clapperboard, Copy, ExternalLink, Film, Layers, Mic, Move, Music, Play, RefreshCw, Sparkles, Type, Volume2, Wand2, X } from 'lucide-react'
 import {
   CAPTION_FONTS,
   CAPTION_POSITIONS,
@@ -17,12 +17,13 @@ import { geminiVoiceName } from '@shared/models'
 import { narrationChange } from '@shared/narrationSync'
 import { voiceSpan } from '@shared/timeline'
 import { VOICE_FX, getVoiceFx } from '@shared/voiceFx'
+import { MUSIC_MOODS, type MusicMood } from '@shared/musicMoods'
 import type { Asset, CaptionPosition, Clip, WordTiming } from '@shared/types'
 import { Select } from '../../../components/Select'
 import { AutoTextarea } from '../../../components/AutoTextarea'
 import { FocusPicker } from '../../../components/FocusPicker'
 import { saveShots } from '../ClipShots'
-import { Button, Segmented, Switch, cx, inputCls } from '../../../components/ui'
+import { Button, Menu, Segmented, Switch, cx, inputCls } from '../../../components/ui'
 import { clipNumber, errorText, secLabel, timecode } from '../../../lib/format'
 import { useApp } from '../../../store/app'
 import { useElapsed } from '../../../lib/progress'
@@ -861,6 +862,7 @@ function MusicTab({ total }: { total: number }) {
   const { project, assets, updateEditor } = useProject()
   const { toast } = useApp()
   const musicControls = useRef<HTMLDivElement>(null)
+  const [making, setMaking] = useState(false)
   if (!project) return null
   const e = project.editor
   const music = e.musicAssetId ? assets[e.musicAssetId] : null
@@ -873,6 +875,20 @@ function MusicTab({ total }: { total: number }) {
       }
     } catch (err) {
       toast('error', errorText(err))
+    }
+  }
+  const make = async (mood: MusicMood): Promise<void> => {
+    setMaking(true)
+    try {
+      // Long enough for the whole video; the editor's fade-out ends it with the last clip.
+      const a = await window.api.assets.synthMusic(project.id, mood, total)
+      useProject.getState().addAsset(a)
+      updateEditor({ musicAssetId: a.id, musicStartMs: 0, musicInMs: 0, musicEndMs: null })
+      toast('success', 'Musik siap. Tekan lagi untuk versi lain dengan suasana yang sama.')
+    } catch (err) {
+      toast('error', errorText(err))
+    } finally {
+      setMaking(false)
     }
   }
   return (
@@ -897,11 +913,23 @@ function MusicTab({ total }: { total: number }) {
             </button>
           </div>
         ) : (
-          <p className="text-[13px] text-ink-2">Belum ada musik. Pilih file MP3 atau WAV dari komputer.</p>
+          <p className="text-[13px] text-ink-2">Belum ada musik. Pilih file MP3 atau WAV dari komputer, atau buat musik gratis di sini.</p>
         )}
-        <Button size="sm" className="self-start" icon={<Music className="size-4" />} onClick={() => void pick()}>
-          {music ? 'Ganti musik' : 'Pilih musik'}
-        </Button>
+        <div className="flex flex-wrap gap-2">
+          <Button size="sm" icon={<Music className="size-4" />} onClick={() => void pick()}>
+            {music ? 'Ganti musik' : 'Pilih musik'}
+          </Button>
+          <Menu
+            width={280}
+            items={MUSIC_MOODS.map((m) => ({ label: m.label, hint: m.hint, run: () => void make(m.id) }))}
+            trigger={(open) => (
+              <Button size="sm" variant="ghost" icon={<Wand2 className="size-4" />} onClick={open} disabled={making}>
+                {making ? 'Membuat musik…' : 'Buat musik gratis'}
+              </Button>
+            )}
+          />
+        </div>
+        <p className="text-xs leading-relaxed text-muted">Musik gratis dibuat komputer ini dari nada petikan, tanpa AI dan tanpa lisensi. Panjangnya mengikuti video.</p>
         {music && (
           <p className="text-xs leading-relaxed text-muted">Tarik tepi musik di timeline untuk mengatur kapan mulai dan berhenti, atau geser untuk memindahkannya.</p>
         )}

@@ -1,8 +1,8 @@
 import * as THREE from 'three'
 import { BlendFunction, BloomEffect, EffectComposer, EffectPass, RenderPass, ToneMappingEffect, ToneMappingMode } from 'postprocessing'
-import type { CartoonLight, CartoonPlan, CartoonShot } from '@shared/cartoon'
+import { propChangeAt, type CartoonLight, type CartoonPlan, type CartoonShot } from '@shared/cartoon'
 import { Stage } from './actors'
-import { blurOf, cameraAt, cameraPaths, flashAt, layersAt } from './camera'
+import { blurOf, cameraAt, cameraPaths, flashAt, layersAt, motionSmearAt } from './camera'
 import { buildSet, makeStars, type BuiltSet } from './sets'
 import { GRADES, GRADE_STRENGTH, GradeEffect, gradeFor } from './vendor/grade'
 import { InkPass, NOINK } from './vendor/ink'
@@ -12,6 +12,7 @@ import { cloudHD, ctex } from './vendor/paint'
 import { CHAR, TONE, untone } from './vendor/shade'
 
 const CLOUD_COUNT = 9
+const UNDERWATER_FOG = '#2f86c4'
 
 const SKY_VERTEX = 'varying vec3 vP; void main(){ vP = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }'
 const SKY_FRAGMENT = `uniform vec3 c0, c1, c2, c3, c4; uniform vec4 e; varying vec3 vP;
@@ -123,7 +124,8 @@ export class CartoonEngine {
     }
 
     plan.sets.forEach((set, i) => {
-      const built = buildSet(set, cameraPaths(plan, set.id, this.aspect), this.aspect, i * 17 + 3)
+      const moving = new Set(plan.shots.filter((s) => s.set === set.id).flatMap((s) => (s.changes ?? []).map((c) => c.target)))
+      const built = buildSet(set, cameraPaths(plan, set.id, this.aspect), this.aspect, i * 17 + 3, moving)
       built.root.visible = false
       this.sets.set(set.id, built)
       this.scene.add(built.root)
@@ -148,7 +150,7 @@ export class CartoonEngine {
     const known = this.sunByShot.get(index)
     if (known) return known
     const light = LIGHTS[shot.light]
-    const pose = cameraAt(this.plan, index, shot.start, this.aspect)
+    const pose = cameraAt(this.plan, index, shot.start, this.aspect, false)
     const forward = new THREE.Vector3(pose.look[0] - pose.pos[0], 0, pose.look[2] - pose.pos[2])
     if (forward.lengthSq() < 1e-4) forward.set(0, 0, -1)
     forward.normalize()
@@ -166,6 +168,12 @@ export class CartoonEngine {
     const shot = this.plan.shots[index]
     const built = this.sets.get(shot.set)!
     for (const set of this.sets.values()) set.root.visible = set === built
+    for (const [target, group] of built.movers) {
+      const c = propChangeAt(shot, target, t)
+      group.scale.set(c.scale, c.scale * c.height, c.scale)
+      group.position.y = (group.userData.baseY ?? 0) + c.lift
+      group.rotation.z = (-c.tilt * Math.PI) / 180
+    }
     const setting = this.plan.sets.find((s) => s.id === shot.set)?.setting
     const lightName: CartoonLight = setting === 'space' ? 'night' : shot.light
     const L = LIGHTS[lightName], K = LOOK[lightName]
@@ -219,15 +227,22 @@ export class CartoonEngine {
     K.sky.c.forEach((hex, i) => untone(hex, u[`c${i}`].value as THREE.Color))
     const e = K.sky.e.map((deg) => THREE.MathUtils.degToRad(deg))
     ;(u.e.value as THREE.Vector4).set(e[1], e[2], e[3], e[4])
-    this.sky.visible = !built.indoor
+    this.sky.visible = !built.indoor && !built.underwater
     this.sky.position.copy(cam.position)
     untone(L.fog, this.fog.color)
     this.fog.near = built.indoor ? 200 : L.fogNear
     this.fog.far = built.indoor ? 1400 : L.fogFar
     this.scene.fog = this.fog
     this.scene.background = null
+    if (built.underwater) {
+      // Sea water swallows colour fast: a close blue fog and a deep blue behind everything, the reference's look.
+      this.fog.color.set(UNDERWATER_FOG)
+      this.fog.near = 6
+      this.fog.far = 75
+      this.scene.background = new THREE.Color(UNDERWATER_FOG)
+    }
 
-    const showDisc = !built.indoor && lightName !== 'day'
+    const showDisc = !built.indoor && !built.underwater && lightName !== 'day'
     this.disc.visible = this.halo.visible = showDisc
     if (showDisc) {
       // At night the disc is the moon, high in the frame rather than behind the subject.
@@ -239,10 +254,10 @@ export class CartoonEngine {
       this.halo.scale.setScalar(2 * 900 * Math.tan(THREE.MathUtils.degToRad(lightName === 'night' ? 9 : 24)))
       ;(this.halo.material as THREE.SpriteMaterial).color.set(L.sunDisc).multiplyScalar(lightName === 'night' ? 0.5 : 1.3)
     }
-    this.stars.visible = !built.indoor && lightName === 'night'
+    this.stars.visible = !built.indoor && !built.underwater && lightName === 'night'
     this.stars.position.copy(cam.position)
     this.clouds.forEach((cloud, i) => {
-      cloud.visible = !built.indoor && setting !== 'space'
+      cloud.visible = !built.indoor && !built.underwater && setting !== 'space'
       cloud.lookAt(cam.position.x, cloud.position.y, cam.position.z)
       ;(cloud.material as THREE.MeshBasicMaterial).map = this.cloudMaps[lightName][i % 4]
     })
@@ -261,6 +276,34 @@ export class CartoonEngine {
   /** Draws the frame for time t (seconds) into `output`. Synchronous: when it returns the pixels are there. */
   renderAt(t: number): void {
     const time = Math.max(0, Math.min(this.plan.duration - 1e-3, t))
+    this.compose(time)
+    const smear = motionSmearAt(this.plan, time, this.aspect)
+    const shift = smear.dx * this.width
+    const grow = Math.abs(smear.zoom - 1) * this.height
+    if (Math.abs(shift) < 1.5 && grow < 1.5) return
+    // Copies about 2 px apart read as a smooth streak; the frame itself is sample 0, so the edges never show stale pixels.
+    const copies = Math.min(48, Math.max(4, Math.ceil(Math.max(Math.abs(shift), grow) / 2)))
+    this.accum ??= Object.assign(document.createElement('canvas'), { width: this.width, height: this.height })
+    const a = this.accum.getContext('2d')!
+    a.globalAlpha = 1
+    a.setTransform(1, 0, 0, 1, 0, 0)
+    a.drawImage(this.output, 0, 0)
+    for (let k = 1; k <= copies; k++) {
+      const u = k / copies - 0.5 - 0.5 / copies
+      const s = Math.pow(smear.zoom, u)
+      // A running mean: copy k weighs 1/(k+1) against everything drawn before it. Zoom is about the frame centre, where the camera aims.
+      a.globalAlpha = 1 / (k + 1)
+      a.setTransform(s, 0, 0, s, (1 - s) * this.width / 2 + shift * u, (1 - s) * this.height / 2)
+      a.drawImage(this.output, 0, 0)
+    }
+    a.setTransform(1, 0, 0, 1, 0, 0)
+    a.globalAlpha = 1
+    this.context.drawImage(this.accum, 0, 0)
+  }
+
+  private accum: HTMLCanvasElement | undefined
+
+  private compose(time: number): void {
     const c = this.context
     for (const layer of layersAt(this.plan, time)) {
       this.drawShot(layer.index, time)

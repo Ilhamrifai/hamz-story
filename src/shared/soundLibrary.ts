@@ -77,7 +77,9 @@ export const SOUND_LIBRARY: SoundLibraryEntry[] = [
   entry('kapal', 'bawah-air', 'Suasana bawah air', 'underwater ambience, boat propeller underwater', 2, 'an underwater scene; place it once at the start of the scene', ['underwater']),
   entry('kapal', 'ombak-kecil', 'Ombak kecil menepuk', 'water lapping boat, small waves hitting hull', 2, 'small waves lapping against a hull, a boat or a pier', ['lapping']),
   entry('kapal', 'pelabuhan', 'Suasana pelabuhan', 'harbor ambience, seagulls port', 2, 'a harbor or port scene with seagulls; place it once at the start of the scene', ['harbor']),
-  entry('kendaraan', 'rem', 'Decit rem atau selip', 'brake squeal, tire skid, scooter brake', 1, 'a car, motorbike or scooter braking hard with squealing brakes or skidding tires', ['brake'])
+  entry('kendaraan', 'rem', 'Decit rem atau selip', 'brake squeal, tire skid, scooter brake', 1, 'a car, motorbike or scooter braking hard with squealing brakes or skidding tires', ['brake']),
+  entry('musik', 'jingle-penutup', 'Jingle penutup, 2 sampai 3 detik', 'cartoon outro jingle, short ending sting, comedy outro, ukulele sting', 1, 'a short cheerful jingle that starts right after the last word of the narration', ['jingle']),
+  entry('musik', 'dentuman-puncak', 'Dentuman bass di momen puncak', 'cinematic boom, bass hit, trailer impact, deep impact hit', 1, 'a deep cinematic bass hit on the single biggest reveal or impact; at most one every few seconds', ['boom'])
 ]
 
 export function libraryEntryFor(kind: MotionSoundKind): SoundLibraryEntry | undefined {

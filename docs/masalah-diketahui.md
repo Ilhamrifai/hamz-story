@@ -16,6 +16,9 @@
 
 ## Ide pengembangan
 
+- **Gaya kartun klasik tanpa garis di dunia**: pengukuran 20 Shorts gaya klasik menunjukkan garis tinta hanya ada di tokoh dan prop
+  utama (16 dari 18 video), sedangkan mesin menggaris semua permukaan. Perlu lapisan tinta khusus prop dan perbandingan still
+  dengan gaya sekarang sebelum dijadikan bawaan. Sumber: [audits/animated-shorts-skill.md](audits/animated-shorts-skill.md).
 - Undo/redo dan riwayat versi per klip di editor.
 - Ekspor langsung ke YouTube (OAuth) dengan judul dan deskripsi dari naskah.
 - Template intro/outro dan watermark tersimpan per channel.
