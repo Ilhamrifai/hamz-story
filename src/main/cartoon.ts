@@ -168,6 +168,9 @@ export function generateCartoon(clipId: string, shotId: string | null = null): J
   const draft = getCartoonDraft(clipId, shotId)
   if (!draft) throw new Error('Susun adegannya dulu, lalu periksa pratinjau sebelum membuat video.')
   if (draft.stale) throw new Error('Naskah klip ini sudah berubah. Susun ulang adegan agar gambar mengikuti naskah terbaru.')
+  // Kept with the video so the critic later judges sync against the same line times the scene was planned on.
+  let timed: { cues: unknown[]; timing: string } | null = null
+  try { timed = animationContext(initial, project, shotId).cues } catch { /* the critic falls back to the clip timing */ }
   const job = insertJob({ projectId: project.id, clipId, shotId, kind: 'video', provider: 'animation' })
   emit.job(job)
   return runJob(job, 'animation', async (ctx) => {
@@ -197,7 +200,7 @@ export function generateCartoon(clipId: string, shotId: string | null = null): J
       const motionSounds = cartoonSoundCues(draft.plan)
       const asset = insertAsset({
         projectId: project.id, clipId, kind: 'video', provider: 'animation', model: llm.model, prompt: draft.direction.trim() || initial.narration, localPath: rel, durationMs, width, height,
-        meta: { motionSounds, ...(shotId ? { shot: true } : {}), animationPoster: rendered.poster, animation: { title: draft.plan.title, codePath: planRel, llmProvider: llm.provider, fps: 30, encoder: rendered.encoder, source: visualSourceOf(initial), narration: initial.narration } }
+        meta: { motionSounds, ...(shotId ? { shot: true } : {}), animationPoster: rendered.poster, animation: { title: draft.plan.title, codePath: planRel, llmProvider: llm.provider, fps: 30, encoder: rendered.encoder, source: visualSourceOf(initial), narration: initial.narration, ...(timed ? { cues: timed.cues, timing: timed.timing } : {}) } }
       })
       committed = true
       // The render is already good; a failed sound file only costs its sound, and opening the editor tries again.

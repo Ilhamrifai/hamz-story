@@ -627,3 +627,37 @@ diregangkan sepanjang lambung 22 m hanya menampilkan satu pita.
 Shot wide dan full pada kapal memakai panjang kapal (`KIND_SPAN`) dibagi rasio layar, karena layar 9:16 sempit secara horizontal.
 Properti yang melayang lebih dari 3 m dibidik di tengah ketinggiannya, sehingga lambung tampak di atas dan dasar laut di bawah. Properti
 dan latar lama tidak berubah, dan render rencana lama tetap identik.
+
+## Hikmah hadis: dunia berlapis dari helper kit, bukan gaya baru di prompt saja
+
+Animasi Hikmah awalnya hanya meminta satu benda datar di atas langit gradasi. Hasilnya setiap video terlihat seperti template yang
+sama. Skill claude-animated-shorts memperlihatkan apa yang membuat video naratif terasa hidup: dunia berlapis dengan lensa lembut di
+belakang, garis tinta dengan sisi bayangan ungu-biru dan tepi hangat, cahaya yang menerangi benda, kamera yang lebih sering diam lalu
+meluncur, efek kecil di kata penting, dan setiap kalimat digambar secara harfiah. Menuliskan semua itu di prompt saja tidak cukup,
+karena model akan menggambar bayangan dan garis dengan caranya masing-masing di setiap video. Jadi tekniknya ditulis sekali sebagai
+helper di kit (`kit.cam`, `kit.view`, `kit.shape`, `kit.glow`, `kit.shaft`, `kit.sky`, `kit.fx`, `kit.grade` di `shared/hadith.ts`),
+dan prompt hanya meminta model memakainya. Kodenya ditulis ulang untuk Canvas 2D; tidak ada kode, frame, atau laporan ukur dari repo
+itu yang dibawa. Semua helper deterministik (`kit.rnd`, bukan `Math.random`), supaya frame yang sama selalu sama. Blur saat kamera
+meluncur baru muncul di atas 20 px per frame, karena luncuran biasa yang ikut kabur membuat benda utama terlihat tidak fokus. Larangan
+wajah tetap berlaku: orang biasa hanya boleh tampil tanpa wajah (dari belakang, siluet jauh, atau tangan).
+
+Bayangan dan tepi cahaya `kit.shape` diisi dengan aturan evenodd: area penutup dikurangi bentuk yang digeser. Area penutupnya
+sengaja seukuran layar (dihitung dari invers transformasi), bukan persegi raksasa: persegi 200.000 px membuat rasterizer Chromium
+meleset dan garis-garis miring bocor di luar bentuk. Animasi kode juga dikodekan dengan kualitas tahap segmen, karena
+klipnya dikodekan ulang saat ekspor dan gradasi malam yang gelap pecah jadi bercak pada kualitas akhir (sekitar 1,7 Mbps).
+
+## Kritikus AI: daftar periksa per kalimat dan skala tertulis
+
+Kritikus tidak pernah memberi 10/10 karena tiga hal. (1) Kritikus menerima waktu narasi yang dibagi rata sepanjang video, sementara
+animasi dibuat mengikuti waktu kata dari Whisper; gerak yang tepat waktu terlihat terlambat dan nilai Sinkron jatuh ke 3. Sekarang
+waktu kalimat yang dipakai saat membuat animasi disimpan di `meta.animation.cues`, dan video lama memakai waktu klip saat ini hanya
+kalau narasi dan panjang videonya masih cocok. (2) Prompt berkata "penulis menilai karyanya dua poin terlalu tinggi", jadi model
+yang memang sudah terpisah masih memotong dua poin lagi. Kalimat itu diganti skala tertulis untuk setiap tingkat nilai (ide dari
+Prometheus): 10 berarti tes terpenuhi di semua frame yang dicek, dan selera kritikus yang tidak diminta tes tidak boleh memotong
+nilai. (3) Satu angka 0 sampai 10 untuk sinkron adalah tebakan. Seperti DSG dan TIFA yang memecah penilaian menjadi pertanyaan
+ya/tidak, setiap kalimat narasi diberi frame sendiri 0,5 detik setelah kalimat mulai, model menjawab tampil atau belum, dan nilai
+Sinkron dihitung aplikasi dari jumlah yang tampil. Kalimat yang lebih dari 14 digabung berpasangan agar jumlah frame tetap sekitar 32.
+
+Metrik ala VBench (RAFT, model estetika) butuh PyTorch dan GPU, jadi tidak dibawa ke aplikasi desktop ini. Filter `blockdetect`
+ffmpeg juga dicoba untuk mendeteksi bercak kompresi, tetapi frame PNG tanpa kompresi pun bernilai sekitar 3,2 karena garis tinta
+kartun terbaca sebagai tepi blok, jadi angkanya tidak bisa dipakai sebagai batas.

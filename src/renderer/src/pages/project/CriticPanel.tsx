@@ -48,6 +48,12 @@ export function CriticPanel({ assetId, disabled, onUseFixes }: { assetId: string
             <span className={cx('shrink-0 font-mono font-semibold', s.score < 7 && 'text-bad-ink')}>{s.score}</span>
           </p>)}
         </div>
+        {critique.beats && <div className="text-xs leading-relaxed">
+          <p className="text-muted">Narasi di layar: <strong className="text-ink">{critique.beats.filter((b) => b.seen).length}/{critique.beats.length}</strong> kalimat tampil saat diucapkan{critique.timing === 'estimated' ? ' (waktu kalimat masih perkiraan karena suara narasi belum ada)' : ''}.</p>
+          {critique.beats.some((b) => !b.seen) && <ul className="mt-1 flex flex-col gap-0.5">
+            {critique.beats.filter((b) => !b.seen).map((b, i) => <li key={i} title={b.evidence}><span className="font-mono text-muted">{sec(b.at)} dtk</span> · belum tampil: <span className="text-ink-2">{b.text}</span></li>)}
+          </ul>}
+        </div>}
         {critique.fixes.length > 0 && <ol className="flex list-decimal flex-col gap-1 pl-5 text-xs leading-relaxed">
           {critique.fixes.map((f, i) => <li key={i}><span className="font-mono text-muted">{sec(f.from)}–{sec(f.to)} dtk</span> · {f.problem} <span className="text-ink-2">→ {f.fix}</span></li>)}
         </ol>}

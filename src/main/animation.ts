@@ -337,7 +337,7 @@ export function generateAnimation(clipId: string, direction: string, shotId: str
       renameSync(output, assetAbsPath(project.id, rel))
       const motionSounds: MotionSoundCue[] = structured ? motionSceneSoundCues(structured.scene) : readCodeSoundCues(result.sounds, rendered.durationMs / 1000, extraSounds)
       const asset = insertAsset({ projectId: project.id, clipId, kind: 'video', provider: 'animation', model: llm.model, prompt: direction.trim() || source.narration, localPath: rel, durationMs, width, height,
-        meta: { motionSounds, ...(shotId ? { shot: true } : {}), animationPoster: rendered.poster, animation: { title: result.title, codePath: codeRel, llmProvider: llm.provider, fps: 30, encoder: rendered.encoder, source: visualSourceOf(initial), narration: initial.narration, ...(qc ? { editorial, qcFrames: qc.frames, qcNotes: qc.notes } : {}) } } })
+        meta: { motionSounds, ...(shotId ? { shot: true } : {}), animationPoster: rendered.poster, animation: { title: result.title, codePath: codeRel, llmProvider: llm.provider, fps: 30, encoder: rendered.encoder, source: visualSourceOf(initial), narration: initial.narration, cues: source.cues.cues, timing: source.cues.timing, ...(qc ? { editorial, qcFrames: qc.frames, qcNotes: qc.notes } : {}) } } })
       committed = true
       // The render is already good; a failed sound file only costs its sound, and opening the editor tries again.
       try {

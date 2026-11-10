@@ -9,6 +9,15 @@ Cara menaikkan versi ada di [docs/pengembangan.md](docs/pengembangan.md#versi-da
 ## [Belum dirilis]
 
 ### Ditambahkan
+- **Kritikus AI menilai sinkron narasi dengan waktu kata yang asli.** Sebelumnya kritikus membagi narasi rata sepanjang video,
+  padahal animasinya mengikuti waktu kata dari suara narasi, sehingga gerak yang sudah tepat waktu dinilai terlambat. Sekarang setiap
+  kalimat narasi diperiksa satu per satu pada frame saat kalimat itu mulai diucapkan (tampil atau belum), dan nilai Sinkron dihitung
+  dari jumlah kalimat yang tampil. Semua nilai memakai satu skala tertulis, dan aturan lama yang selalu mengurangi dua poin dihapus,
+  jadi 10/10 bisa dicapai kalau memang tidak ada yang perlu diperbaiki. Kalimat yang belum tampil ikut masuk ke tombol Pakai sebagai arahan.
+- **Animasi Hikmah hadis jadi dunia kecil berlapis.** Bukan lagi satu benda di atas langit gradasi: adegan punya langit, daratan jauh
+  yang lembut, set, benda perumpamaan, dan kadang benda dekat lensa. Benda digambar bergaris tinta dengan sisi bayangan ungu-biru dan
+  tepi hangat, ada genangan dan berkas cahaya, kamera diam lalu meluncur, efek kecil (kilau, cincin, kepulan, garis) jatuh di kata
+  penting, dan setiap kalimat ditunjukkan dengan properti yang nyata. Klik Rekomendasi AI lagi untuk ide baru dengan gaya ini. Garis-garis kecil yang bocor di tepi benda sudah hilang, dan video animasi kode kini dikodekan dengan kualitas antara yang lebih tinggi, jadi gradasi gelap tidak pecah jadi bercak.
 - **Hikmah hadis: nomor in-book dan terjemahan Inggris.** Setiap riwayat kini membawa blok referensi seperti di sunnah.com:
   *Reference* (misalnya Sahih Muslim 1014a), *In-book reference* (Book 12, Hadith 79), dan nomor terjemahan Inggris
   (Book 5, Hadith 2211). Tampil di panel Periksa sumber hadis saat ekspor, tooltip link sunnah.com di kartu hadis Home, serta

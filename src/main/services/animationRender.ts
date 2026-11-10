@@ -7,7 +7,7 @@ import ffmpegStatic from 'ffmpeg-static'
 import { binPath } from '../paths'
 import { isolateRenderer } from '../isolatedRenderer'
 import { MOTION_RENDER_MAX_CHARS } from '@shared/motionScene'
-import { chooseVideoEncoder, cpuVideoEncoder, type VideoEncoder } from '../videoEncoder'
+import { chooseVideoEncoder, cpuVideoEncoder, segmentVideoEncoder, type VideoEncoder } from '../videoEncoder'
 
 export interface AnimationRender {
   code: string
@@ -137,12 +137,14 @@ export async function renderAnimation(options: AnimationRender): Promise<{ durat
     if (options.fonts?.length) await bounded(contents.executeJavaScript(`Promise.all(${JSON.stringify(options.fonts)}.map(async (f)=>{const face=new FontFace(f.family,Uint8Array.from(atob(f.data),(c)=>c.charCodeAt(0)),{weight:f.weight});await face.load();document.fonts.add(face)})).then(()=>true)`), 20_000)
     // Check compilation before testing encoders or creating a partial video.
     await bounded(contents.executeJavaScript('typeof window.__animationFrame === "function"').then((ready) => { if (!ready) throw new Error('Kode animasi gagal disiapkan.') }))
-    let encoder = await chooseVideoEncoder(ffmpeg, dirname(output), signal, { w: width, h: height }, fps)
+    // The clip is encoded again on export, so it keeps the higher intermediate quality; at the final level dark painted
+    // gradients broke into visible blotches before export even started.
+    let encoder = await chooseVideoEncoder(ffmpeg, dirname(output), signal, { w: width, h: height }, fps, true, 'segment')
     try { await encode(encoder) }
     catch (error) {
       if (signal.aborted || win.isDestroyed() || encoder.codec === 'libx264') throw error
       // A real driver can reject image-pipe encoding after the capability probe; reuse the same generated code.
-      encoder = cpuVideoEncoder(Math.min(width, height))
+      encoder = segmentVideoEncoder(cpuVideoEncoder(Math.min(width, height)))
       progress(0, 'Encoder GPU gagal; merender animasi dengan CPU')
       await encode(encoder)
     }
