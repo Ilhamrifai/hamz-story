@@ -40,3 +40,40 @@ export function toElevenLabsText(text: string, model: string): string {
 export function isTagToken(word: string): boolean {
   return /[<>[\]=]|^\/$/.test(word)
 }
+
+export type VoiceStyleId = 'natural' | 'story' | 'lively'
+
+/**
+ * How the narrator reads. Gemini TTS takes `style` as a delivery instruction next to the words; ElevenLabs has no such
+ * control, so there the voice itself sets the delivery.
+ */
+export const VOICE_STYLES: { id: VoiceStyleId; label: string; desc: string; style: string }[] = [
+  { id: 'natural', label: 'Natural', desc: 'Pencerita yang jelas dengan tempo stabil.', style: 'natural storytelling narrator, clear and engaging, steady pace' },
+  {
+    id: 'story',
+    label: 'Mendongeng',
+    desc: 'Seperti sedang bercerita: hangat, ekspresif, dan mengalir agak cepat.',
+    style: 'captivating storyteller telling a story to an audience, warm and expressive, lively intonation, brisk flowing pace'
+  },
+  {
+    id: 'lively',
+    label: 'Bersemangat',
+    desc: 'Cepat dan penuh energi, cocok untuk Shorts dan Reels.',
+    style: 'energetic, excited narrator of a fast-paced short video, punchy and upbeat, fast pace'
+  }
+]
+
+export function voiceStyleOf(editor: { voiceStyle?: string }): (typeof VOICE_STYLES)[number] {
+  return VOICE_STYLES.find((s) => s.id === editor.voiceStyle) ?? VOICE_STYLES[0]
+}
+
+/**
+ * Speed-ups for a finished take. The style only nudges the model's tempo; this makes it exact. Above 1.2 the voice
+ * starts to sound machine-like, so the choices stop there.
+ */
+export const VOICE_PACES = [1, 1.1, 1.2]
+
+export function voicePaceOf(editor: { voicePace?: number }): number {
+  const pace = editor.voicePace ?? 1
+  return VOICE_PACES.includes(pace) ? pace : 1
+}

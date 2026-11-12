@@ -27,12 +27,27 @@ export const EXPLAINER_STYLES = [
     direction: 'Original stained glass: every shape is cut into a few polygon panes of saturated glass colour separated by thick dark lead lines, with a backlit glow (radial gradients and shadowBlur) and coloured light spilling onto a stone-grey surround. Faces and details are painted as thin dark lines on the glass. Reveals light up panes one by one; a big moment can crack or brighten the window. Keep the panes behind the main subject darker so it stands out.' },
   { id: 'flat', label: 'Kartun datar', note: 'Kartun hangat warna pastel dengan garis tinta yang sedikit bergetar. Cocok untuk sains sehari-hari.',
     direction: 'Original warm flat cartoon: pastel fills, a tapered dark ink outline drawn as two slightly offset passes, a line that boils (shifts a few px) on an 8-frame cycle derived from t, a soft violet shade on one side of each shape, fine paper grain and a light vignette. Rounded friendly shapes, one character or object as the clear focus, big readable labels.' },
+  // Bang Motion's explainer styles (MIT, bangtutorial/bang-motion), rewritten for Canvas code: no photos or generated
+  // cutouts, so pictures are drawn and labelled as illustrations instead of passed off as real footage.
+  { id: 'journalism', label: 'Jurnalisme visual', note: 'Latar hitam, judul tegas, stabilo kuning, anotasi putus-putus. Cocok untuk berita dan isu terkini.',
+    direction: 'Original visual-journalism explainer: near-black background with fine grain, condensed headlines in "Bebas Neue", small spaced monospace kickers, a yellow highlighter that sweeps behind a key word after it appears, red only for warnings, dashed annotation lines and a red circle around the important spot. There are no real photos: show subjects as framed duotone illustrations with a small "ILUSTRASI" tag, and add a source tag only for a source the narration names. Each phrase adds one piece of evidence to the scene and earlier pieces stay, 3 to 5 per scene: a document card with a slanted stamp, a date block revealed from the left, a sketched map with a dashed route, a grid of repeated icons for scale, a counter that rolls up only to numbers the narration states. The camera holds one framing per scene and nudges a little to welcome each new piece; between scenes it pushes through instead of fading.' },
+  { id: 'catalog', label: 'Katalog putih', note: 'Latar putih bergaris, potongan objek berwarna, lingkaran putus-putus, huruf campuran. Cocok untuk produk dan merek.',
+    direction: 'Original white-catalog explainer: pure white background with a faint 120 px grid that fades toward the edges, bright flat-coloured object cutouts drawn with code and given a soft two-layer shadow, a dashed circle that draws around the main object, and mixed type per beat: handwritten "Permanent Marker" for connecting phrases, heavy "Poppins" 800 for the subject, slanted heavy type for numbers the narration states, a spaced uppercase kicker and small grey body copy. Once or twice per scene a large object flies diagonally past the lens with horizontal motion blur. A faint world map with a red dot and a dashed route when places matter. Clean: no grain, no vignette.' },
+  { id: 'stage', label: 'Panggung kartun', note: 'Tiap adegan satu panggung kartun yang hidup, tokoh bersendi, tanpa teks di gambar. Cocok untuk edukasi bertokoh.',
+    direction: 'Original flat cartoon-stage explainer: each scene is its own bright, flat stage the size of the frame, drawn with code and fully alive (at least ten things moving: leaves, smoke, lights, water, small machines), with simple jointed characters whose limbs rotate from shoulders, elbows, hips and knees. The camera only moves inside the stage and is never wider than zoom 1.08: hold about 0.5 s, make one move per narration beat (push in to the object, tilt, follow a jump), then hold. Change stage only when the place or scale really changes, with a straight cut or a quick 96 px slide with light blur. No headline or caption text in the picture: the narration carries the words and the picture carries the meaning; only short diegetic labels on signs, screens or meters.' },
   { id: 'editorial', label: 'Editorial kinetik', note: 'Teks besar bergerak mengikuti suara, latar bersih, satu warna aksen. Video maksimal 60 detik.',
     direction: EDITORIAL_DIRECTION },
   // Only offered on Hikmah hadis projects, because its card needs the project's hadith.
   { id: 'hikmah', label: 'Hikmah hadis', note: 'Satu benda perumpamaan sepanjang video, langit yang berganti suasana, dan kartu hadis yang teksnya dipasang aplikasi.',
     direction: HIKMAH_DIRECTION }
 ] as const
+
+/** Bundled fonts a style's direction names; styles not listed draw with the system fonts. */
+export const EXPLAINER_STYLE_FONTS: Partial<Record<string, readonly { family: string; weight: string; file: string }[]>> = {
+  journalism: [{ family: 'Bebas Neue', weight: '400', file: 'BebasNeue-Regular.ttf' }, { family: 'Poppins', weight: '600', file: 'Poppins-SemiBold.ttf' }, { family: 'Poppins', weight: '500', file: 'Poppins-Medium.ttf' }],
+  catalog: [{ family: 'Permanent Marker', weight: '400', file: 'PermanentMarker-Regular.ttf' }, { family: 'Poppins', weight: '800', file: 'Poppins-ExtraBold.ttf' }, { family: 'Poppins', weight: '500', file: 'Poppins-Medium.ttf' }],
+  stage: [{ family: 'Poppins', weight: '600', file: 'Poppins-SemiBold.ttf' }]
+}
 
 export function explainerStyle(value: unknown) {
   return EXPLAINER_STYLES.find((s) => s.id === value) ?? EXPLAINER_STYLES[1]

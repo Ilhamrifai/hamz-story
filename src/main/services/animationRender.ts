@@ -21,6 +21,33 @@ export interface AnimationRender {
   fonts?: { family: string; weight: string; data: string }[]
 }
 
+/** Generated code that throws while drawing; the message is Chromium's (no code), so it can be shown and sent back to the model. */
+export class AnimationCodeError extends Error {
+  constructor(readonly at: number, readonly detail: string) {
+    super(`Kode animasi error di detik ${at.toFixed(1).replace('.', ',')}: ${detail}`)
+  }
+}
+
+/** Seconds the code is test-drawn at before encoding, so a crash late in a long section costs seconds, not a whole render. */
+export function checkTimes(duration: number, fps: number): number[] {
+  const last = Math.max(0, Math.round((duration - 1 / fps) * 1000) / 1000)
+  const times = Array.from({ length: Math.floor(last / 0.5) + 1 }, (_, i) => i * 0.5)
+  return times.at(-1) === last ? times : [...times, last]
+}
+
+/**
+ * Canvas throws on a negative radius, a gradient stop outside 0..1 and non-finite gradient coordinates, which generated
+ * code hits easily (an eased radius dipping below zero for one frame). Clamping them draws what the code meant instead of
+ * failing a paid render, so the shims run before the generated body is compiled.
+ */
+const CANVAS_SHIMS = `const fin=(v)=>Number.isFinite(v)?v:0,pos=(v)=>Number.isFinite(v)&&v>0?v:0;
+const wrap=(proto,name,fix)=>{const f=proto&&proto[name];if(typeof f==='function')Object.defineProperty(proto,name,{value:function(...a){return f.apply(this,fix(a))},writable:true,configurable:true})};
+for(const proto of [CanvasRenderingContext2D.prototype,typeof Path2D==='function'?Path2D.prototype:null]){
+wrap(proto,'arc',(a)=>{a[2]=pos(a[2]);return a});wrap(proto,'ellipse',(a)=>{a[2]=pos(a[2]);a[3]=pos(a[3]);return a});wrap(proto,'arcTo',(a)=>{a[4]=pos(a[4]);return a});
+wrap(proto,'roundRect',(a)=>{const r=a[4];if(typeof r==='number')a[4]=pos(r);else if(Array.isArray(r))a[4]=r.slice(0,4).map((v)=>typeof v==='number'?pos(v):v);return a})}
+const C=CanvasRenderingContext2D.prototype;wrap(C,'createRadialGradient',(a)=>a.map((v,i)=>i===2||i===5?pos(v):fin(v)));wrap(C,'createLinearGradient',(a)=>a.map(fin));wrap(C,'createConicGradient',(a)=>a.map(fin));
+const stop=CanvasGradient.prototype.addColorStop;Object.defineProperty(CanvasGradient.prototype,'addColorStop',{value:function(o,c){try{stop.call(this,Math.min(1,Math.max(0,fin(o))),c)}catch(e){}},writable:true,configurable:true});`
+
 /** JavaScript runs only in an offline sandbox; the driver controls time and encodes the actual canvas pixels. */
 export function animationHtml(code: string, width: number, height: number, duration: number): string {
   const quoted = JSON.stringify(code).replace(/</g, '\\u003c')
@@ -29,12 +56,17 @@ export function animationHtml(code: string, width: number, height: number, durat
     'use strict';
     const canvas=document.querySelector('canvas'), context=canvas.getContext('2d');
     const encode=canvas.toDataURL.bind(canvas);
+    ${CANVAS_SHIMS}
     const draw=new Function('ctx','t','w','h','duration','"use strict";\\n'+${quoted});
+    const failure=(e)=>String(e&&e.name||'Error')+': '+String(e&&e.message||e).slice(0,240);
+    const paint=(time)=>{canvas.width=${width};canvas.height=${height};context.fillStyle='#101827';context.fillRect(0,0,${width},${height});draw(context,time,${width},${height},${duration})};
     Object.defineProperty(window,'__animationFrame',{value:(time)=>{
-      canvas.width=${width};canvas.height=${height};
-      context.fillStyle='#101827';context.fillRect(0,0,${width},${height});
-      draw(context,time,${width},${height},${duration});
+      try{paint(time)}catch(e){return 'ERR:'+failure(e)}
       return encode('image/png');
+    },writable:false,configurable:false});
+    Object.defineProperty(window,'__animationCheck',{value:(times)=>{
+      for(const time of times){try{paint(time)}catch(e){return {at:time,error:failure(e)}}}
+      return null;
     },writable:false,configurable:false});
   })();</script>`
 }
@@ -111,6 +143,7 @@ export async function renderAnimation(options: AnimationRender): Promise<{ durat
         if (Date.now() > deadline) throw new Error('Render animasi melewati batas waktu. Coba bagian yang lebih pendek.')
         if (closed) throw new Error('Encoder animasi berhenti sebelum selesai.')
         const png = await bounded(contents.executeJavaScript(`window.__animationFrame(${frame / fps})`)) as unknown
+        if (typeof png === 'string' && png.startsWith('ERR:')) throw new AnimationCodeError(frame / fps, png.slice(4))
         if (typeof png !== 'string' || !png.startsWith('data:image/png;base64,') || png.length > 25_000_000)
           throw new Error('Kode animasi tidak menghasilkan frame PNG yang valid.')
         const bytes = Buffer.from(png.slice(22), 'base64')
@@ -137,6 +170,9 @@ export async function renderAnimation(options: AnimationRender): Promise<{ durat
     if (options.fonts?.length) await bounded(contents.executeJavaScript(`Promise.all(${JSON.stringify(options.fonts)}.map(async (f)=>{const face=new FontFace(f.family,Uint8Array.from(atob(f.data),(c)=>c.charCodeAt(0)),{weight:f.weight});await face.load();document.fonts.add(face)})).then(()=>true)`), 20_000)
     // Check compilation before testing encoders or creating a partial video.
     await bounded(contents.executeJavaScript('typeof window.__animationFrame === "function"').then((ready) => { if (!ready) throw new Error('Kode animasi gagal disiapkan.') }))
+    progress(0, 'Memeriksa kode animasi')
+    const problem = await bounded(contents.executeJavaScript(`window.__animationCheck(${JSON.stringify(checkTimes(durationMs / 1000, fps))})`), 120_000) as { at?: unknown; error?: unknown } | null
+    if (problem) throw new AnimationCodeError(typeof problem.at === 'number' ? problem.at : 0, String(problem.error ?? 'Error').slice(0, 260))
     // The clip is encoded again on export, so it keeps the higher intermediate quality; at the final level dark painted
     // gradients broke into visible blotches before export even started.
     let encoder = await chooseVideoEncoder(ffmpeg, dirname(output), signal, { w: width, h: height }, fps, true, 'segment')
@@ -154,6 +190,7 @@ export async function renderAnimation(options: AnimationRender): Promise<{ durat
   } catch (error) {
     rmSync(output, { force: true })
     if (signal.aborted) throw new Error('Pembuatan animasi dibatalkan.')
+    if (error instanceof AnimationCodeError) throw error
     // Do not expose generated code or Chromium's evaluation stack through job errors.
     throw new Error(error instanceof Error && /animasi|Encoder|FFmpeg/.test(error.message) ? error.message.slice(0, 300) : 'Kode animasi gagal dirender. Coba arahan lain atau buat ulang.')
   } finally {

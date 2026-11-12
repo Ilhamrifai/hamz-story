@@ -23,6 +23,16 @@ export const CODE_SOUND_KINDS = ['whoosh', 'pop', 'tick', 'thud', 'ring', 'stars
 /** What a model may name in generated footage. No footsteps: feet cannot be timed from sampled frames, and off-beat steps sound worse than none. */
 export const VIDEO_SOUND_KINDS = ['thud', 'burst', 'splash', 'puff', 'stars', 'ring', 'creak', 'whoosh', 'flash', 'shock', 'pop', 'tick', 'chop', 'sizzle', 'bubble', 'crackle', 'scan', 'beep', 'subdrop'] as const
 
+/**
+ * Background beds rather than events: placed once at the start of a scene and cut at the end of their clip. Without this a
+ * long harbour recording kept playing over the next clips, and calm footage (a figure pointing at a ship) got no sound at all.
+ */
+export const AMBIENT_SOUND_KINDS: readonly MotionSoundKind[] = ['harbor', 'underwater', 'lapping', 'drone']
+export const isAmbientSound = (kind: MotionSoundKind): boolean => AMBIENT_SOUND_KINDS.includes(kind)
+/** Long enough that the bed eases out under the cut instead of stopping dead on it. */
+const AMBIENT_FADE_IN_MS = 400
+const AMBIENT_FADE_OUT_MS = 700
+
 export interface MotionSoundCue {
   /** Stable within one video file; edits are stored against it. */
   id: string
@@ -258,6 +268,8 @@ export function findMotionPeaks(energy: number[], fps = MOTION_PROFILE_FPS): { a
 /** The model knows what happened and the measurement knows exactly when, so each cue takes its time from the nearest peak. */
 export function readVideoSoundCues(value: unknown, duration: number, peaks: number[], extra: readonly MotionSoundKind[] = []): MotionSoundCue[] {
   const events = readModelEvents(value, [...VIDEO_SOUND_KINDS, ...extra]).slice(0, MAX_CUES).map((e) => {
+    // A bed starts with the scene, not on whichever sudden change happens to be nearby.
+    if (isAmbientSound(e.kind)) return { ...e, at: Math.max(0, e.at) }
     const nearest = peaks.reduce<number | null>((best, p) => (best === null || Math.abs(p - e.at) < Math.abs(best - e.at) ? p : best), null)
     return nearest !== null && Math.abs(nearest - e.at) <= PEAK_SNAP_SEC ? { ...e, at: nearest } : e
   })
@@ -287,7 +299,7 @@ export const VIDEO_SOUND_RULES = [
   'For map footage: subdrop = the camera plunging into a fast zoom or a big reveal. scan = a neon line or border drawing itself, or a scanning sweep. beep = a pin, icon or marker appearing on the map.',
   'Return only clear physical events you can see change between frames. thud = a body or heavy object hits something or lands. burst = an explosion or something breaking apart. splash = liquid hit. puff = a cloud of dust or smoke appears. stars = sparkle or magic. ring = a bell or a metal strike. creak = a door, lid or old wood moving. whoosh = a fast swing, leap, fly-by or sudden camera sweep. flash = lightning or a bright flash. shock = a character suddenly startled. pop = an object suddenly appearing. tick = a small click, such as a switch or button.',
   'at is the moment of contact or the first frame of the change. Prefer a motionPeaks value when one fits the event.',
-  'Use at most one sound every 0.4 seconds. Give nothing to talking, breathing, gentle gestures, slow walking, drifting camera moves or ambient motion. An empty list is the right answer for a calm video.'
+  'Use at most one sound every 0.4 seconds. Give no event sound to talking, breathing, gentle gestures, slow walking, drifting camera moves or ambient motion. With no ambience bed offered, an empty list is the right answer for a calm video.'
 ].join(' ')
 
 // local: Flow's manual route and the user's own clips arrive as imports; a reference video never plays on the timeline.
@@ -455,6 +467,15 @@ export function allSoundEffects(editor: Pick<EditorSettings, 'soundEffects' | 'm
         const seen = used.get(key) ?? 0
         used.set(key, seen + 1)
         const baseMs = Math.round(clipStart + inClip)
+        if (isAmbientSound(cue.kind)) {
+          const durationMs = Math.round(Math.min(sound.durationMs!, played.toMs - inClip))
+          if (durationMs > 0) derived.push({
+            id: `auto:${key}${seen ? `~${seen}` : ''}`, assetId: sound.id, startMs: Math.max(0, baseMs + (edit?.shiftMs ?? 0)), inMs: edit?.inMs ?? 0,
+            durationMs: edit?.durationMs ?? durationMs, volumeDb: edit?.volumeDb ?? VOLUME_DB[cue.kind],
+            fadeInMs: edit?.fadeInMs ?? Math.min(AMBIENT_FADE_IN_MS, durationMs / 4), fadeOutMs: edit?.fadeOutMs ?? Math.min(AMBIENT_FADE_OUT_MS, durationMs / 3), auto: { key, baseMs }
+          })
+          continue
+        }
         derived.push({
           // The same file can play twice (two clips sharing it); ids must still be unique on the track.
           id: `auto:${key}${seen ? `~${seen}` : ''}`,

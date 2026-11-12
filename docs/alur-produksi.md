@@ -390,6 +390,16 @@ manual). Adegan yang kata-katanya berubah hanya dihitung dan tetap perlu rekam u
   potongan tetap bersambung tanpa jeda sunyi.
 - **ElevenLabs**: per bagian maksimal 2.400 karakter (`ELEVEN_PART_CHARS`), dengan `previous_text`/`next_text`
   agar intonasi bersambung. Waktu per kata datang dari API (alignment).
+- **Gaya baca dan kecepatan** (langkah Ide, di bawah *Suara narator*; `shared/speech.ts`):
+  - `editor.voiceStyle` (`VOICE_STYLES`: Natural, Mendongeng, Bersemangat) dikirim ke Gemini sebagai
+    `speechMetadata.style`. Natural adalah gaya lama, jadi proyek lama tidak berubah. ElevenLabs tidak punya kontrol ini.
+  - `editor.voicePace` (`VOICE_PACES`: 1, 1,1, 1,2) mempercepat rekaman dengan FFmpeg `atempo` (`speedUp` di
+    `services/audio.ts`), sehingga nada suara tidak berubah. Rekaman dipercepat **sebelum** deteksi jeda dan Whisper,
+    dan waktu kata ElevenLabs dibagi dengan kecepatannya. Dengan begitu, potongan dan caption diukur pada file yang
+    benar-benar diputar, dan pratinjau serta ekspor memakai file yang sama. Rekam ulang per klip (`generateClipTts`)
+    memakai gaya dan kecepatan yang sama.
+  - Batasnya 1,2 karena di atas itu suara mulai terdengar seperti mesin. Kedua pengaturan ikut tersimpan di preset
+    channel dan ikut terbawa ke proyek Shorts.
 - **Titik potong antar-adegan**:
   - dengan Whisper: `cutsFromWords` (`cuts.ts`) memotong di jeda yang tumpang-tindih dengan celah antara kata
     terakhir satu adegan dan kata pertama adegan berikutnya, tidak pernah di tengah kata;

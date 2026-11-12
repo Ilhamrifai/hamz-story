@@ -306,34 +306,18 @@ export const HIKMAH_SCRIPT_RULES = [
 /** The art direction of the explainer style; the parable and its object come from the chosen hadith. */
 export const HIKMAH_DIRECTION = 'Original calm devotional motion design for Islamic parable reminders, drawn like a small storybook world in depth rather than one object on a gradient. One parable object stays on screen from the first to the last frame and carries every beat, like one continuous shot, inside a staged place that fits it (a room by a window, a courtyard, a hillside, a night street): a sky, far land kept soft, a middle set, the object, and now and then a foreground element close to the lens. Ink-outlined cel shapes: flat saturated fills, one violet-blue shadow side, a thin warm rim on the lit edge, near-black outlines of steady weight; deep darks and bright highlights, never grey or muddy. A warm key light from one side with pools and shafts of light that also tint the object. The world always breathes (drifting light, gentle waves, slow dust or stars). The light follows the story: warm dusk for the hook, deeper and cooler as it develops, night blue with one warm lamp for the hadith, soft dawn gold for the closing; every change has a visible trigger (the sun setting, a lamp lit, the camera moving). Each sentence is shown literally by a prop, a hand action or a change in that world. Short two-line headlines at the top, cream then gold. No human faces: hands, objects, nature and faceless figures only. No logos, no creator identity.'
 
-/** Bang Motion's anti-slideshow laws (MIT, bangtutorial/bang-motion), rewritten for the Canvas renderer. */
-export const HIKMAH_CRAFT_RULES = [
-  'This is video, not slides. Never swap whole screens by fading one composition out and the next in. The picture changes because the camera moves to another part of the same world, the parable object changes state, or the light changes.',
-  'One visual thread: the parable object never disappears. New information is a new state or action of that object or of things around it; anything else the narration names appears around it, then leaves.',
-  'At most two text tiers at once: one headline of at most 4 words per line, and one small label. The hadith card counts as an object, not a text tier.',
-  'Every second moves: breathing light, drifting particles, waves or clouds in the background, not only a slow zoom.',
-  'Shot sizes, not breathing: when nothing big happens, move the camera close to the element the narration is about (medium close-up, close-up) and back out to wide on the next beat.',
-  'Entrances are quick (0.3 to 0.5 s, ease-out) and exits quicker; text rises from a mask or with a short directional blur. Under text the background stays below 25% or above 80% luminance.',
-  'Never draw a prophet, a companion, an angel, or any person a parable stands for, and no human faces at all. Ordinary people may appear only as faceless figures: seen from behind, as a silhouette at a distance, or as hands.',
-  // Learned from studying a well-made animated-shorts workflow: a lit world in depth, literal props, held cameras that glide,
-  // and effects tied to words are what keep a narrated short from reading as a template.
-  'Show every sentence literally. Each spoken idea becomes a concrete prop, a hand action or a change in the world next to the parable object (a lamp dims, a door opens, a cup is set down, a phone lights up only when the narration names it), never an abstract icon floating in empty space.',
-  'Build the world in depth with kit.view: a sky layer (depth about 0.1), far land blurred a little (about 0.4, blur 4 to 8), the set and the parable object (1), and in about a third of the section a foreground element at the frame edge (about 1.4: a branch, a window frame, a curtain). Draw solid things with kit.shape so they get ink, a shadow side and a rim; lit areas get kit.glow pools and kit.shaft beams.',
-  'Camera with kit.cam: it holds most of the time with a slow creep in, and glides (0.6 to 1.3 s) to the part of the world the narration moves to; to reach a new subject, follow something that travels (a drop, a light, a bird, a leaf) instead of fading. Use a 4 to 5 degree roll for tension and a kick on an impact word, sparingly.',
-  'Effects land on words with kit.fx, at most one per sentence: sparkle on a realization, ring when the hadith card arrives, puff when something is set down, lines for emphasis. In this style they are tied to meaning, so they are not decorative particles.',
-  'Color: saturated and lit, with deep darks in the shadows and bright highlights; finish the world with kit.grade() before drawing headlines and the hadith card, so text stays clean.'
-].join('\n')
-
 export const HIKMAH_KIT_RULES = [
   'A helper object `kit` and a constant `HADITH` (or null) already exist in scope; do not define them again. Prefer the kit to hand-written equivalents:',
   'kit.colors {night, deep, teal, dusk, gold, cream, ink}; kit.seg(a, b) is progress 0..1 of t between seconds a and b; kit.ease.out/inOut/back(p); kit.lerp(a, b, p); kit.clamp(v);',
-  'kit.text(str, x, y, {size, weight: "bold"|"semi"|"medium", color, align, maxWidth}) draws one line shrunk to fit; kit.headline(top, bottom, x, y, {size, start, end}) draws a two-line headline (top cream, bottom gold) that rises in at second start and leaves at second end;',
+  'kit.text(str, x, y, {size, weight: "bold"|"semi"|"medium", color, align, maxWidth}) draws one line shrunk to fit; kit.headline(top, bottom, x, y, {size, start, end}) draws a two-line headline (top cream, bottom gold, or colors: [top, bottom] on light paper) that rises in at second start and leaves at second end;',
   'kit.hadith(p, {y, reveal, label}) draws the hadith card centred at height y: the exact Arabic, the exact translation and the reference. p (0..1) fades it in and out; reveal (0..1) lights up the translation word by word, so set it to the progress through the spoken quote.',
   'Show the hadith ONLY through kit.hadith, and only in a section whose narration quotes it; follow narrationCues so the card is fully in before the quote starts and leaves after it. Never write, retype, paraphrase or translate hadith text yourself and never invent a reference. When HADITH is null, never show a card.',
-  'These fonts are loaded: "Amiri" (Arabic) and "Poppins" at 500, 600 and 800. Use no others.',
+  'These fonts are loaded: "Amiri" (Arabic), "Poppins" at 500, 600 and 800, "Permanent Marker" (handwritten notes) and "DM Serif Display" (vintage serif headings). Use no others. kit.text and kit.headline take font: "marker" or "serif" to use the last two.',
   'World helpers (all deterministic, no Math.random): kit.rnd(i) gives a stable 0..1 number for index i. kit.sky(top, horizon, {at, stars, sun:[x,y,r]}) fills the sky. kit.cam(keys, {kicks, punch, creep}) takes keys [{at, x, y, zoom, roll, glide}] (x, y is the point of the world at the frame centre, default w/2, h/2; roll in degrees; glide in seconds, default 0.9) and returns the camera for this frame; call it once per frame. kit.view(camera, depth, () => { ...draw in world coordinates... }, {blur}) draws one layer with parallax: depth 0 stays fixed, 1 moves with the camera, above 1 is foreground; fast glides blur on their own.',
   'kit.shape(path, fill, {light:[dx,dy], shade, shadow, rim, ink, line, box}) draws a cel-shaded solid: path is a function that only adds subpaths with ctx.moveTo, lineTo, arc, ellipse, roundRect or curves, never beginPath, fill or stroke; light is the direction toward the light (default [-0.55,-0.85], top left); box [x,y,w,h] adds a steady painted texture; ink:false for soft things like clouds. kit.glow(x, y, radius, color, alpha) is a light pool or bloom; kit.shaft(x, y, angleDeg, length, width, color, alpha) is a beam of light, 0 degrees pointing down. kit.fx(kind, x, y, p, {size, color, count}) with kind "sparkle", "ring", "puff" or "lines" plays one effect as p goes 0..1 (use kit.seg(start, start + 0.5)). kit.grade({saturate, contrast, vignette}) finishes the world.',
-  'Frame order: camera, sky and layers through kit.view, kit.grade(), then kit.headline, labels and kit.hadith in screen space outside any view.'
+  'Line and paper helpers (for the chalk, neon and paper looks): kit.board({center, edge}) paints a dark chalkboard over the whole screen with drifting dust; call it first, outside any view. kit.stroke(path, {kind: "chalk"|"neon"|"pen", color, width, p, len, alpha}) draws lines: path is either an array of points [[x,y],...] (one polyline, its length is measured) or a function that only adds subpaths like kit.shape (then pass len, the rough length of its longest subpath in px; all its subpaths draw on together); p (0..1) draws the line on progressively along its length. kit.figure(x, y, height, {pose: "stand"|"point"|"reach"|"raise"|"walk", facing: 1|-1, dress, kind, color, p, alpha}) draws a faceless stick figure whose feet stand on y, drawing on part by part as p goes 0..1, and returns {hand: [x,y], head: [x,y]} so a held prop can follow the front hand. kit.paper(path, fill, {lift, box, border, borderColor}) draws a matte cut-paper sheet with a soft shadow lift px below it; box [x,y,w,h] adds the light falloff; border (px) adds a white sticker edge for cutouts.',
+  'Paper helpers (for the collage and vintage looks): kit.paperBg({color, stain, stains, fibers}) fills the whole view with textured paper in world coordinates, so call it first inside the camera view (depth 1) and the paper moves with the camera. kit.hatch(path, {gap, angle, cross, color, alpha, box, p}) shades the inside of a path with engraving lines (box [x,y,w,h] is the area to cover, p draws the lines on progressively). kit.pill(text, x, y, {color, textColor, size, font, tilt, p}) pops a coloured rounded label in. kit.highlight(x, y, width, height, p, color) swipes a translucent marker highlight from left to right behind words.',
+  'Frame order: board or sky and layers (through kit.view where the look uses depth), kit.grade(), then kit.headline, labels and kit.hadith in screen space outside any view.'
 ].join('\n')
 
 /** Runs in the render sandbox before the generated body; plain JavaScript because it ships as a string. */
@@ -344,14 +328,14 @@ const lerp=(a,b,p)=>a+(b-a)*p;
 const seg=(a,b)=>b<=a?(t>=a?1:0):clamp((t-a)/(b-a));
 const ease={out:p=>1-Math.pow(1-p,3),inOut:p=>p<.5?4*p*p*p:1-Math.pow(-2*p+2,3)/2,back:p=>{const c=1.70158;return 1+(c+1)*Math.pow(p-1,3)+c*Math.pow(p-1,2)}};
 const U=Math.min(w,h);
-const font=(name,size)=>name==='arabic'?size+'px Amiri':(name==='bold'?'800 ':name==='semi'?'600 ':'500 ')+size+'px Poppins';
+const font=(name,size)=>name==='arabic'?size+'px Amiri':name==='marker'?size+'px "Permanent Marker"':name==='serif'?size+'px "DM Serif Display"':(name==='bold'?'800 ':name==='semi'?'600 ':'500 ')+size+'px Poppins';
 const lines=(s,name,size,max)=>{ctx.font=font(name,size);const out=[];let cur='';for(const word of String(s).split(/\\s+/).filter(Boolean)){const next=cur?cur+' '+word:word;if(cur&&ctx.measureText(next).width>max){out.push(cur);cur=word}else cur=next}if(cur)out.push(cur);return out};
 const fit=(s,name,size,max,most)=>{let z=size,l=lines(s,name,z,max);while(l.length>most&&z>U*.018){z*=.93;l=lines(s,name,z,max)}return{size:z,lines:l}};
-const text=(s,x,y,o={})=>{const name=o.weight||'semi';let z=o.size||U*.045;const max=o.maxWidth||w*.86;ctx.save();ctx.font=font(name,z);const m=ctx.measureText(String(s)).width;if(m>max){z*=max/m;ctx.font=font(name,z)}
+const text=(s,x,y,o={})=>{const name=o.font||o.weight||'semi';let z=o.size||U*.045;const max=o.maxWidth||w*.86;ctx.save();ctx.font=font(name,z);const m=ctx.measureText(String(s)).width;if(m>max){z*=max/m;ctx.font=font(name,z)}
 ctx.textAlign=o.align||'center';ctx.textBaseline='alphabetic';ctx.fillStyle=o.color||colors.cream;ctx.fillText(String(s),x,y);ctx.restore();return{size:z}};
 const headline=(top,bottom,x,y,o={})=>{const z=o.size||U*.075,start=o.start||0;const p=ease.out(seg(start,start+.45));const q=o.end==null?1:1-ease.inOut(seg(o.end,o.end+.3));if(p*q<=0)return;
 ctx.save();ctx.globalAlpha=p*q;ctx.textAlign='center';ctx.textBaseline='alphabetic';ctx.shadowColor='rgba(0,0,0,.35)';ctx.shadowBlur=U*.02;ctx.shadowOffsetY=U*.006;
-[[top,colors.cream],[bottom,colors.gold]].forEach(([s,c],i)=>{if(!s)return;const r=fit(s,'bold',z,w*.86,1);ctx.font=font('bold',r.size);ctx.fillStyle=c;ctx.fillText(r.lines[0],x,y+i*z*1.1+(1-p)*z*.6)});ctx.restore()};
+const cs=o.colors||[colors.cream,colors.gold],fn=o.font||'bold';if(o.colors)ctx.shadowColor='rgba(0,0,0,0)';[[top,cs[0]],[bottom,cs[1]]].forEach(([s,c],i)=>{if(!s)return;const r=fit(s,fn,z,w*.86,1);ctx.font=font(fn,r.size);ctx.fillStyle=c;ctx.fillText(r.lines[0],x,y+i*z*1.1+(1-p)*z*.6)});ctx.restore()};
 const hadith=(p,o={})=>{if(!HADITH)return;p=clamp(p);if(p<=0)return;
 const cw=Math.min(w*.88,U*1.1),x=w/2-cw/2,pad=cw*.07,inner=cw-pad*2,label=U*.022;
 let s=1,ar,tr,arLH,trLH,ch;
@@ -401,7 +385,53 @@ ctx.restore()};
 const grade=(o={})=>{ctx.save();ctx.setTransform(1,0,0,1,0,0);ctx.globalAlpha=1;ctx.globalCompositeOperation='source-over';
 if(o.saturate!==0){ctx.filter='saturate('+(o.saturate||1.15)+') contrast('+(o.contrast||1.05)+')';ctx.drawImage(ctx.canvas,0,0);ctx.filter='none'}
 const v=ctx.createRadialGradient(w/2,h*.45,U*.42,w/2,h*.45,Math.hypot(w,h)*.62);v.addColorStop(0,'rgba(12,8,30,0)');v.addColorStop(1,'rgba(12,8,30,'+(o.vignette==null?.38:o.vignette)+')');ctx.fillStyle=v;ctx.fillRect(0,0,w,h);ctx.restore()};
-return{colors,clamp,lerp,seg,ease,rnd,text,headline,hadith,cam,view,shape,glow,shaft,sky,fx,grade}})();`
+const plen=pts=>{let L=0;for(let i=1;i<pts.length;i++)L+=Math.hypot(pts[i][0]-pts[i-1][0],pts[i][1]-pts[i-1][1]);return L};
+const stroke=(path,o={})=>{const p=o.p==null?1:clamp(o.p);if(p<=0||!path)return;const arr=Array.isArray(path);if(arr&&path.length<2)return;const kind=o.kind||'chalk',c=o.color||(kind==='neon'?'#4FE3FF':kind==='pen'?colors.ink:'#EDEBE4'),lw=o.width||U*(kind==='neon'?.0042:.0048);
+const L=arr?plen(path):(o.len||U*2.5);const trace=()=>{if(arr){ctx.moveTo(path[0][0],path[0][1]);for(let i=1;i<path.length;i++)ctx.lineTo(path[i][0],path[i][1])}else path()};
+ctx.save();ctx.lineCap='round';ctx.lineJoin='round';ctx.globalAlpha=o.alpha==null?1:clamp(o.alpha);const reveal=()=>{if(p<1)ctx.setLineDash([L*p+.01,L*2+1]);else ctx.setLineDash([])};
+if(kind==='neon'){const f=.9+.1*Math.sin(t*3+L*.01);ctx.shadowColor=c;ctx.shadowBlur=lw*6*f;ctx.strokeStyle=c;ctx.lineWidth=lw*2.4;reveal();ctx.beginPath();trace();ctx.stroke();ctx.shadowBlur=lw*2;ctx.strokeStyle='rgba(255,255,255,.92)';ctx.lineWidth=lw*.8;ctx.beginPath();trace();ctx.stroke()}
+else if(kind==='chalk'){const b=Math.floor(t*8),j=(i)=>(rnd(b*7+i)-.5)*lw*.35;for(const[dx,dy,wf,a]of[[0,0,1,.82],[.55,-.45,.6,.42],[-.5,.5,.45,.32]]){ctx.save();ctx.translate(dx*lw+j(1),dy*lw+j(2));ctx.globalAlpha*=a;ctx.strokeStyle=c;ctx.lineWidth=lw*wf;reveal();ctx.beginPath();trace();ctx.stroke();ctx.restore()}
+if(p>=1){ctx.save();ctx.globalCompositeOperation='destination-out';ctx.globalAlpha*=.35;ctx.lineWidth=lw*.5;ctx.setLineDash([lw*.6,lw*2.6]);ctx.lineDashOffset=rnd(L)*lw*3;ctx.strokeStyle='#000';ctx.beginPath();trace();ctx.stroke();ctx.restore()}}
+else{ctx.strokeStyle=c;ctx.lineWidth=lw;reveal();ctx.beginPath();trace();ctx.stroke()}
+ctx.restore()};
+const board=(o={})=>{ctx.save();ctx.setTransform(1,0,0,1,0,0);ctx.globalAlpha=1;ctx.globalCompositeOperation='source-over';const g=ctx.createRadialGradient(w/2,h*.42,U*.05,w/2,h*.45,Math.hypot(w,h)*.62);g.addColorStop(0,o.center||'#2B2E31');g.addColorStop(1,o.edge||'#0C0D0F');ctx.fillStyle=g;ctx.fillRect(0,0,w,h);
+ctx.filter='blur('+(U*.012).toFixed(1)+'px)';ctx.fillStyle='#FFFFFF';for(let i=0;i<14;i++){ctx.globalAlpha=.012+.02*rnd(i+300);ctx.beginPath();ctx.ellipse(rnd(i+200)*w,rnd(i+210)*h,w*(.18+.3*rnd(i+220)),h*(.004+.008*rnd(i+230)),(rnd(i+240)-.5)*.12,0,Math.PI*2);ctx.fill()}ctx.filter='none';
+for(let i=0;i<70;i++){ctx.globalAlpha=(.12+.3*rnd(i+400))*(.6+.4*Math.sin(t*1.5+i));const y=((rnd(i+600)*h-t*U*.006*(1+rnd(i+700)))%h+h)%h;ctx.fillRect(rnd(i+500)*w,y,U*.0016,U*.0016)}ctx.restore()};
+const figure=(x,y,H,o={})=>{const f=o.facing===-1?-1:1,pose=o.pose||'stand',p=o.p==null?1:clamp(o.p),k={kind:o.kind||'chalk',color:o.color,alpha:o.alpha,width:o.width};
+const sw=pose==='walk'?Math.sin(t*5+x*.013):0,hr=H*.075,hy=y-H*.9,neck=y-H*.8,sh=y-H*.74,waist=y-H*.58,hip=y-H*.44;
+const head=[];for(let i=0;i<=24;i++){const a=-Math.PI/2+i/24*Math.PI*2;head.push([x+Math.cos(a)*hr,hy+Math.sin(a)*hr])}
+const down=s=>[x+s*H*.13,y-H*.44],front=pose==='point'?[x+f*H*.36,sh-H*.01]:pose==='reach'?[x+f*H*.3,sh+H*.13]:pose==='raise'?[x+f*H*.17,y-H*1.05]:pose==='walk'?[x+f*H*.12*sw,y-H*.45]:down(f),back=pose==='raise'?[x-f*H*.17,y-H*1.05]:pose==='walk'?[x-f*H*.12*sw,y-H*.45]:down(-f);
+const elbow=(e)=>[(x+e[0])/2,(sh+e[1])/2+H*.02];
+const parts=[head,[[x,neck],[x,o.dress?waist:hip]]];
+if(o.dress){parts.push([[x-H*.03,waist],[x-H*.14,y-H*.16],[x+H*.14,y-H*.16],[x+H*.03,waist]]);parts.push([[x-H*.05,y-H*.16],[x-H*.05-sw*H*.04,y]]);parts.push([[x+H*.05,y-H*.16],[x+H*.05+sw*H*.04,y]])}
+else{parts.push([[x,hip],[x-H*.1-sw*H*.08,y]]);parts.push([[x,hip],[x+H*.1+sw*H*.08,y]])}
+parts.push([[x,sh],elbow(back),back]);parts.push([[x,sh],elbow(front),front]);
+const n=parts.length;parts.forEach((part,i)=>stroke(part,{...k,p:clamp(p*n-i)}));return{hand:front,head:[x,hy]}};
+const paper=(path,fill,o={})=>{const lift=o.lift==null?U*.012:o.lift;ctx.save();ctx.shadowColor='rgba(8,6,18,.45)';ctx.shadowBlur=lift*2.2;ctx.shadowOffsetX=lift*.25;ctx.shadowOffsetY=lift*.9;
+if(o.border){ctx.beginPath();path();ctx.lineJoin='round';ctx.lineWidth=o.border*2;ctx.strokeStyle=o.borderColor||'#FFFDF7';ctx.stroke();ctx.shadowColor='rgba(0,0,0,0)'}
+ctx.beginPath();path();ctx.fillStyle=fill;ctx.fill();ctx.shadowColor='rgba(0,0,0,0)';ctx.save();ctx.clip();
+if(o.box){const[bx,by,bw,bh]=o.box;const g=ctx.createLinearGradient(0,by,0,by+bh);g.addColorStop(0,'rgba(255,255,255,.10)');g.addColorStop(1,'rgba(0,0,0,.12)');ctx.fillStyle=g;ctx.fillRect(bx,by,bw,bh);
+for(let i=0;i<40;i++){ctx.globalAlpha=.05;ctx.fillStyle=i%2?'#FFFFFF':'#000000';ctx.fillRect(bx+rnd(i+800)*bw,by+rnd(i+900)*bh,U*.003,U*.003)}}
+ctx.restore();ctx.restore()};
+const paperBg=(o={})=>{const base=o.color||'#F3E9D2';ctx.save();ctx.beginPath();cover();ctx.fillStyle=base;ctx.fill();ctx.clip();
+for(let i=0;i<(o.stains==null?7:o.stains);i++){const x=(rnd(i+1000)*3-1)*w,y=(rnd(i+1010)*3-1)*h,r=U*(.25+.45*rnd(i+1020));ctx.globalAlpha=.08;const g=ctx.createRadialGradient(x,y,0,x,y,r);g.addColorStop(0,o.stain||'#C9A66B');g.addColorStop(1,'rgba(0,0,0,0)');ctx.fillStyle=g;ctx.fillRect(x-r,y-r,r*2,r*2)}
+for(let i=0;i<900;i++){ctx.globalAlpha=.05+.08*rnd(i+1100);ctx.fillStyle=i%3?'#5A4632':'#FFFFFF';ctx.fillRect((rnd(i+1200)*3-1)*w,(rnd(i+1300)*3-1)*h,U*.0025,U*.0025)}
+if(o.fibers){ctx.strokeStyle='#6B5235';ctx.lineWidth=U*.0012;for(let i=0;i<160;i++){ctx.globalAlpha=.06;const x=(rnd(i+1400)*3-1)*w,y=(rnd(i+1500)*3-1)*h,a=rnd(i+1600)*Math.PI;ctx.beginPath();ctx.moveTo(x,y);ctx.quadraticCurveTo(x+Math.cos(a)*U*.02,y+Math.sin(a)*U*.03,x+Math.cos(a)*U*.05,y+Math.sin(a)*U*.05);ctx.stroke()}}
+ctx.restore()};
+const hatch=(path,o={})=>{const p=o.p==null?1:clamp(o.p);if(p<=0)return;const gap=o.gap||U*.009,a=(o.angle==null?-35:o.angle)*Math.PI/180,[bx,by,bw,bh]=o.box||[0,0,w,h],cx=bx+bw/2,cy=by+bh/2,R=Math.hypot(bw,bh)/2;
+ctx.save();ctx.beginPath();path();ctx.clip();ctx.strokeStyle=o.color||'#3B2A1A';ctx.lineWidth=o.width||U*.0014;ctx.globalAlpha=o.alpha==null?.7:o.alpha;ctx.translate(cx,cy);ctx.rotate(a);const n=Math.ceil(R*2/gap);ctx.beginPath();
+for(let i=0;i<n*p;i++){const y=-R+i*gap;ctx.moveTo(-R,y);ctx.lineTo(R,y);if(o.cross&&i%2===0){ctx.moveTo(y,-R);ctx.lineTo(y,R)}}ctx.stroke();ctx.restore()};
+const pill=(s,x,y,o={})=>{const p=o.p==null?1:clamp(o.p);if(p<=0)return;const z=o.size||U*.04;ctx.save();ctx.font=font(o.font||'bold',z);const tw=ctx.measureText(String(s)).width,pw=tw+z*1.1,ph=z*1.55,k=.6+.4*ease.back(p);
+ctx.translate(x,y);ctx.rotate((o.tilt==null?-2:o.tilt)*Math.PI/180);ctx.scale(k,k);ctx.globalAlpha=Math.min(1,p*2);ctx.fillStyle=o.color||'#F28C38';ctx.beginPath();ctx.roundRect(-pw/2,-ph/2,pw,ph,ph/2);ctx.fill();
+ctx.fillStyle=o.textColor||'#FFFDF7';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(String(s),0,z*.06);ctx.restore()};
+const highlight=(x,y,wd,ht,p,color)=>{p=clamp(p);if(p<=0)return;ctx.save();ctx.globalCompositeOperation='multiply';ctx.globalAlpha=.55;ctx.fillStyle=color||'#F4D35E';ctx.beginPath();ctx.moveTo(x,y+ht*.12);ctx.lineTo(x+wd*p,y);ctx.lineTo(x+wd*p,y+ht*.9);ctx.lineTo(x,y+ht);ctx.closePath();ctx.fill();ctx.restore()};
+return{colors,clamp,lerp,seg,ease,rnd,text,headline,hadith,cam,view,shape,glow,shaft,sky,fx,grade,stroke,board,figure,paper,paperBg,hatch,pill,highlight}})();`
+
+/** The body a Hikmah render was made from, or null when the code was not wrapped by hikmahCode. */
+export function hikmahBody(code: string): string | null {
+  const at = code.indexOf(`${KIT}\n{\n`)
+  return at >= 0 && code.endsWith('\n}') ? code.slice(at + KIT.length + 3, -2) : null
+}
 
 /** The block scope lets generated code name its own locals freely without breaking the kit. */
 export function hikmahCode(body: string, hadith: Hadith | undefined): string {
@@ -414,7 +444,10 @@ export const HIKMAH_FONTS = [
   { family: 'Amiri', weight: '400', file: 'Amiri-Regular.ttf' },
   { family: 'Poppins', weight: '800', file: 'Poppins-ExtraBold.ttf' },
   { family: 'Poppins', weight: '600', file: 'Poppins-SemiBold.ttf' },
-  { family: 'Poppins', weight: '500', file: 'Poppins-Medium.ttf' }
+  { family: 'Poppins', weight: '500', file: 'Poppins-Medium.ttf' },
+  // For the collage (handwritten notes) and vintage (serif headings) looks.
+  { family: 'Permanent Marker', weight: '400', file: 'PermanentMarker-Regular.ttf' },
+  { family: 'DM Serif Display', weight: '400', file: 'DMSerifDisplay-Regular.ttf' }
 ] as const
 
 /** Lower-case words only: voice tags, punctuation and spacing do not count when texts are compared. */

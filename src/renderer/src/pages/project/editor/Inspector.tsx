@@ -16,6 +16,7 @@ import { CAMERA_PRESETS, MOTION_STRENGTHS, isFocusPreset } from '@shared/motion'
 import { geminiVoiceName } from '@shared/models'
 import { narrationChange } from '@shared/narrationSync'
 import { voiceSpan } from '@shared/timeline'
+import { allowsCodeAnimation } from '@shared/videoCreative'
 import { VOICE_FX, getVoiceFx } from '@shared/voiceFx'
 import { MUSIC_MOODS, type MusicMood } from '@shared/musicMoods'
 import type { Asset, CaptionPosition, Clip, WordTiming } from '@shared/types'
@@ -108,7 +109,7 @@ function ClipTab({ clip, index }: { clip: Clip; index: number }) {
           ) : (
             <p className="text-[13px] text-ink-2">Video belum dibuat. Sampai video siap, pratinjau memakai gambar diam.</p>
           )}
-          {video?.provider === 'animation' && <AnimationMaker clipId={clip.id} />}
+          {video?.provider === 'animation' && allowsCodeAnimation(project?.editor) && <AnimationMaker clipId={clip.id} />}
           <div className="flex flex-wrap gap-2">
             <Button
               size="sm"

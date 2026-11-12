@@ -34,10 +34,12 @@ import {
   Trophy,
   Upload,
   Volume2,
+  Wand2,
   Workflow
 } from 'lucide-react'
 import { gflowDuration, gflowModel } from '@shared/gflow'
 import { storyboardReviewKey } from '@shared/storyboardReview'
+import { allowsCodeAnimation } from '@shared/videoCreative'
 import { StoryboardReviewDialog } from './ReviewTools'
 import { VISUAL_LAYOUTS, textLabels, type VisualLayout } from '@shared/layouts'
 import { effectiveResolution, fitDuration, getImageModel, getVideoModel } from '@shared/higgsfield'
@@ -170,32 +172,35 @@ function MotionPreview({ clip, pictures }: { clip: Clip; pictures: (ShotSpan & {
 
   return (
     <>
-      {pictures.map((p, i) =>
-        !p.asset ? null : p.videoAssetId ? (
-          <video
-            key={`${i}-${p.assetId}`}
-            ref={(el) => {
-              imgs.current[i] = el
-            }}
-            src={p.asset.url}
-            muted
-            playsInline
-            preload="auto"
-            className="absolute inset-0 size-full object-cover"
-          />
-        ) : (
-          <img
-            key={`${i}-${p.assetId}`}
-            ref={(el) => {
-              imgs.current[i] = el
-            }}
-            src={p.asset.url}
-            alt=""
-            draggable={false}
-            className="absolute inset-0 size-full object-cover will-change-transform"
-          />
-        )
-      )}
+      {/* The pictures swap z-index while they cross-fade; isolating them keeps that from covering the controls above. */}
+      <div className="absolute inset-0 isolate">
+        {pictures.map((p, i) =>
+          !p.asset ? null : p.videoAssetId ? (
+            <video
+              key={`${i}-${p.assetId}`}
+              ref={(el) => {
+                imgs.current[i] = el
+              }}
+              src={p.asset.url}
+              muted
+              playsInline
+              preload="auto"
+              className="absolute inset-0 size-full object-cover"
+            />
+          ) : (
+            <img
+              key={`${i}-${p.assetId}`}
+              ref={(el) => {
+                imgs.current[i] = el
+              }}
+              src={p.asset.url}
+              alt=""
+              draggable={false}
+              className="absolute inset-0 size-full object-cover will-change-transform"
+            />
+          )
+        )}
+      </div>
       <button
         type="button"
         aria-pressed={playing}
@@ -297,7 +302,7 @@ function ShotMotion({ clip, shot, n, span }: { clip: Clip; shot: ClipShot; n: nu
     <>
       <MotionAdvisor key={`${clip.id}:${shot.id}`} clipId={clip.id} shotId={shot.id} />
       <MotionCards value={shot.motionType} onChange={(v) => set({ motionType: v })} />
-      {shot.motionType === 'camera' && <AnimationMaker key={shot.id} clipId={clip.id} shotId={shot.id} />}
+      {shot.motionType === 'camera' && allowsCodeAnimation(project?.editor) && <AnimationMaker key={shot.id} clipId={clip.id} shotId={shot.id} />}
       {shot.motionType === 'camera' ? (
         <>
           <div className="flex flex-wrap gap-1.5">
@@ -459,7 +464,7 @@ function ClipPanel({ clip, index, total }: { clip: Clip; index: number; total: n
     try {
       await flush()
       load(await window.api.story.creativeVisual(clip.id, layout))
-      toast('success', layout === 'scene' ? 'Visual kembali jadi adegan biasa. Gambarnya sedang dibuat ulang.' : 'Visual kreatif siap. Gambarnya sedang dibuat ulang.')
+      toast('success', layout === 'scene' ? 'Visual kembali jadi adegan biasa. Gambarnya sedang dibuat ulang.' : `Visual kreatif siap. Gambarnya sedang dibuat${image ? ' ulang' : ''}.`)
     } catch (e) {
       toast('error', errorText(e))
     } finally {
@@ -534,10 +539,19 @@ function ClipPanel({ clip, index, total }: { clip: Clip; index: number; total: n
           {!image && !showsVideo && !isRunning(imageJob) && (
             // Wraps to two rows in the narrow 9:16 preview instead of spilling past its edges.
             <div className="absolute inset-x-0 bottom-6 flex flex-wrap justify-center gap-2 px-3">
-              <Button size="sm" variant="accent" icon={<Sparkles className="size-4" />} onClick={() => void run(() => window.api.generate.clipImage(clip.id))}>
+              <Button size="sm" variant="accent" icon={<Sparkles className="size-4" />} disabled={creative} onClick={() => void run(() => window.api.generate.clipImage(clip.id))}>
                 Generate gambar
               </Button>
-              <Button size="sm" icon={<Upload className="size-4" />} onClick={() => void importMedia('image')}>
+              <Button
+                size="sm"
+                icon={<Wand2 className="size-4" />}
+                loading={creative}
+                title="AI memilih tata letak yang paling pas dengan narasi, menulis ulang prompt visualnya, lalu membuat gambarnya."
+                onClick={() => void makeCreative('auto')}
+              >
+                {creative ? `Menyusun visual${creativeElapsed ? ` · ${creativeElapsed}` : ''}` : 'Biar AI pilih'}
+              </Button>
+              <Button size="sm" icon={<Upload className="size-4" />} disabled={creative} onClick={() => void importMedia('image')}>
                 Impor gambar
               </Button>
             </div>
@@ -742,8 +756,8 @@ function ClipPanel({ clip, index, total }: { clip: Clip; index: number; total: n
           <>
           <MotionAdvisor key={`advisor:${clip.id}`} clipId={clip.id} />
           <MotionCards value={clip.motionType} onChange={(v) => updateClip(clip.id, { motionType: v })} />
-          {clip.motionType === 'camera' && <AnimationMaker key={`animation:${clip.id}`} clipId={clip.id} />}
-          {clip.motionType === 'camera' && project.editor.explainer?.style !== 'editorial' && <AnimationMaker key={`editorial:${clip.id}`} clipId={clip.id} editorial />}
+          {clip.motionType === 'camera' && allowsCodeAnimation(project.editor) && <AnimationMaker key={`animation:${clip.id}`} clipId={clip.id} />}
+          {clip.motionType === 'camera' && allowsCodeAnimation(project.editor) && project.editor.explainer?.style !== 'editorial' && <AnimationMaker key={`editorial:${clip.id}`} clipId={clip.id} editorial />}
           {clip.motionType === 'camera' ? (
             <>
               <div className="flex flex-wrap gap-1.5">

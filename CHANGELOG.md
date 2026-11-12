@@ -8,7 +8,41 @@ Cara menaikkan versi ada di [docs/pengembangan.md](docs/pengembangan.md#versi-da
 
 ## [Belum dirilis]
 
+### Diubah
+- **Satu proyek, satu jenis animasi.** Proyek Motion kartun 3D tidak lagi menawarkan Animasi kode dan Motion graphic
+  editorial, dan proyek Motion graphics atau Hikmah tidak lagi menawarkan Motion kartun 3D, supaya klip 2D datar tidak
+  tercampur dengan klip 3D. Proyek cerita biasa tetap bisa memakai keduanya. Aturan ini juga dijaga di proses utama.
+
 ### Ditambahkan
+- **Gaya baca dan kecepatan suara narator.** Di langkah Ide, di bawah Suara narator, pilih gaya baca Gemini
+  (**Natural**, **Mendongeng**, atau **Bersemangat**) dan kecepatan **1×**, **1,1×**, atau **1,2×**. Kecepatan berlaku
+  untuk Gemini dan ElevenLabs dan tidak mengubah nada suara. Caption tetap pas karena waktunya diukur dari suara yang
+  sudah dipercepat. Keduanya berlaku untuk suara yang dibuat sesudah dipilih, dan ikut tersimpan di preset channel.
+- **Ingatan visual antar-klip untuk animasi kode.** Saat membuat ide atau animasi sebuah bagian, AI kini melihat frame
+  tengah dan frame terakhir animasi bagian sebelumnya, frame pertama bagian sesudahnya, dan kode gambar bagian
+  sebelumnya. Benda yang sama (misalnya ransel) digambar dengan bentuk, warna, dan gaya garis yang sama, dan adegan
+  dibuka menyambung dari akhir bagian sebelumnya. Model tanpa dukungan gambar otomatis dicoba ulang tanpa frame.
+- **Pilihan jenis ide dan kepadatan visual di Rekomendasi AI animasi kode.** Pilih jenis ide (Campuran yang
+  direkomendasikan, Diagram unik, Infografis ramai, Perbandingan, Alur perjalanan, Metafora visual, Tipografi +
+  ilustrasi) dan kepadatan visual (Tenang, Seimbang, Ramai). Kepadatan juga dipakai saat animasi dibuat, jadi pilihan
+  Ramai benar-benar menambah ikon, callout, garis penghubung, dan detail latar tanpa menambah teks. Pilihan terakhir
+  diingat untuk bagian dan proyek berikutnya.
+- **Tiga gaya explainer Bang Motion.** Hikmah hadis mendapat **Kolase kartun**, **Sketsa vintage**, dan **Aksi
+  berkelanjutan** (total delapan gaya visual). Motion graphics mendapat **Jurnalisme visual**, **Katalog putih**, dan
+  **Panggung kartun**. Semuanya ditulis ulang untuk animasi kode: tanpa foto asli atau gambar hasil generate, gambar
+  digambar kode dan diberi label ilustrasi. Kit Hikmah mendapat latar kertas, garis arsir ukiran, label pil, stabilo,
+  tepi stiker, serta font Permanent Marker dan DM Serif Display; gaya Motion graphics baru memuat font bawaannya sendiri.
+- **Gaya visual untuk Hikmah hadis.** Saat membuat proyek Hikmah (dan nanti di langkah Ide) kamu bisa memilih lima
+  gaya: **Dunia buku cerita** (gaya lama), **Papan kapur** (garis kapur putih di papan gelap dengan satu cahaya emas),
+  **Garis neon**, **Kertas lapis**, dan **Siluet senja**. Rekomendasi AI dan pembuat animasi kode mengikuti gaya yang
+  dipilih; aturan hadis (kartu dari aplikasi, tanpa wajah, tanpa menggambar Nabi dan sahabat) tetap sama di semua gaya.
+  Kit animasi mendapat helper baru untuk papan kapur, garis kapur/neon yang tergambar bertahap, figur garis tanpa
+  wajah, dan lembar kertas berbayang.
+- **Ide animasi kode kini bercerita dan ingat seluruh video.** Rekomendasi AI di Animasi dari naskah menuliskan
+  **konflik**, **alur cerita**, **suasana**, dan **adegan per detik** (dengan kutipan kata narasi pemicunya) untuk tiap ide,
+  lalu menyusunnya jadi arahan animasi. AI penyusun ide dan pembuat animasi kini membaca naskah semua bagian beserta
+  animasi yang sudah dibuat di bagian lain, jadi cerita, objek, dan warnanya bersambung dan gambar tidak berulang. Ide yang
+  sudah dibuat tetap tersimpan setelah dialog ditutup atau aplikasi dibuka ulang, selama narasinya tidak berubah.
 - **Kritikus AI menilai sinkron narasi dengan waktu kata yang asli.** Sebelumnya kritikus membagi narasi rata sepanjang video,
   padahal animasinya mengikuti waktu kata dari suara narasi, sehingga gerak yang sudah tepat waktu dinilai terlambat. Sekarang setiap
   kalimat narasi diperiksa satu per satu pada frame saat kalimat itu mulai diucapkan (tampil atau belum), dan nilai Sinkron dihitung
@@ -62,6 +96,15 @@ Cara menaikkan versi ada di [docs/pengembangan.md](docs/pengembangan.md#versi-da
 - **Motion kartun 3D**: tab baru di Home dan pilihan di Video kreatif. AI menyusun adegan sebagai data tervalidasi, lalu komputer merender tokoh 2D di dunia 3D bergaris tinta (three.js) tanpa pembuat video AI. Modul tampilan diadaptasi dari claude-animated-shorts (MIT).
 
 ### Diperbaiki
+- **Efek suara otomatis tidak lagi kosong di video yang tenang.** Sebelumnya AI hanya memberi bunyi pada kejadian fisik
+  yang jelas, jadi video seperti tokoh yang menunjuk kapal tidak mendapat bunyi sama sekali. Sekarang, kalau folder
+  perpustakaan **Suasana pelabuhan**, **Ombak kecil**, **Suasana bawah air**, atau **Dengung latar** terisi, tiap video
+  boleh mendapat satu suasana latar yang cocok dengan tempatnya. Suasana itu dimulai di awal klip dan memudar di
+  akhirnya, jadi tidak lagi terbawa ke klip berikutnya. Klik **Periksa ulang semua video** untuk proyek lama.
+- **Animasi kode tidak lagi gagal karena error kecil di kodenya.** Sebelum dirender, kode dicoba digambar tiap setengah
+  detik. Kalau error, AI menerima pesan error aslinya dan memperbaiki kodenya sekali secara otomatis. Radius negatif,
+  titik gradien di luar 0–1, dan nilai tak hingga, yang dulu menggagalkan render, kini dijepit otomatis. Kalau masih
+  gagal, pesan error menyebut detik dan penyebabnya, bukan lagi "Kode animasi gagal dirender".
 - **Animasi kode dengan Claude terbaru tidak lagi terpotong di 16.384 token.** Claude generasi 5 (Sonnet 5.5, Opus 5.5, Haiku 5.5) dan Fable selalu berpikir dulu sebelum menjawab, dan token berpikir itu ikut memakan jatah jawaban, jadi kode animasi yang panjang habis di tengah jalan. Sekarang model-model itu mendapat ruang tambahan untuk berpikir, dan batas jawaban Claude 4 ke atas naik mengikuti kemampuan modelnya. Biaya tetap dihitung dari token yang benar-benar dipakai.
 - **Musik dikecilkan dengan cara yang sama di pratinjau dan ekspor.** Pratinjau menurunkan musik dengan angka tetap saat narasi, sedangkan ekspor memakai kompresor yang kedalamannya mengikuti keras-pelan suara, jadi hasil ekspor bisa berbeda dari yang didengar. Sekarang keduanya memakai satu kurva: turun −9 dB saat narasi, tetap turun di jeda antar kalimat yang kurang dari 1 detik, dan naik pelan setelahnya. Sakelar baru **Kecilkan saat efek suasana** di panel Musik dan dialog ekspor ikut menurunkan musik −7 dB saat suasana pelabuhan, bawah air, angin, hujan, mesin, air deras, ombak kecil, atau dengung diputar, termasuk file perpustakaan yang ditaruh manual. Efek pendek seperti whoosh tidak memicunya.
 - **Prompt Google Flow berbaris banyak tidak lagi terkirim berkali-kali.** Baris baru sebelumnya menekan Enter, sehingga satu klip masak bisa mengirim hingga 8 generasi dari potongan prompt, membuang kredit, dan menyimpan video yang tidak sesuai. Kartu "aktivitas tidak biasa" dari Flow kini langsung menghentikan job dengan pesan yang jelas.

@@ -15,6 +15,8 @@ import { flushShots, plannedSpans } from './ClipShots'
 import { MotionScenePanel } from './MotionScenePanel'
 import { CriticPanel } from './CriticPanel'
 import { withCritique, type Critique } from '@shared/critic'
+import { textHash } from '@shared/hikmahCheck'
+import { ANIMATION_DENSITIES, ANIMATION_IDEA_KINDS, animationDensity, animationIdeaKind } from '@shared/animationIdeas'
 
 const pending = new Set<string>()
 const pendingIdeas = new Set<string>()
@@ -24,7 +26,9 @@ function ideaSource(clipId: string): string {
   const clip = clips.find((c) => c.id === clipId)
   const referenceId = project?.editor.explainer?.referenceVideoAssetId
   return JSON.stringify([project?.id, project?.aspectRatio, project?.language, project?.editor.explainer, clip, clip?.audioAssetId ? assets[clip.audioAssetId]?.meta.words : null,
-    referenceId ? assets[referenceId]?.meta.referenceAnalysis : null])
+    referenceId ? assets[referenceId]?.meta.referenceAnalysis : null,
+    // Appended only when set, so ideas saved before looks existed stay valid for the default look.
+    ...(project?.editor.hikmah?.look ? [project.editor.hikmah.look] : [])])
 }
 
 export function AnimationMaker({ clipId, shotId = null, open: controlledOpen, onOpenChange, hideTrigger = false, editorial: requestEditorial = false }: {
@@ -40,8 +44,17 @@ export function AnimationMaker({ clipId, shotId = null, open: controlledOpen, on
   const [starting, setStarting] = useState(false)
   const [draft, setDraft] = useState<MotionDraft | null>(null)
   const [recommending, setRecommending] = useState(false)
-  const [recommended, setRecommended] = useState<{ source: string; ideas: AnimationIdea[] } | null>(null)
+  const ideasKey = `animation-ideas:${requestEditorial ? 'editorial:' : ''}${clipId}:${shotId ?? 'primary'}`
+  // Ideas cost a model call, so they outlive the dialog and a restart; the hash ties them to the narration they were for.
+  const [recommended, setRecommended] = useState<{ source: string; ideas: AnimationIdea[] } | null>(() => storedIdeas(ideasKey))
   const [ideaError, setIdeaError] = useState<string | null>(null)
+  // A taste, not a per-clip setting: the last kind and density are kept for every section and project.
+  const [ideaOptions, setIdeaOptions] = useState(storedIdeaOptions)
+  const pickIdeaOption = (patch: Partial<typeof ideaOptions>): void => setIdeaOptions((current) => {
+    const next = { ...current, ...patch }
+    try { localStorage.setItem(IDEA_OPTIONS_KEY, JSON.stringify(next)) } catch { /* The choice still applies until the dialog closes. */ }
+    return next
+  })
   const request = useRef(0)
   const [model, setModel] = useState('Penyusun cerita yang aktif')
   const started = useRef<string | null>(null)
@@ -54,7 +67,8 @@ export function AnimationMaker({ clipId, shotId = null, open: controlledOpen, on
   const elapsed = useElapsed(busy)
   const ideaElapsed = useElapsed(recommending)
   const source = ideaSource(clipId)
-  const ideas = recommended?.source === source ? recommended.ideas : []
+  const ideas = recommended?.source === textHash(source) ? recommended.ideas : []
+  const chosen = ideas.find((idea) => idea.direction === direction)
   const span = clip ? plannedSpans(clip, assets).find((s) => s.shotId === shotId) : undefined
   const durationMs = span ? (span.end - span.start) * 1000 : 0
   const currentVideo = shotId === null ? clip?.videoAssetId : clip?.shots.find((s) => s.id === shotId)?.videoAssetId
@@ -80,7 +94,7 @@ export function AnimationMaker({ clipId, shotId = null, open: controlledOpen, on
 
   useEffect(() => {
     setRecommending(false)
-    setRecommended(null)
+    setRecommended(storedIdeas(ideasKey))
     setIdeaError(null)
     return () => { request.current++ }
   }, [clipId, shotId])
@@ -122,7 +136,7 @@ export function AnimationMaker({ clipId, shotId = null, open: controlledOpen, on
       const state = useProject.getState()
       if (state.saveState === 'error') throw new Error(state.saveError ?? 'Perubahan belum tersimpan.')
       if (!await flushShots(clipId)) return
-      const result = await window.api.generate.animation(clipId, direction, shotId, structured ? draft ?? undefined : undefined, requestEditorial || undefined)
+      const result = await window.api.generate.animation(clipId, direction, shotId, structured ? draft ?? undefined : undefined, requestEditorial || undefined, ideaOptions.density)
       started.current = result.id
       // The first job event may arrive before the IPC promise resolves.
       const latest = useProject.getState()
@@ -144,10 +158,12 @@ export function AnimationMaker({ clipId, shotId = null, open: controlledOpen, on
       await useProject.getState().flush()
       if (useProject.getState().saveState === 'error') throw new Error(useProject.getState().saveError ?? 'Perubahan belum tersimpan.')
       if (!await flushShots(clipId)) throw new Error('Arahan gambar belum tersimpan. Coba simpan lagi sebelum meminta rekomendasi.')
-      const result = await window.api.story.animationIdeas(clipId, shotId, requestEditorial || undefined)
+      const result = await window.api.story.animationIdeas(clipId, shotId, requestEditorial || undefined, ideaOptions)
       if (token !== request.current) return
       if (ideaSource(clipId) !== revision) throw new Error('Naskah atau bagian gambar berubah saat AI bekerja. Minta rekomendasi lagi untuk versi terbaru.')
-      setRecommended({ source: revision, ideas: result })
+      const saved = { source: textHash(revision), ideas: result }
+      setRecommended(saved)
+      try { localStorage.setItem(ideasKey, JSON.stringify(saved)) } catch { /* Ideas stay usable for this session. */ }
     } catch (error) {
       if (token === request.current) setIdeaError(errorText(error))
     } finally {
@@ -187,6 +203,18 @@ export function AnimationMaker({ clipId, shotId = null, open: controlledOpen, on
             {recommending ? `Menyusun ide · ${ideaElapsed || '0:00'}` : ideas.length ? 'Cari ide lain' : 'Rekomendasi AI'}
           </Button>
         </div>
+        <div className="mt-2 flex flex-col gap-1.5">
+          <div role="radiogroup" aria-label="Jenis ide animasi" className="flex flex-wrap gap-1.5">
+            {ANIMATION_IDEA_KINDS.map((k) => <IdeaChip key={k.id} label={k.label} note={k.note} on={ideaOptions.kind === k.id} disabled={recommending} onClick={() => pickIdeaOption({ kind: k.id })} />)}
+          </div>
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="text-xs font-semibold text-ink-2">Kepadatan visual</span>
+            <div role="radiogroup" aria-label="Kepadatan visual" className="flex flex-wrap gap-1.5">
+              {ANIMATION_DENSITIES.map((d) => <IdeaChip key={d.id} label={d.label} on={ideaOptions.density === d.id} disabled={recommending || busy} onClick={() => pickIdeaOption({ density: d.id })} />)}
+            </div>
+          </div>
+          <p className="text-xs text-muted">{animationIdeaKind(ideaOptions.kind).note}. Kepadatan juga dipakai saat animasi dibuat{ideaOptions.density === 'rich' ? ': lebih banyak ikon, callout, garis penghubung, dan detail latar, tanpa menambah teks' : ''}.</p>
+        </div>
         {ideas.length > 0 ? <div className="scroll-thin mt-2 grid max-h-40 grid-cols-3 gap-2 overflow-y-auto" aria-label="Rekomendasi animasi kode">
           {ideas.map((idea, i) => <button key={idea.direction} type="button" aria-label={`Pakai ide ${idea.title}`} aria-pressed={direction === idea.direction} disabled={busy || running || recommending}
             onClick={() => setDirection(idea.direction)} title={idea.reason} className={cx('flex min-w-0 flex-col items-start rounded-lg border p-2.5 text-left disabled:opacity-50', direction === idea.direction ? 'border-accent bg-sun-soft' : 'border-line bg-paper hover:border-ink-2')}>
@@ -194,11 +222,12 @@ export function AnimationMaker({ clipId, shotId = null, open: controlledOpen, on
             <span className="mt-1 line-clamp-2 text-[13px] font-semibold leading-snug">{idea.title}</span>
             <span className="mt-1 line-clamp-3 text-xs leading-relaxed text-ink-2">{idea.reason}</span>
           </button>)}
-        </div> : <p className="mt-2 text-xs leading-relaxed text-muted">Minta tiga ide dari naskah dan deskripsi visual. Pilih ide untuk mengisi arahan; rekomendasi memakai kuota model AI.</p>}
+        </div> : <p className="mt-2 text-xs leading-relaxed text-muted">Minta tiga ide lengkap dengan konflik, alur cerita, suasana, dan adegan per detik. AI membaca seluruh naskah dan animasi bagian lain supaya ceritanya nyambung. Pilih ide untuk mengisi arahan; rekomendasi memakai kuota model AI.</p>}
+        {chosen?.scenes?.length ? <IdeaStory idea={chosen} /> : null}
         {ideaError && <p role="alert" className="mt-2 rounded-lg bg-bad-soft px-3 py-2 text-sm text-bad-ink">{ideaError}</p>}
       </div>
       <Field label="Arahan animasi (opsional)">
-        <textarea ref={directionField} aria-label="Arahan animasi" rows={3} maxLength={2000} value={direction} disabled={busy || running}
+        <textarea ref={directionField} aria-label="Arahan animasi" rows={chosen ? 6 : 3} maxLength={2000} value={direction} disabled={busy || running}
           onChange={(event) => setDirection(event.target.value)} className={`${inputCls} resize-y py-3 text-sm`}
           placeholder="Contoh: tampilkan partikel garam larut dalam air, beri panah dan label singkat, lalu perlihatkan perbedaannya." />
       </Field>
@@ -221,4 +250,41 @@ export function AnimationMaker({ clipId, shotId = null, open: controlledOpen, on
       </div>
     </Modal>
   </>
+}
+
+const IDEA_OPTIONS_KEY = 'animation-idea-options'
+
+function storedIdeaOptions(): { kind: string; density: string } {
+  try {
+    const raw = JSON.parse(localStorage.getItem(IDEA_OPTIONS_KEY) ?? '{}') as { kind?: unknown; density?: unknown }
+    return { kind: animationIdeaKind(raw.kind).id, density: animationDensity(raw.density).id }
+  } catch { return { kind: animationIdeaKind(null).id, density: animationDensity(null).id } }
+}
+
+function IdeaChip({ label, note, on, disabled, onClick }: { label: string; note?: string; on: boolean; disabled?: boolean; onClick: () => void }) {
+  return <button type="button" role="radio" aria-checked={on} title={note} disabled={disabled} onClick={onClick}
+    className={cx('h-7 rounded-full border px-3 text-xs font-semibold disabled:opacity-50', on ? 'border-ink bg-ink text-paper' : 'border-line bg-paper text-ink-2 hover:border-ink-2 hover:text-ink')}>{label}</button>
+}
+
+function storedIdeas(key: string): { source: string; ideas: AnimationIdea[] } | null {
+  try {
+    const value = JSON.parse(localStorage.getItem(key) ?? 'null') as { source?: unknown; ideas?: unknown } | null
+    return typeof value?.source === 'string' && Array.isArray(value.ideas) ? { source: value.source, ideas: value.ideas as AnimationIdea[] } : null
+  } catch { return null }
+}
+
+function IdeaStory({ idea }: { idea: AnimationIdea }) {
+  return <div aria-label="Cerita ide terpilih" className="mt-2 flex flex-col gap-2 rounded-lg bg-paper px-3 py-2.5 text-xs leading-relaxed">
+    <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1">
+      <dt className="font-semibold text-muted">Konflik</dt><dd>{idea.conflict}</dd>
+      <dt className="font-semibold text-muted">Alur cerita</dt><dd>{idea.storyline}</dd>
+      <dt className="font-semibold text-muted">Suasana</dt><dd>{idea.mood}</dd>
+    </dl>
+    <ol className="flex flex-col gap-1 border-t border-line pt-2">
+      {idea.scenes!.map((scene, i) => <li key={i} className="grid grid-cols-[4.25rem_1fr] gap-2">
+        <span className="whitespace-nowrap font-mono text-muted">{scene.at.toFixed(1).replace('.', ',')} dtk</span>
+        <span>{scene.says && <span className="text-muted">"{scene.says}" · </span>}{scene.show}</span>
+      </li>)}
+    </ol>
+  </div>
 }

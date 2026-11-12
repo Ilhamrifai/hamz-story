@@ -77,7 +77,13 @@ const shadow=(c,b,oy)=>{ctx.shadowColor=c||'rgba(0,0,0,.18)';ctx.shadowBlur=b==n
 const noShadow=()=>{ctx.shadowColor='transparent';ctx.shadowBlur=0;ctx.shadowOffsetY=0};
 return{colors,clamp,lerp,seg,ease,bg,text,words,wipe,mask,shadow,noShadow}})();`
 
+/** The body an editorial render was made from, or null when the code was not wrapped by editorialCode. */
+export function editorialBody(code: string): string | null {
+  return code.startsWith(`${KIT}\n{\n`) && code.endsWith('\n}') ? code.slice(KIT.length + 3, -2) : null
+}
+
 /** The block scope lets generated code name its own locals freely without breaking the kit. */
+
 export function editorialCode(body: string): string {
   return `${KIT}\n{\n${body}\n}`
 }

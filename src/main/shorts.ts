@@ -75,7 +75,9 @@ const CAPTION_KEYS: (keyof EditorSettings)[] = [
   'duckMusic',
   'duckAmbience',
   'voiceVolumeDb',
-  'voiceFx'
+  'voiceFx',
+  'voiceStyle',
+  'voicePace'
 ]
 
 /**

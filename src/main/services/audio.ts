@@ -73,3 +73,23 @@ export async function probeSize(absPath: string): Promise<{ width: number; heigh
   const info = await probe(absPath)
   return info.width && info.height ? { width: info.width, height: info.height } : null
 }
+
+/**
+ * Speeds a voice file up without changing its pitch (FFmpeg atempo) and writes a WAV. The narration is sped up
+ * before it is cut and timed, so the preview and the export play the same file and captions follow the new timing.
+ */
+export function speedUp(src: string, pace: number, dst: string, signal?: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const p = execFile(
+      binPath(ffmpegStatic!),
+      ['-hide_banner', '-nostats', '-y', '-i', src, '-filter:a', `atempo=${pace}`, '-c:a', 'pcm_s16le', dst],
+      { windowsHide: true, maxBuffer: 32 * 1024 * 1024 },
+      (err, _out, stderr) => {
+        if (signal?.aborted) return reject(new Error('Dibatalkan'))
+        if (err) return reject(new Error(`FFmpeg gagal mempercepat suara: ${String(stderr).split('\n').slice(-3).join(' ').trim()}`))
+        resolve()
+      }
+    )
+    signal?.addEventListener('abort', () => p.kill('SIGKILL'), { once: true })
+  })
+}

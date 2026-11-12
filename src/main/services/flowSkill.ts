@@ -100,7 +100,9 @@ function execute(exe: string, args: string[], env: NodeJS.ProcessEnv, input = ''
   })
 }
 
-async function bridge(python: string, request: Record<string, unknown>, timeout?: number, signal?: AbortSignal): Promise<{ ok: boolean; error?: string; credits?: number }> {
+interface BridgeResult { ok: boolean; error?: string; credits?: number; stage?: string; reason?: string; api?: string }
+
+async function bridge(python: string, request: Record<string, unknown>, timeout?: number, signal?: AbortSignal): Promise<BridgeResult> {
   verifyBundle()
   const r = await execute(python, ['-I', '-B', '-X', 'utf8', join(bundleDir(), 'bridge.py')], environment(profileHome()), JSON.stringify(request), timeout, signal)
   try {
@@ -111,6 +113,25 @@ async function bridge(python: string, request: Record<string, unknown>, timeout?
 }
 
 function message(code: string | undefined): string { return MESSAGES[code ?? ''] ?? MESSAGES.flow_changed }
+
+const STAGES: Record<string, string> = {
+  setup: 'membuka Chrome', project: 'membuka proyek', composer: 'menyiapkan kolom prompt', submit: 'mengirim prompt',
+  wait: 'menunggu hasil', download_api: 'mengunduh lewat API', download_browser: 'mengunduh lewat menu Flow', save: 'menyimpan file'
+}
+// Past these stages Flow has already made (and charged for) the result; only bringing it home failed.
+const MADE = new Set(['download_api', 'download_browser', 'save'])
+
+/** The stage and reason code name where a run broke, so the next fix targets the right step instead of guessing. */
+function failure(r: BridgeResult, kind: 'video' | 'image'): string {
+  const stage = r.stage && Object.hasOwn(STAGES, r.stage) ? r.stage : null
+  if (!stage) return message(r.error)
+  const reason = r.reason && /^[A-Za-z][A-Za-z0-9_]{0,39}$/.test(r.reason) ? `, kode: ${r.reason}` : ''
+  const detail = ` (tahap: ${STAGES[stage]}${reason}${r.api === 'fallback' ? ', API dilewati' : ''})`
+  if (!MADE.has(stage)) return message(r.error) + detail
+  return kind === 'video'
+    ? `Video sudah jadi di Flow tapi gagal diunduh ke Bang Story. Jangan buat ulang supaya kredit tidak terpakai dua kali: klik Buka Flow, unduh videonya (⋮ › Descargar › 720p), lalu impor lewat Storyboard › Video manual › Impor video sekaligus.${detail}`
+    : `Gambar sudah jadi di Flow tapi gagal diunduh ke Bang Story. Jangan buat ulang supaya kredit tidak terpakai dua kali: klik Buka Flow, unduh gambarnya, lalu pasang ke klipnya.${detail}`
+}
 
 async function exclusive<T>(work: () => Promise<T>): Promise<T> {
   if (busy) throw new Error('Google Flow sedang dipakai. Tunggu prosesnya selesai atau tutup jendela Flow.')
@@ -194,7 +215,7 @@ export async function skillImageToVideo(opts: { image: string; prompt: string; a
       model, duration: gflowDuration(opts.seconds, settings.gflowModel), resolution: settings.gflowResolution,
       maxCredits: settings.gflowMaxCredits
     }, 15 * 60_000, opts.signal)
-    if (!r.ok) throw new Error(message(r.error))
+    if (!r.ok) throw new Error(failure(r, 'video'))
     if (opts.signal.aborted) throw new Error('Dibatalkan')
     if (!existsSync(opts.out) || statSync(opts.out).size < 1024) throw new Error('File video Flow tidak ditemukan atau kosong.')
     const [size, duration] = await Promise.all([probeSize(opts.out), probeDurationMs(opts.out)])
@@ -213,7 +234,7 @@ export async function skillGenerateImage(opts: { prompt: string; aspect: AspectR
       command: 'image', prompt: opts.prompt, aspect: opts.aspect, refs: opts.refs, out: opts.out,
       model, maxCredits: settings.gflowMaxCredits
     }, 10 * 60_000, opts.signal)
-    if (!r.ok) throw new Error(message(r.error))
+    if (!r.ok) throw new Error(failure(r, 'image'))
     if (opts.signal.aborted) throw new Error('Dibatalkan')
     if (!existsSync(opts.out) || statSync(opts.out).size < 32 || !await probeSize(opts.out))
       throw new Error('Hasil Flow tidak terbaca sebagai gambar. Periksa hasilnya lewat Buka Flow.')

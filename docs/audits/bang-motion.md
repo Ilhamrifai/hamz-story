@@ -29,6 +29,11 @@ kreatifnya, ditulis ulang di `HIKMAH_CRAFT_RULES` (`src/shared/hadith.ts`):
 - **Ukuran shot, bukan napas kamera**: kamera mendekat ke elemen yang sedang dibicarakan.
 - **Kontras di kantong teks** (luminance ≤ 25% atau ≥ 80%) dan ritme masuk-keluar yang asimetris.
 
+Gaya explainer-nya juga ditulis ulang sebagai arah seni (11 November 2026): Kolase kartun, Sketsa vintage, dan Aksi
+berkelanjutan di `src/shared/hikmahLooks.ts`; Jurnalisme visual, Katalog putih, dan Panggung kartun di
+`EXPLAINER_STYLES` (`src/shared/explainer.ts`). Zip yang dikirim pengguna bertanda versi 1.19.0, sama dengan yang
+diaudit.
+
 Kreditnya ada di halaman Tentang, dan lisensi MIT-nya di `resources/licenses/bang-motion-LICENSE.txt`.
 
 ## Yang sengaja tidak diambil

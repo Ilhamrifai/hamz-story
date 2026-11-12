@@ -258,6 +258,15 @@ _PROJECT = {"uuid": None, "creditos": None}
 # reloaded. Its position on the canvas is kept too, so it can be relocated.
 _POSITIONS: dict[str, int] = {}
 
+# How far the current generation got. The Bang Story bridge reports it so a failed
+# download is not mistaken for a failed generation: by then the credits are spent,
+# and generating again would pay twice for a result already in the project.
+PROGRESS = {"stage": "setup", "api": None}
+
+
+def _reached(stage: str) -> None:
+    PROGRESS["stage"] = stage
+
 
 async def _open_project() -> None:
     uuid, _url = await flow.create_project()
@@ -505,13 +514,24 @@ async def _gen_image(prompt, ratio, model, count, refs, out_path,
         raise RuntimeError("FLOW_PRICE_UNAVAILABLE")
     if quote > int(os.environ.get("BANG_STORY_FLOW_MAX_CREDITS", "20")):
         raise RuntimeError("FLOW_PRICE_OVER_LIMIT")
+    _reached("submit")
     await flow.submit_prompt(prompt)
+    _reached("wait")
     fresh = await flow.wait_for_new_assets(before, expected=count,
                                             is_video=False, timeout_ms=240_000)
     if label and fresh:
         await _remember_asset(label, fresh[0])
-    saved = await _download_via_api(previos_api, out_path, count, "image")
-    return saved if saved else await _download_via_browser(fresh, out_path, resolution)
+    return await _fetch_results(fresh, previos_api, out_path, count, "image", resolution)
+
+
+async def _fetch_results(fresh, before_ids, out_path, count, kind, resolution) -> list[str]:
+    _reached("download_api")
+    saved = await _download_via_api(before_ids, out_path, count, kind)
+    if saved:
+        return saved
+    PROGRESS["api"] = "fallback"
+    _reached("download_browser")
+    return await _download_via_browser(fresh, out_path, resolution)
 
 
 async def _gen_video(prompt, ratio, model, count, start, end, refs, out_path,
@@ -573,13 +593,14 @@ async def _gen_video(prompt, ratio, model, count, start, end, refs, out_path,
         raise RuntimeError("FLOW_PRICE_UNAVAILABLE")
     if live_price > limit:
         raise RuntimeError("FLOW_PRICE_OVER_LIMIT")
+    _reached("submit")
     await flow.submit_prompt(prompt)
+    _reached("wait")
     fresh = await flow.wait_for_new_assets(before, expected=count,
                                            is_video=True, timeout_ms=600_000)
     if label and fresh:
         await _remember_asset(label, fresh[0])
-    saved = await _download_via_api(before_ids, out_path, count, "video")
-    return saved if saved else await _download_via_browser(fresh, out_path, resolution)
+    return await _fetch_results(fresh, before_ids, out_path, count, "video", resolution)
 
 
 def _split_refs(value):

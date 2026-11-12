@@ -1,4 +1,11 @@
-import type { Clip } from './types'
+import type { Clip, EditorSettings } from './types'
+
+/**
+ * A project keeps one animation family so its clips look like one video: a Motion kartun 3D project never gets flat
+ * code animations, and a motion graphics or Hikmah project never gets 3D cartoon clips. Plain story projects may use both.
+ */
+export const allowsCodeAnimation = (editor: Pick<EditorSettings, 'cartoon'> | undefined): boolean => !editor?.cartoon
+export const allowsCartoon = (editor: Pick<EditorSettings, 'explainer'> | undefined): boolean => !editor?.explainer
 
 export const VIDEO_CREATIVE_MODES = [
   { id: 'auto', label: 'Biar AI pilih', direction: 'Choose one suitable motion approach for this source picture and narration. Keep it simple and coherent.' },

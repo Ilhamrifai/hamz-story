@@ -481,6 +481,14 @@ Kartu "actividad inusual" kini langsung menghentikan job (`FLOW_UNUSUAL_ACTIVITY
 dikenali dan job menunggu sampai batas waktu. File di `resources/flow-skill/` diperiksa dengan `manifest.json`, jadi hash-nya harus ikut
 diperbarui, dan aplikasi perlu dibuka ulang karena manifest ikut dibundel.
 
+## Gagal Flow melapor tahap, bukan teks error
+
+Bridge membuang semua log upstream karena isinya bisa memuat URL media bertanda tangan dan data akun. Akibatnya video yang sudah jadi
+di Flow tapi gagal diunduh tampil sebagai "Flow gagal atau tampilannya berubah", dan tidak terlihat langkah mana yang rusak. Sekarang
+`flow.PROGRESS` mencatat tahap (`project`, `composer`, `submit`, `wait`, `download_api`, `download_browser`, `save`), dan bridge hanya
+mengirim tahap itu plus kode alasan dari daftar tetap di `bridge.py` atau nama kelas exception, tidak pernah teks error-nya. Kalau tahapnya
+unduh atau simpan, pesan di aplikasi bilang hasilnya sudah jadi dan jangan dibuat ulang, karena kreditnya sudah terpakai.
+
 ## Perpustakaan bunyi diproses saat disalin, dan proyek menyimpan salinannya
 
 File unduhan sering diawali hening dan volumenya beragam, jadi `main/soundLibrary.ts` membuang hening awal, memotong ke 8 detik, dan
@@ -661,3 +669,93 @@ Sinkron dihitung aplikasi dari jumlah yang tampil. Kalimat yang lebih dari 14 di
 Metrik ala VBench (RAFT, model estetika) butuh PyTorch dan GPU, jadi tidak dibawa ke aplikasi desktop ini. Filter `blockdetect`
 ffmpeg juga dicoba untuk mendeteksi bercak kompresi, tetapi frame PNG tanpa kompresi pun bernilai sekitar 3,2 karena garis tinta
 kartun terbaca sebagai tepi blok, jadi angkanya tidak bisa dipakai sebagai batas.
+
+## Ide animasi kode: cerita ditulis per bidang, ingatan dari proyek sendiri
+
+- **Konflik, alur, suasana, dan adegan diminta sebagai bidang terpisah**, lalu `ideaBrief` (`main/animation.ts`) yang
+  menuliskannya jadi arahan. Waktu adegan dijepit ke durasi bagian dan diurutkan di kode, jadi kesalahan model tidak
+  menaruh adegan di luar klip. Arahan tetap teks biasa (maks. 2000 karakter) supaya bisa diedit dan dipakai ulang oleh
+  Kritikus AI; kalau terlalu panjang, catatan komposisi dibuang dulu, baru teks adegan dipendekkan.
+- **"Ingatan" adalah isi proyek, bukan riwayat obrolan.** `videoMemory` mengirim narasi semua klip berurutan plus judul
+  dan arahan animasi yang sedang dipakai klip lain, ke penyusun ide dan ke pembuat kode. Tidak ada memori lintas proyek
+  atau percakapan yang disimpan: yang diingat selalu sama dengan yang ada di timeline, jadi menghapus atau mengganti
+  animasi juga mengubah ingatannya.
+- **Ide disimpan di `localStorage` renderer**, ditandai hash sumbernya (`textHash`), karena hanya kenyamanan: kalau
+  hilang, tombol Rekomendasi AI membuatnya lagi.
+
+## Gaya visual Hikmah: satu kit, aturan inti tetap, gaya hanya menukar arah seni
+
+Gaya Hikmah (`src/shared/hikmahLooks.ts`) bukan gaya penjelasan baru di `EXPLAINER_STYLES`, karena gaya `hikmah`-lah
+yang memasang kit, kartu hadis, dan font. Pilihan disimpan di `editor.hikmah.look`; kosong berarti Dunia buku cerita,
+jadi proyek lama tidak berubah.
+
+- Aturan dibagi dua: `CORE_RULES` (bukan slide, satu benda perumpamaan, dua tingkat teks, tanpa wajah dan tanpa
+  menggambar Nabi/sahabat/malaikat, efek terikat kata) dipakai semua gaya, lalu `craft` milik gaya menambahkan cara
+  gambar berubah dan gerak latarnya. Gaya baru tidak boleh mengulang atau melonggarkan aturan inti.
+- Penyusun ide (`recommendAnimationIdeas`) dan penulis kode (`generateAnimation`) membaca gaya yang sama lewat
+  `artDirection()` dan `hikmahCraftRules()`, supaya ide yang dipilih bisa digambar di gaya itu. Kunci cache ide di
+  `AnimationMaker` ikut memuat gaya, tetapi hanya ditambahkan kalau gaya diisi agar ide lama tetap terbaca.
+- Helper kit `board`, `stroke`, `figure`, `paper` ada di string `KIT` (`hadith.ts`) dan deterministik (pakai `rnd`,
+  tanpa `Math.random`). `stroke` menghitung panjang garis dari array titik supaya animasi "tergambar" berakhir tepat
+  saat `p = 1`; untuk path berupa fungsi, panjang hanya perkiraan (`len`) dan semua subpath tergambar bersamaan.
+- Kolase kartun, Sketsa vintage, dan Aksi berkelanjutan berasal dari gaya explainer Bang Motion. Di sana gambarnya
+  cutout hasil generate dan foto; di sini semuanya digambar kit (`paperBg`, `paper` dengan `border`, `hatch`, `pill`,
+  `highlight`), karena renderer tidak punya jaringan dan kartu hadis tetap harus dipasang aplikasi. `HIKMAH_FONTS`
+  ditambah Permanent Marker dan DM Serif Display; `kit.headline` menerima `colors` agar judul tetap terbaca di kertas
+  terang.
+- Gaya Bang Motion lain (Jurnalisme visual, Katalog putih, Panggung kartun) sengaja masuk Motion graphics, bukan
+  Hikmah: jurnalisme bergantung pada bukti foto, katalog pada produk, dan panggung kartun memakai tokoh berwajah.
+  `EXPLAINER_STYLE_FONTS` memuat font bawaan yang disebut arah gaya itu; jurnalisme tidak pernah memakai foto asli dan
+  memberi label "ILUSTRASI".
+- `figure` sengaja berkepala bulat kosong: figur garis tanpa wajah tetap memenuhi aturan tanpa wajah, sama seperti
+  referensi papan kapur yang dipakai pengguna.
+
+## Jenis ide dan kepadatan visual animasi kode
+
+`src/shared/animationIdeas.ts` menyimpan jenis ide dan kepadatan sebagai aturan prompt berbahasa Inggris. Main hanya
+menerima id, lalu mencarinya di tabel (id asing jatuh ke bawaan), jadi teks dari renderer tidak pernah masuk prompt.
+
+- Jenis ide hanya mengarahkan `recommendAnimationIdeas`. Kepadatan juga dikirim ke `generateAnimation` dan
+  **menggantikan** baris "generous negative space ... avoid decorative particles". Tanpa itu, ide Ramai tetap dirender
+  kosong karena aturan dasar penulis kode melawannya.
+- Ramai berarti lebih banyak gambar, bukan lebih banyak teks: batas teks gaya (misalnya dua tingkat teks Hikmah) dan
+  zona caption tetap berlaku.
+- Pilihan disimpan di `localStorage` (`animation-idea-options`) sebagai selera pengguna, bukan per klip, dan tidak ikut
+  kunci cache ide; ide lama tetap terbaca setelah pilihan diganti.
+
+## Satu keluarga animasi per proyek
+
+`allowsCodeAnimation` dan `allowsCartoon` (`src/shared/videoCreative.ts`) memutuskan alat animasi mana yang tersedia:
+proyek `editor.cartoon` hanya memakai Motion kartun 3D, proyek `editor.explainer` (Motion graphics, Hikmah) hanya
+animasi kode, proyek cerita biasa memakai keduanya. Tombol dan menu di Storyboard, Video kreatif, dan Inspector
+membaca aturan ini, dan `recommendAnimationIdeas`, `generateAnimation`, `planCartoon`, serta `generateCartoon` menolak
+panggilan yang melanggarnya. Video yang sudah dibuat sebelum aturan ini tetap tersimpan sebagai versi klip.
+
+## Render animasi kode: jepit, coba dulu, perbaiki sekali
+
+Kode dari AI paling sering gagal karena hal kecil: radius yang sesaat negatif, `addColorStop` di luar 0–1, atau
+properti dari benda yang belum ada di detik tertentu. Dulu error itu disembunyikan menjadi "Kode animasi gagal
+dirender", sehingga pengguna mengulang tiga kali dengan hasil sama.
+
+- `CANVAS_SHIMS` (`services/animationRender.ts`) membungkus `arc`, `ellipse`, `arcTo`, `roundRect`, gradien, dan
+  `addColorStop` di sandbox agar nilai negatif atau tak hingga dijepit, bukan melempar error. Berlaku untuk semua
+  animasi kode, termasuk Hikmah dan editorial.
+- Sebelum encoder dijalankan, `__animationCheck` menggambar kode pada setiap 0,5 detik (`checkTimes`). Error menjadi
+  `AnimationCodeError` berisi detik dan pesan Chromium (tanpa kode), yang aman ditampilkan dan dikirim balik ke model.
+- `generateAnimation` memberi model satu putaran perbaikan (`failedAttempt` + `REPAIR_RULES`). Tidak lebih dari satu,
+  supaya kuota tidak habis diam-diam; kegagalan kedua dilaporkan dengan pesan error aslinya. Rencana layer (cutout)
+  dibuat aplikasi sendiri, jadi tidak ikut diperbaiki AI.
+
+## Ingatan visual antar-bagian animasi kode
+
+Ingatan teks (`videoMemory`: narasi dan arahan bagian lain) tidak cukup: model tahu ceritanya, tetapi tidak tahu
+wujud benda yang sudah digambar, sehingga ransel di bagian 1 berwarna kuning gaya kartun dan di bagian 2 sepia gaya
+sketsa. `src/main/animationMemory.ts` menambahkan:
+
+- **Frame**: tengah dan terakhir dari bagian beranimasi terdekat sebelumnya, serta frame pertama bagian sesudahnya
+  (JPEG 540 px dari FFmpeg). Frame terakhir dipakai supaya pembukaan bagian ini menyambung, bukan sekadar mirip.
+- **Kode**: body bagian sebelumnya (`previousSectionCode`). Model diminta memakai ulang fungsi gambar dan konstanta
+  palet secara verbatim; ini lebih tepat daripada meniru dari gambar. Spesifikasi animasi baru menyimpan `body`;
+  spesifikasi lama dibuka lewat `hikmahBody`/`editorialBody`. Rencana layer (cutout) tidak dikirim sebagai kode.
+- `withMemoryImages`: model yang menolak gambar dicoba ulang sekali tanpa frame, karena ingatan kode dan teks tetap
+  berguna. Hanya error yang menyebut gambar/vision yang memicu percobaan ulang.

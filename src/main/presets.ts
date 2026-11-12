@@ -30,7 +30,9 @@ const EDITOR_KEYS: (keyof PresetEditor)[] = [
   'duckMusic',
   'duckAmbience',
   'voiceVolumeDb',
-  'voiceFx'
+  'voiceFx',
+  'voiceStyle',
+  'voicePace'
 ]
 
 export function listPresets(): ChannelPreset[] {

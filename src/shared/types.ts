@@ -1,6 +1,7 @@
 import type { MotionSoundCue, MotionSoundKind } from './motionSound'
 import type { Critique } from './critic'
 import type { VoiceFxId } from './voiceFx'
+import type { VoiceStyleId } from './speech'
 
 export type ProjectStatus = 'draft' | 'script' | 'storyboard' | 'editing' | 'exported'
 export type AspectRatio = '16:9' | '9:16'
@@ -152,6 +153,8 @@ export interface EditorSettings {
     fresh?: boolean
     /** What the last script used: the approach (picked or chosen) and why, in the project's language. */
     chosen?: { approach: string; reason: string }
+    /** Visual look id from HIKMAH_LOOKS (shared/hikmahLooks.ts); unset is the storybook world. */
+    look?: string
   }
   captionStyle: CaptionStyleId
   captionPosition: CaptionPosition
@@ -198,6 +201,10 @@ export interface EditorSettings {
   shortsThumbnail?: ThumbnailDesign
   /** Narrator voice effect (shared/voiceFx.ts); unset is natural. */
   voiceFx?: VoiceFxId
+  /** How the Gemini narrator reads (VOICE_STYLES in shared/speech.ts); unset is natural. */
+  voiceStyle?: VoiceStyleId
+  /** Speed-up baked into the voice file when it is made (VOICE_PACES in shared/speech.ts); unset is 1. */
+  voicePace?: number
   /** The last fact check of the script (Naskah step), with the sources the user confirmed. */
   factCheck?: FactCheck
   /** The last AI review of whether each clip's picture follows its narration (Storyboard step). */
@@ -609,6 +616,8 @@ export interface NewProjectInput {
   geo?: boolean
   /** Start a Hikmah hadis project on this hadith id (shared/hadith.ts). */
   hikmah?: string
+  /** Visual look for that Hikmah project (HIKMAH_LOOKS id); unknown ids fall back to the default look. */
+  hikmahLook?: string
   /** Start a motion graphics project with these settings. */
   explainer?: ExplainerSettings
   /** Temporary IDs returned by the product photo picker; converted to project assets on creation. */
@@ -636,7 +645,7 @@ export interface AffiliateBrief {
 }
 
 export interface ExplainerSettings {
-  style: 'notebook' | 'diagram' | 'minimal' | 'cutout' | 'editorial' | 'blueprint' | 'pixel' | 'terminal' | 'woodcut' | 'watercolor' | 'glass' | 'flat' | 'hikmah'
+  style: 'notebook' | 'diagram' | 'minimal' | 'cutout' | 'editorial' | 'blueprint' | 'pixel' | 'terminal' | 'woodcut' | 'watercolor' | 'glass' | 'flat' | 'journalism' | 'catalog' | 'stage' | 'hikmah'
   scenes?: 'auto' | 2 | 3
   referenceVideoAssetId?: string
 }
@@ -650,7 +659,7 @@ export interface PickedProductPhoto {
 /** The editor settings a channel keeps the same in every video (caption look and sound levels). */
 export type PresetEditor = Pick<
   EditorSettings,
-  'captionStyle' | 'captionPosition' | 'captionPlace' | 'captionSize' | 'captionScale' | 'captionFont' | 'captionColor' | 'captionHighlight' | 'captionBg' | 'musicVolumeDb' | 'musicFadeInMs' | 'musicFadeOutMs' | 'duckMusic' | 'duckAmbience' | 'voiceVolumeDb' | 'voiceFx'
+  'captionStyle' | 'captionPosition' | 'captionPlace' | 'captionSize' | 'captionScale' | 'captionFont' | 'captionColor' | 'captionHighlight' | 'captionBg' | 'musicVolumeDb' | 'musicFadeInMs' | 'musicFadeOutMs' | 'duckMusic' | 'duckAmbience' | 'voiceVolumeDb' | 'voiceFx' | 'voiceStyle' | 'voicePace'
 >
 
 /** A channel's look and voice, saved from a project and reused for new ones (stored in app settings). */
@@ -835,7 +844,21 @@ export interface ExportOptions {
 export interface AnimationIdea {
   title: string
   reason: string
+  /** The full brief sent to the animator: the story fields below written out, plus composition notes. */
   direction: string
+  /** The tension the narration sets up (a question, contrast, problem or before/after); absent on older ideas. */
+  conflict?: string
+  storyline?: string
+  mood?: string
+  scenes?: AnimationIdeaScene[]
+}
+
+export interface AnimationIdeaScene {
+  /** Seconds from the start of this section, taken from the narration cues. */
+  at: number
+  /** The spoken words that trigger the scene, quoted from the narration. */
+  says: string
+  show: string
 }
 
 export interface ClipPatchEvent {

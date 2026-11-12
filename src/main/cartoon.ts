@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { allowsCartoon } from '@shared/videoCreative'
 import {
   CARTOON_CLASSIC_RULES,
   CLASSIC_SKIN,
@@ -108,9 +109,12 @@ export function saveCartoonDraft(clipId: string, plan: unknown, shotId: string |
 
 const planning = new Set<string>()
 
+const CODE_ONLY = 'Proyek motion graphics dan Hikmah memakai animasi kode supaya semua klipnya satu gaya. Motion kartun 3D tersedia di proyek Motion kartun 3D.'
+
 export async function planCartoon(clipId: string, direction: string, shotId: string | null = null): Promise<CartoonDraft> {
   if (typeof clipId !== 'string' || !clipId || typeof direction !== 'string' || direction.length > 2000) throw new Error('Arahan motion tidak valid.')
   const clip = getClip(clipId), project = getProject(clip.projectId)
+  if (!allowsCartoon(project.editor)) throw new Error(CODE_ONLY)
   const source = animationContext(clip, project, shotId)
   if (source.durationMs > CARTOON_MAX_SECONDS * 1000) throw new Error(`Motion mendukung sampai ${CARTOON_MAX_SECONDS} detik per klip. Potong klip yang lebih panjang dulu.`)
   const key = JSON.stringify([clipId, shotId])
@@ -165,6 +169,7 @@ export function generateCartoon(clipId: string, shotId: string | null = null): J
   }
   const initial = getClip(clipId)
   const project = getProject(initial.projectId)
+  if (!allowsCartoon(project.editor)) throw new Error(CODE_ONLY)
   const draft = getCartoonDraft(clipId, shotId)
   if (!draft) throw new Error('Susun adegannya dulu, lalu periksa pratinjau sebelum membuat video.')
   if (draft.stale) throw new Error('Naskah klip ini sudah berubah. Susun ulang adegan agar gambar mengikuti naskah terbaru.')

@@ -3,6 +3,7 @@ import type { FlowVideoFile } from './flowKit'
 import type { GeoIdea } from './geo'
 import type { MusicMood } from './musicMoods'
 import type { MotionDraft } from './motionScene'
+import type { AnimationIdeaOptions } from './animationIdeas'
 import type { CartoonDraft } from './cartoon'
 import type { Critique } from './critic'
 import type { VisualLayout } from './layouts'
@@ -122,7 +123,7 @@ export interface StudioApi {
     /** Suggests a selective set of clips; does not generate videos or alter the project. */
     recommendVideos(projectId: string, limit: number): Promise<VideoRecommendation[]>
     /** Suggests editable animation concepts for one picture without creating media. */
-    animationIdeas(clipId: string, shotId?: string | null, editorial?: boolean): Promise<AnimationIdea[]>
+    animationIdeas(clipId: string, shotId?: string | null, editorial?: boolean, options?: AnimationIdeaOptions): Promise<AnimationIdea[]>
     animationPlan(clipId: string, direction: string, shotId?: string | null): Promise<MotionDraft>
     /** Asks the active story LLM for a validated Motion kartun 3D scene plan. No code comes back. */
     cartoonPlan(clipId: string, direction: string, shotId?: string | null): Promise<CartoonDraft>
@@ -152,7 +153,7 @@ export interface StudioApi {
     /** Explicit Flow generation for one picture, independent of the global video provider. */
     flowVideo(clipId: string, shotId?: string | null): Promise<Job>
     /** Generates Canvas animation code with the active story LLM and renders a silent MP4 locally. */
-    animation(clipId: string, direction: string, shotId?: string | null, draft?: MotionDraft, editorial?: boolean): Promise<Job>
+    animation(clipId: string, direction: string, shotId?: string | null, draft?: MotionDraft, editorial?: boolean, density?: string): Promise<Job>
     /** Makes the missing Masak Anime videos in order; resolves when they finish or one fails. */
     cookingVideos(projectId: string): Promise<{ made: number; remaining: number; error: string | null }>
     /** Renders the saved cartoon plan locally into a silent MP4. Uses no AI. */

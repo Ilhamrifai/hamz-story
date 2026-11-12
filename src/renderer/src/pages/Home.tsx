@@ -7,6 +7,7 @@ import { EDITORIAL_MAX_SECONDS } from '@shared/editorial'
 import { COOKING_DURATIONS, COOKING_SCENES, COOKING_STYLE_ID, cookingIdeas } from '@shared/cooking'
 import { GEO_DEFAULT_SEC, GEO_DURATIONS, GEO_IDEAS, GEO_STYLE_ID, geoIdeaSynopsis, type GeoIdea } from '@shared/geo'
 import { HADITHS, HIKMAH_DEFAULT_SEC, HIKMAH_DURATIONS, hadithLinks, matchHadiths, sunnahSearchUrl } from '@shared/hadith'
+import { HIKMAH_LOOKS } from '@shared/hikmahLooks'
 import type { ApiProvider, AppSettings, AspectRatio, ChannelPreset, KeyStatus, PickedProductPhoto, ProjectStatus, ProjectSummary, TtsProvider } from '@shared/types'
 import { Logo } from '../components/Logo'
 import { AffiliateBriefFields } from '../components/AffiliateBriefFields'
@@ -18,6 +19,7 @@ import { Badge, Button, Chip, IconButton, Menu, Segmented, confirmDialog, cx } f
 import { errorText, mmss, relativeTime } from '../lib/format'
 import { TTS_NAMES, ttsReadiness, usableTts } from '../lib/keys'
 import { useApp } from '../store/app'
+import { HikmahLookPicker } from './project/HikmahLookPicker'
 
 const STATUS: Record<ProjectStatus, { label: string; tone: 'draft' | 'info' | 'warn' | 'ok' }> = {
   draft: { label: 'Draf', tone: 'draft' },
@@ -61,6 +63,7 @@ export function Home() {
   const [kind, setKind] = useState<'story' | 'affiliate' | 'motion' | 'cartoon' | 'cooking' | 'geo' | 'hikmah'>('story')
   const [geoIdeas, setGeoIdeas] = useState<GeoIdea[]>([])
   const [hadithId, setHadithId] = useState('')
+  const [hikmahLook, setHikmahLook] = useState(HIKMAH_LOOKS[0].id)
   const [hadithUsage, setHadithUsage] = useState<Record<string, { projectId: string; title: string }[]>>({})
   // Which hadiths already have a video, so a channel can spread its episodes instead of repeating one by accident.
   useEffect(() => {
@@ -213,7 +216,7 @@ export function Home() {
     if (kind === 'hikmah' && !hadithId) { toast('error', 'Pilih satu hadis dulu.'); return }
     setCreating(true)
     try {
-      const b = await window.api.projects.create({ synopsis, durationSec, language, aspectRatio, styleId, ttsProvider: tts, presetId: presetId || undefined, ...(kind === 'affiliate' ? { affiliate, affiliatePhotoIds: productPhotos.map((p) => p.id) } : {}), ...(kind === 'cartoon' ? { cartoon: true } : {}), ...(kind === 'cooking' ? { cooking: true } : {}), ...(kind === 'geo' ? { geo: true } : {}), ...(kind === 'hikmah' ? { hikmah: hadithId } : {}), ...(kind === 'motion' ? { explainer: { style: 'editorial', scenes: 'auto' } } : {}) })
+      const b = await window.api.projects.create({ synopsis, durationSec, language, aspectRatio, styleId, ttsProvider: tts, presetId: presetId || undefined, ...(kind === 'affiliate' ? { affiliate, affiliatePhotoIds: productPhotos.map((p) => p.id) } : {}), ...(kind === 'cartoon' ? { cartoon: true } : {}), ...(kind === 'cooking' ? { cooking: true } : {}), ...(kind === 'geo' ? { geo: true } : {}), ...(kind === 'hikmah' ? { hikmah: hadithId, hikmahLook } : {}), ...(kind === 'motion' ? { explainer: { style: 'editorial', scenes: 'auto' } } : {}) })
       go({ name: 'project', id: b.project.id })
     } catch (e) {
       toast('error', errorText(e))
@@ -431,6 +434,7 @@ export function Home() {
                 </div>
               ))}
             </div>
+            <HikmahLookPicker value={hikmahLook} onChange={setHikmahLook} />
           </div>}
           {kind === 'geo' && geoIdeas.length > 0 && <div aria-label="Ide peta dari AI" className="grid grid-cols-2 gap-2.5">
             {geoIdeas.map((idea, i) => (

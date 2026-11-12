@@ -16,6 +16,8 @@ ROOT = Path(__file__).resolve().parents[1] / "resources" / "flow-skill"
 TEMP = tempfile.TemporaryDirectory()
 os.environ["BANG_STORY_FLOW_HOME"] = TEMP.name
 os.environ["BANG_STORY_FLOW_MAX_CREDITS"] = "20"
+# Bytecode written into the bundle reads as unaudited code to the app's bundle check, which then refuses to run Flow.
+sys.dont_write_bytecode = True
 sys.path.insert(0, str(ROOT))
 import flow
 from flow_provider import api, browser, canvas, configure, credits, project, prompt, settings, wait
@@ -157,6 +159,36 @@ class SecurityChecks(unittest.TestCase):
                 video.assert_not_called()
                 picture.assert_not_called()
                 shutdown.assert_awaited_once()
+
+    def test_failed_download_reports_its_stage_without_upstream_text(self):
+        image = Path(TEMP.name) / "download-frame.png"
+        image.write_bytes(b"image")
+        fake = types.SimpleNamespace(
+            select_video_mode=AsyncMock(return_value=10), upload_media=AsyncMock(return_value="uploaded-image"),
+            upload_frame=AsyncMock(), snapshot_assets=AsyncMock(return_value=[]), seen_asset_ids=lambda: [],
+            get_page=AsyncMock(), read_planned_cost=AsyncMock(return_value=10), submit_prompt=AsyncMock(),
+            wait_for_new_assets=AsyncMock(return_value=[{"id": "video"}]),
+        )
+        leak = RuntimeError("The result's options menu never appeared on hover. https://flow-content.google/video/signed?token=secret me@example.com")
+        flow.PROGRESS.update(stage="setup", api=None)
+        with patch.object(flow, "flow", fake), patch.object(flow, "_download_via_api", new=AsyncMock(return_value=None)), patch.object(flow, "_download_via_browser", new=AsyncMock(side_effect=leak)):
+            with self.assertRaises(RuntimeError) as caught:
+                asyncio.run(flow._gen_video("p", "16:9", "Veo 3.1 - Lite", 1, str(image), None, [], "out.mp4", duration=8, gen_res="720p"))
+        report = bridge.failure({"command": "video"}, caught.exception)
+        self.assertEqual(report, {"ok": False, "error": "flow_changed", "stage": "download_browser", "reason": "menu_missing", "api": "fallback"})
+        self.assertNotIn("secret", json.dumps(report))
+        fake.submit_prompt.assert_awaited_once()
+        # An unknown error leaves only its class name, never its text.
+        self.assertEqual(bridge.reason(ValueError("https://flow-content.google/x me@example.com")), "ValueError")
+        # A wrapped guard error reports the cause it wrapped.
+        try:
+            try:
+                raise TimeoutError("Timeout 30000ms exceeded")
+            except TimeoutError as cause:
+                raise RuntimeError("FLOW_PROJECT_UNAVAILABLE") from cause
+        except RuntimeError as wrapped:
+            self.assertEqual(bridge.reason(wrapped), "timeout")
+        self.assertNotIn("stage", bridge.failure({"command": "status"}, RuntimeError("x")))
 
     def test_runtime_matches_reviewed_manifest(self):
         files = json.loads((ROOT / "manifest.json").read_text())["files"]

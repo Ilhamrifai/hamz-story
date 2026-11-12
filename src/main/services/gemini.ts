@@ -1,5 +1,6 @@
 import { GoogleGenAI } from '@google/genai'
 import { GEMINI_LIBRARY_VOICES, GEMINI_VOICES, geminiVoiceName, geminiVoiceTone } from '@shared/models'
+import { VOICE_STYLES } from '@shared/speech'
 import type { KeyTestResult, ModelOption, VoiceOption } from '@shared/types'
 import { getSecret, requireSecret } from '../secrets'
 import { getSettings, readCache, writeCache } from '../settings'
@@ -167,15 +168,15 @@ export async function searchGrounded(model: string, prompt: string): Promise<Gro
   }
 }
 
-/** Speaks one narration line. Returns a WAV file (24 kHz mono 16-bit). */
-export async function speak(text: string, voice: string, languageCode: string, signal?: AbortSignal): Promise<Buffer> {
+/** Speaks one narration line in a delivery style (VOICE_STYLES). Returns a WAV file (24 kHz mono 16-bit). */
+export async function speak(text: string, voice: string, languageCode: string, signal?: AbortSignal, style = VOICE_STYLES[0].style): Promise<Buffer> {
   try {
     const res = await client(keyFor('tts')).models.generateContent({
       model: getSettings().geminiTtsModel,
       contents: [
         {
           role: 'user',
-          parts: [{ text, speechMetadata: { style: 'natural storytelling narrator, clear and engaging, steady pace' } }]
+          parts: [{ text, speechMetadata: { style } }]
         }
       ],
       config: {

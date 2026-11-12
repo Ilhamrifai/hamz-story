@@ -4,6 +4,7 @@ import { getImageModel } from '@shared/higgsfield'
 import { FLOW_SKILL_IMAGE_MODELS } from '@shared/gflow'
 import { CLIP_PACES, DURATIONS, LANGUAGES, clipEstimateFor, llmName } from '@shared/models'
 import { getStyle } from '@shared/styles'
+import { VOICE_PACES, VOICE_STYLES, voicePaceOf, voiceStyleOf } from '@shared/speech'
 import { affiliateBriefError, emptyAffiliateBrief, MAX_PRODUCT_PHOTOS } from '@shared/affiliate'
 import type { KeyStatus, LlmProvider, TtsProvider, VoiceOption } from '@shared/types'
 import { Select } from '../../components/Select'
@@ -167,6 +168,7 @@ export function IdeaStep() {
 
   if (!project) return null
   const ready = ttsReadiness(keys)
+  const voiceStyle = voiceStyleOf(project.editor)
   const blocked = keys.length ? (['gemini', 'elevenlabs'] as const).filter((p) => !ready[p].ok) : []
   const openSettings = async (): Promise<void> => {
     await flush()
@@ -408,6 +410,32 @@ export function IdeaStep() {
                   </button>
                 </span>
               )}
+              <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
+                {project.ttsProvider === 'gemini' && (
+                  <div className="flex items-center gap-2">
+                    <span className="text-[13px] text-ink-2">Gaya baca</span>
+                    <Segmented
+                      size="sm"
+                      value={voiceStyle.id}
+                      onChange={(v) => updateEditor({ voiceStyle: v })}
+                      options={VOICE_STYLES.map((s) => ({ id: s.id, label: s.label, title: s.desc }))}
+                    />
+                  </div>
+                )}
+                <div className="flex items-center gap-2">
+                  <span className="text-[13px] text-ink-2">Kecepatan</span>
+                  <Segmented
+                    size="sm"
+                    value={String(voicePaceOf(project.editor))}
+                    onChange={(v) => updateEditor({ voicePace: Number(v) })}
+                    options={VOICE_PACES.map((n) => ({ id: String(n), label: `${String(n).replace('.', ',')}×` }))}
+                  />
+                </div>
+              </div>
+              <span className="text-[13px] text-muted">
+                {project.ttsProvider === 'gemini' ? `${voiceStyle.desc} ` : 'Gaya bicara ElevenLabs mengikuti suara yang kamu pilih. '}
+                Berlaku untuk suara yang dibuat sesudah ini, dan nada suara tidak berubah saat dipercepat.
+              </span>
             </div>
 
             <ModelSection

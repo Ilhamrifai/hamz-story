@@ -6,7 +6,7 @@ import ffmpegStatic from 'ffmpeg-static'
 import { WHISPER_TIMING, captionNeedsSync, estimateWordTimings } from '@shared/captions'
 import { narrationChange, retextWords } from '@shared/narrationSync'
 import { estimateNarrationMs, minVoicedClipMs } from '@shared/script'
-import { spokenWords, stripVoiceTags } from '@shared/speech'
+import { spokenWords, stripVoiceTags, voicePaceOf, voiceStyleOf } from '@shared/speech'
 import type { Clip, Job, Project, WordTiming } from '@shared/types'
 import { emit } from './events'
 import { runJob, type TaskCtx } from './jobs'
@@ -26,7 +26,7 @@ import {
 } from './repo'
 import { getSettings } from './settings'
 import { chooseCuts, cutsFromWords } from './cuts'
-import { probeDurationMs } from './services/audio'
+import { probeDurationMs, speedUp } from './services/audio'
 import * as eleven from './services/elevenlabs'
 import * as gemini from './services/gemini'
 import { timeScript, whisperReady } from './whisper'
@@ -113,13 +113,23 @@ async function whisperTimes(take: string, words: string[], p: Project, total: nu
   }
 }
 
+/** The take sped up to the project's voice pace (a new WAV), or the take itself at 1×. */
+async function paced(take: string, pace: number, tmp: string, signal: AbortSignal): Promise<string> {
+  if (pace === 1) return take
+  const out = join(tmp, `paced-${randomUUID()}.wav`)
+  await speedUp(take, pace, out, signal)
+  return out
+}
+
 async function geminiTake(p: Project, voice: string, group: Clip[], tmp: string, ctx: TaskCtx, note: () => void): Promise<Segment[]> {
   // A long pause between scenes gives the cutter a clear gap to find. Fast-cut pieces are parts of one sentence, so a
   // pause there would break it up; their cuts come from the word timings instead.
   const joint = p.clipSec ? ' ' : '\n<long pause>\n'
-  const wav = await gemini.speak(group.map((c) => c.narration.trim()).join(joint), voice, p.language, ctx.signal)
-  const take = join(tmp, `take-${randomUUID()}.wav`)
-  writeFileSync(take, wav)
+  const wav = await gemini.speak(group.map((c) => c.narration.trim()).join(joint), voice, p.language, ctx.signal, voiceStyleOf(p.editor).style)
+  const raw = join(tmp, `take-${randomUUID()}.wav`)
+  writeFileSync(raw, wav)
+  // Sped up before silences and Whisper run, so the cuts and caption timings are measured on what is played.
+  const take = await paced(raw, voicePaceOf(p.editor), tmp, ctx.signal)
   const total = (await probeDurationMs(take)) / 1000
   const silences = await detectSilences(take, ctx.signal)
 
@@ -181,20 +191,24 @@ async function elevenTake(
   ctx: TaskCtx
 ): Promise<Segment[]> {
   const r = await eleven.speak(group.map((c) => c.narration.trim()).join(p.clipSec ? ' ' : '\n\n'), voice, p.language, ctx.signal, context)
-  const take = join(tmp, `take-${randomUUID()}.mp3`)
-  writeFileSync(take, r.audio)
+  const raw = join(tmp, `take-${randomUUID()}.mp3`)
+  writeFileSync(raw, r.audio)
+  const pace = voicePaceOf(p.editor)
+  const take = await paced(raw, pace, tmp, ctx.signal)
+  // ElevenLabs timed the words at normal speed; a faster take moves every word earlier by the same factor.
+  const timed = pace === 1 ? r.words : r.words.map((w) => ({ ...w, start: w.start / pace, end: w.end / pace }))
   const total = (await probeDurationMs(take)) / 1000
   // The alignment gives every spoken word; count them off per scene to find where each one starts and ends.
   const counts = group.map((c) => spokenWords(c.narration).length)
   const expected = counts.reduce((a, b) => a + b, 0)
-  const scale = expected ? r.words.length / expected : 1
+  const scale = expected ? timed.length / expected : 1
   const ranges: { first: WordTiming | undefined; last: WordTiming | undefined; words: WordTiming[] }[] = []
   let at = 0
   for (const n of counts) {
     const from = Math.round(at * scale)
     at += n
     const to = Math.max(from, Math.round(at * scale))
-    const words = r.words.slice(from, to)
+    const words = timed.slice(from, to)
     ranges.push({ first: words[0], last: words[words.length - 1], words })
   }
   const bounds = [0]

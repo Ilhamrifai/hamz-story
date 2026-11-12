@@ -2,6 +2,7 @@ import { HADITHS, HIKMAH_APPROACHES, hikmahApproach } from '@shared/hadith'
 import { Select } from '../../components/Select'
 import { Switch } from '../../components/ui'
 import { useProject } from '../../store/project'
+import { HikmahLookPicker } from './HikmahLookPicker'
 
 const AUTO = 'auto'
 
@@ -47,6 +48,7 @@ export function HikmahOptions({ disabled }: { disabled?: boolean }) {
           </span>
         )}
       </div>
+      <HikmahLookPicker value={settings.look} disabled={disabled} onChange={(look) => set({ look })} />
       <label className="flex items-start gap-3">
         <Switch on={settings.modern !== false} disabled={disabled} onChange={(v) => set({ modern: v })} label="Contoh kehidupan modern" />
         <span className="flex flex-col">

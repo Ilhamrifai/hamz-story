@@ -52,6 +52,48 @@ def classify(error):
     return "flow_changed"
 
 
+STAGES = ("setup", "project", "composer", "submit", "wait", "download_api", "download_browser", "save")
+
+# Upstream error text can carry signed media URLs or account details, so only these fixed codes (or the
+# exception class name) leave the bridge. They are what tells a broken download from a broken generation.
+REASONS = (
+    ("could not find that result", "tile_missing"),
+    ("options menu never appeared", "menu_missing"),
+    ("no download option", "download_missing"),
+    ("the download failed", "download_failed"),
+    ("browser crashed", "browser_crash"),
+    ("generation failed", "generation_error"),
+    ("unexpected output", "unexpected_output"),
+    ("unexpected flow media origin", "media_origin"),
+    ("target closed", "browser_closed"),
+    ("has been closed", "browser_closed"),
+    ("timeout", "timeout"),
+    ("timed out", "timeout"),
+)
+
+
+def reason(error):
+    # The project and composer guards wrap the real failure; the wrapped one is the useful clue.
+    error = error.__cause__ or error
+    text = str(error).lower()
+    for needle, code in REASONS:
+        if needle in text:
+            return code
+    name = type(error).__name__
+    return name if name.isidentifier() and len(name) <= 40 else "other"
+
+
+def failure(request, error):
+    values = {"ok": False, "error": classify(error)}
+    flow = sys.modules.get("flow")
+    progress = getattr(flow, "PROGRESS", None)
+    if request.get("command") in ("video", "image") and isinstance(progress, dict) and progress.get("stage") in STAGES:
+        values.update(stage=progress["stage"], reason=reason(error))
+        if progress.get("api") == "fallback":
+            values["api"] = "fallback"
+    return values
+
+
 async def run(request):
     import flow
     from flow_provider import api, browser, credits, settings
@@ -94,6 +136,7 @@ async def run(request):
         os.environ["BANG_STORY_FLOW_MAX_CREDITS"] = str(limit)
 
     profile.parent.mkdir(parents=True, exist_ok=True)
+    flow.PROGRESS.update(stage="setup", api=None)
     await browser.startup()
     try:
         page = await browser.get_page()
@@ -122,11 +165,13 @@ async def run(request):
             return
 
         output.parent.mkdir(parents=True, exist_ok=True)
+        flow._reached("project")
         try:
             await flow._open_project()
         except Exception as error:
             # Project navigation precedes uploads, prompt entry and the only generation click.
             raise RuntimeError("FLOW_PROJECT_UNAVAILABLE") from error
+        flow._reached("composer")
         try:
             await prepare_direct_composer(page)
         except Exception as error:
@@ -140,6 +185,7 @@ async def run(request):
                 str(image), None, [], str(output), duration=request["duration"],
                 gen_res=request["resolution"], resolution="720p",
             )
+        flow._reached("save")
         if len(files) != 1 or Path(files[0]).resolve() != output or not output.is_file():
             raise RuntimeError("Unexpected output")
         result(ok=True)
@@ -162,7 +208,7 @@ def main():
             asyncio.run(run(request))
         return 0
     except Exception as error:
-        result(ok=False, error=classify(error))
+        result(**failure(request, error))
         return 1
 
 

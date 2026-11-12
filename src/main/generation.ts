@@ -6,7 +6,7 @@ import { estimateWordTimings } from '@shared/captions'
 import { clipCaptionWords, clipShots, usesShots } from '@shared/timeline'
 import { creativeVideoTarget } from '@shared/videoCreative'
 import { VOICE_PAD_MS, minVoicedClipMs, splitAvoid, videoPromptFor } from '@shared/script'
-import { stripVoiceTags } from '@shared/speech'
+import { stripVoiceTags, voicePaceOf, voiceStyleOf } from '@shared/speech'
 import { hasAnimationVisual } from '@shared/animation'
 import { selectedVideoClips } from '@shared/videoSelection'
 import { productPhotosOf } from './affiliatePhotos'
@@ -39,7 +39,7 @@ import {
   updateJob
 } from './repo'
 import { dropCache, getSettings, readCache, writeCache } from './settings'
-import { probeDurationMs, probeSize } from './services/audio'
+import { probeDurationMs, probeSize, speedUp } from './services/audio'
 import * as eleven from './services/elevenlabs'
 import * as gemini from './services/gemini'
 import * as hf from './services/higgsfield'
@@ -850,8 +850,18 @@ export function generateClipTts(clipId: string): Job {
       rel = saveFile(p.id, 'audio', '.mp3', out.audio)
       words = out.words
     } else {
-      const wav = await gemini.speak(text, voice, p.language, ctx.signal)
+      const wav = await gemini.speak(text, voice, p.language, ctx.signal, voiceStyleOf(p.editor).style)
       rel = saveFile(p.id, 'audio', '.wav', wav)
+    }
+    const pace = voicePaceOf(p.editor)
+    if (pace !== 1) {
+      // The same speed-up as a full narration take (narration.ts), so a re-voiced clip matches its neighbours.
+      const src = assetAbsPath(p.id, rel)
+      const sped = rel.replace(/\.\w+$/, '-paced.wav')
+      await speedUp(src, pace, assetAbsPath(p.id, sped), ctx.signal)
+      rmSync(src, { force: true })
+      rel = sped
+      words = words?.map((w) => ({ ...w, start: w.start / pace, end: w.end / pace }))
     }
     ctx.progress(0.85, 'Mengukur durasi')
     const audioMs = await probeDurationMs(assetAbsPath(p.id, rel))

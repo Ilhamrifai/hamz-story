@@ -1,4 +1,4 @@
-import { SYNTH_SOUND_KINDS, type MotionSoundKind } from './motionSound'
+import { SYNTH_SOUND_KINDS, isAmbientSound, type MotionSoundKind } from './motionSound'
 
 // The user's own sound files, one folder per effect. A filled folder replaces the synthesized sound of its kind everywhere,
 // and some kinds exist only here, because a convincing laugh or thunderclap is beyond what the synth can do.
@@ -75,7 +75,7 @@ export const SOUND_LIBRARY: SoundLibraryEntry[] = [
   entry('kapal', 'mesin', 'Mesin kapal', 'ship engine rumble, engine power down, boat engine idle', 1, 'a ship or boat engine rumbling, starting or shutting down', ['engine']),
   entry('kapal', 'air-deras', 'Air deras di lambung', 'ship wake, bow wave, water rush', 1, 'water rushing along a moving ship, a bow wave or churning foam', ['wake']),
   entry('kapal', 'bawah-air', 'Suasana bawah air', 'underwater ambience, boat propeller underwater', 2, 'an underwater scene; place it once at the start of the scene', ['underwater']),
-  entry('kapal', 'ombak-kecil', 'Ombak kecil menepuk', 'water lapping boat, small waves hitting hull', 2, 'small waves lapping against a hull, a boat or a pier', ['lapping']),
+  entry('kapal', 'ombak-kecil', 'Ombak kecil menepuk', 'water lapping boat, small waves hitting hull', 2, 'calm water with small waves lapping against a hull, a boat or a pier; place it once at the start of the scene', ['lapping']),
   entry('kapal', 'pelabuhan', 'Suasana pelabuhan', 'harbor ambience, seagulls port', 2, 'a harbor or port scene with seagulls; place it once at the start of the scene', ['harbor']),
   entry('kendaraan', 'rem', 'Decit rem atau selip', 'brake squeal, tire skid, scooter brake', 1, 'a car, motorbike or scooter braking hard with squealing brakes or skidding tires', ['brake']),
   entry('musik', 'jingle-penutup', 'Jingle penutup, 2 sampai 3 detik', 'cartoon outro jingle, short ending sting, comedy outro, ukulele sting', 1, 'a short cheerful jingle that starts right after the last word of the narration', ['jingle']),
@@ -96,7 +96,11 @@ export function extraSoundRules(extra: readonly MotionSoundKind[]): string {
     const hint = libraryEntryFor(kind)?.hint
     return hint ? [`${kind} = ${hint}`] : []
   })
-  return lines.length ? `More sounds you may use: ${lines.join('. ')}.` : ''
+  if (!lines.length) return ''
+  const beds = extra.filter(isAmbientSound)
+  // Calm footage is most of an explainer; a bed of the place keeps it from playing in dead silence.
+  const ambience = beds.length ? ` Ambience beds (${beds.join(', ')}) are not events: when the place shown clearly matches one, add exactly one of them at 0 even if the video is calm, and never more than one bed per video.` : ''
+  return `More sounds you may use: ${lines.join('. ')}.${ambience}`
 }
 
 export function soundLibraryGuide(): string {
