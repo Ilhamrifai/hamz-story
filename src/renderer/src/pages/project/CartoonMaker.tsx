@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
 import { Box, Film, Pause, Play, RefreshCw, Sparkles, Square } from 'lucide-react'
 import { llmName } from '@shared/models'
-import { CARTOON_MAX_SECONDS, type CartoonDraft, type CartoonPlan } from '@shared/cartoon'
+import { CARTOON_FRAMINGS, CARTOON_MAX_SECONDS, CARTOON_MOVES, CARTOON_VIEWS, type CartoonDraft, type CartoonPlan, type CartoonShotCamera } from '@shared/cartoon'
+import { FRAMING_LABELS, MOVE_LABELS, VIEW_LABELS } from '@shared/cinematic'
 import { cartoonSoundCues } from '@shared/motionSound'
 import type { AspectRatio, Clip, LlmProvider } from '@shared/types'
 import type { CartoonEngine } from '../../cartoon/engine'
+import { Select } from '../../components/Select'
 import { Button, Field, Modal, Progress, inputCls } from '../../components/ui'
 import { errorText, secLabel } from '../../lib/format'
 import { useElapsed } from '../../lib/progress'
@@ -13,7 +15,6 @@ import { isRunning, jobFor, useProject } from '../../store/project'
 import { CriticPanel } from './CriticPanel'
 import { withCritique, type Critique } from '@shared/critic'
 
-const FRAMING_LABEL = { wide: 'Lebar', full: 'Seluruh badan', medium: 'Setengah badan', closeup: 'Dekat', low: 'Dari bawah', aerial: 'Dari atas', insert: 'Detail benda' }
 const LIGHT_LABEL = { day: 'Siang', golden: 'Senja', night: 'Malam' }
 
 /** Live scrubbing through the same engine the export uses, at a size that stays smooth on a normal GPU. */
@@ -149,6 +150,20 @@ export function CartoonMaker({ clipId, shotId = null, open, onClose }: { clipId:
     }
   }
 
+  const [cameraBusy, setCameraBusy] = useState(false)
+  /** A camera change rewrites only that shot of the saved plan; the preview rebuilds from the returned draft. */
+  const setCamera = async (index: number, choice: 'auto' | CartoonShotCamera): Promise<void> => {
+    setCameraBusy(true)
+    setError(null)
+    try {
+      setDraft(await window.api.story.cartoonShotCamera(clipId, shotId, index, choice))
+    } catch (e) {
+      setError(errorText(e))
+    } finally {
+      setCameraBusy(false)
+    }
+  }
+
   const render = async (): Promise<void> => {
     setError(null)
     try {
@@ -181,11 +196,28 @@ export function CartoonMaker({ clipId, shotId = null, open, onClose }: { clipId:
             <CartoonPreview plan={draft.plan} aspect={project?.aspectRatio ?? '9:16'} />
             <div aria-label="Daftar shot" className="rounded-xl border border-line p-3 text-xs leading-relaxed">
               <p className="mb-1 text-sm font-semibold">{draft.plan.title} · {draft.plan.shots.length} shot · {draft.plan.cast.length} tokoh · {cartoonSoundCues(draft.plan).length} efek suara</p>
-              {draft.plan.shots.map((s, i) => (
-                <p key={i} className="text-ink-2">
-                  <span className="font-mono text-muted">{s.start.toFixed(1)}–{s.end.toFixed(1)} d</span> · {FRAMING_LABEL[s.framing]} · {LIGHT_LABEL[s.light]} · {s.actors.length + s.crowds.reduce((n, c) => n + c.count, 0)} orang{s.fx.length ? ` · ${s.fx.length} efek` : ''}
-                </p>
-              ))}
+              {draft.timing !== 'caption-words' && <p className="mb-2 text-muted">Waktu shot masih perkiraan karena suara narasi belum ada atau belum sinkron. Buat suaranya dulu, lalu susun ulang supaya kamera pindah tepat pada katanya.</p>}
+              {draft.plan.shots.map((s, i) => {
+                const camera = { framing: s.framing, move: s.move, view: s.view }
+                const pick = (patch: Partial<CartoonShotCamera>): void => { void setCamera(i, { ...camera, ...patch }) }
+                return (
+                  <div key={i} className="border-t border-line py-2 first:border-t-0 first:pt-0">
+                    <p className="text-ink-2">
+                      <span className="font-mono text-muted">{s.start.toFixed(1)}–{s.end.toFixed(1)} d</span> · {LIGHT_LABEL[s.light]} · {s.actors.length + s.crowds.reduce((n, c) => n + c.count, 0)} orang{s.fx.length ? ` · ${s.fx.length} efek` : ''}{s.arrows.length ? ` · ${s.arrows.length} panah gaya` : ''}{s.labels.length ? ` · ${s.labels.length} label` : ''}
+                    </p>
+                    <div className="mt-1 grid grid-cols-[repeat(3,minmax(0,1fr))_auto] items-center gap-1.5">
+                      <Select size="sm" label={`Framing shot ${i + 1}`} value={s.framing} disabled={cameraBusy || running} onChange={(framing) => pick({ framing })}
+                        options={CARTOON_FRAMINGS.map((f) => ({ value: f, label: FRAMING_LABELS[f] }))} />
+                      <Select size="sm" label={`Gerak kamera shot ${i + 1}`} value={s.move} disabled={cameraBusy || running} onChange={(move) => pick({ move })}
+                        options={CARTOON_MOVES.map((m) => ({ value: m, label: MOVE_LABELS[m] }))} />
+                      <Select size="sm" label={`Tampilan benda shot ${i + 1}`} value={s.view} disabled={cameraBusy || running} onChange={(view) => pick({ view })}
+                        options={CARTOON_VIEWS.map((v) => ({ value: v, label: VIEW_LABELS[v] }))} />
+                      <Button size="sm" disabled={cameraBusy || running} onClick={() => void setCamera(i, 'auto')}>Otomatis</Button>
+                    </div>
+                    {s.reason && <p className="mt-1 text-muted">{s.reason}</p>}
+                  </div>
+                )
+              })}
             </div>
           </>}
           <CriticPanel assetId={currentVideo} disabled={running || planning} onUseFixes={applyFixes} />

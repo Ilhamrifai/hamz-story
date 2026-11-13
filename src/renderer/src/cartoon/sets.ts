@@ -2,6 +2,7 @@ import * as THREE from 'three'
 import type { CartoonPart, CartoonPattern, CartoonProp, CartoonPropKind, CartoonSet, CartoonSetting } from '@shared/cartoon'
 import type { CameraPose } from './camera'
 import { Batch, V, addVeg, boxGeo, house, inTheWay, lam, setSight, vegRad, type Ray, type VegKind } from './vendor/build'
+import { twoTone } from './vendor/shade'
 import { NOINK } from './vendor/ink'
 import { cobbleHD, ctex, grassHD, planksHD, rep, rng, water } from './vendor/paint'
 
@@ -18,6 +19,29 @@ export interface BuiltSet {
   underwater: boolean
   /** One bush or rock the engine stands near the lens in each shot, so every frame has a soft foreground layer. */
   foreground: THREE.Group | null
+  /**
+   * Props a shot cuts open, pulls apart or turns to glass, one mesh per part with its own materials, so a part can move
+   * and a clipping plane can cut it without touching every other prop that shares the colour.
+   */
+  parts: Map<string, FeaturedPart[]>
+  /** The open sea plane, made see-through while a hull below the waterline is shown. */
+  sea: THREE.Mesh | null
+  /** Deep water under the sea plane, shown only while the sea is see-through so the sky never shows below it. */
+  deep: THREE.Mesh | null
+}
+
+export interface FeaturedPart {
+  mesh: THREE.Mesh
+  inner: boolean
+  /** The part's matrix inside its prop group when nothing is moving it. */
+  home: THREE.Matrix4
+  /** Centre of the part inside the group, and of the whole prop: an exploded part flies along the line between them. */
+  centre: THREE.Vector3
+  propCentre: THREE.Vector3
+  /** Rank by distance from the prop centre, outermost first, so outer shells leave before what they cover. */
+  order: number
+  /** Largest dimension of the whole prop in metres, for how far parts travel. */
+  propSize: number
 }
 
 /** What stands near the lens per setting. Rooms, water and streets of a city have no natural foreground thing. */
@@ -169,7 +193,8 @@ const KITS: Partial<Record<CartoonProp['kind'], (tint: string) => CartoonPart[]>
       part('cylinder', 0, 2.2, -8.6, 2, 0.9, 2, '#8b939e'), ...[-0.35, 0.35].map((x) => part('box', x, 2.35, -10.3, 0.24, 0.24, 3.2, '#4b525c')),
       ...[-2.2, 2.2].flatMap((x) => [part('box', x, 2.25, 0, 0.06, 0.06, 20, '#e8e4dc'), ...[-9, -6, -3, 0, 3, 6, 9].map((z) => part('box', x, 1.95, z, 0.06, 0.6, 0.06, '#e8e4dc'))]),
       ...[-2.33, 2.33].flatMap((x) => [-8, -5, -2, 1, 4, 7].map((z) => part('sphere', x, 0.95, z, 0.08, 0.36, 0.36, '#1f252d'))),
-      ...[-1.85, 1.85].map((x) => part('box', x, 2.2, -6.5, 0.8, 0.6, 2.6, '#f2ede2'))
+      ...[-1.85, 1.85].map((x) => part('box', x, 2.2, -6.5, 0.8, 0.6, 2.6, '#f2ede2')),
+      ...shipInsides(4.6, 22, '#9aa1aa')
     ]
   },
   cargoship: (c) => {
@@ -181,7 +206,8 @@ const KITS: Partial<Record<CartoonProp['kind'], (tint: string) => CartoonPart[]>
       part('box', 0, 1.85, 0, 5.4, 0.14, 26, '#8d8f94'),
       ...[-1.75, 0, 1.75].flatMap((x, i) => [9, 5.6, 2.2, -1.2].flatMap((z, j) => [0, 1].map((layer) => part('box', x, 2.6 + layer * 1.35, z, 1.7, 1.3, 3.3, boxes[(i * 4 + j * 2 + layer) % boxes.length])))),
       part('box', 0, 5, -8.6, 5, 6.2, 3.4, '#f2ede2'), part('box', 0, 7.4, -6.88, 4.6, 0.5, 0.06, '#26303c'),
-      part('cylinder', 0, 8.9, -10, 1.3, 2.2, 1.3, body), part('cylinder', 0, 10.1, -10, 1.34, 0.4, 1.34, '#22262d')
+      part('cylinder', 0, 8.9, -10, 1.3, 2.2, 1.3, body), part('cylinder', 0, 10.1, -10, 1.34, 0.4, 1.34, '#22262d'),
+      ...shipInsides(5.6, 26, '#8d96a1')
     ]
   },
   // Lies along x: the only turn a part can take is about z, which lays a cylinder on its side.
@@ -223,6 +249,21 @@ const KITS: Partial<Record<CartoonProp['kind'], (tint: string) => CartoonPart[]>
       { ...part('cone', -1.15, 1.2, 0, 0.6, 0.6, 0.34, body), tilt: 50 }, { ...part('cone', 1.15, 1.2, 0, 0.6, 0.6, 0.34, body), tilt: -50 }
     ]
   }
+}
+
+/**
+ * What a cutaway of a hull shows: an inner bottom over the ballast tanks, watertight bulkheads, and the engine aft. Hidden
+ * inside the closed hull otherwise. Most of the volume stays empty on purpose, because that trapped air is why a steel
+ * ship floats, and the cutaway is mostly used to show exactly that.
+ */
+function shipInsides(width: number, length: number, steel: string): CartoonPart[] {
+  const inner = (p: CartoonPart): CartoonPart => ({ ...p, inner: true })
+  return [
+    inner(part('box', 0, -0.7, 0, width * 0.92, 0.12, length * 0.9, steel)),
+    ...[-0.3, 0, 0.3].map((k) => inner(part('box', 0, 0.25, length * k, width * 0.92, 1.8, 0.14, steel))),
+    inner(part('box', 0, -0.15, -length * 0.38, width * 0.42, 1.0, length * 0.12, '#4b525c')),
+    inner(part('cylinder', 0, 0.55, -length * 0.38, width * 0.16, 0.6, width * 0.16, '#c9a24a'))
+  ]
 }
 
 /** The body colour of each built-in kit, the colour a pattern paints over. */
@@ -290,6 +331,64 @@ function wrap(g: CanvasRenderingContext2D, text: string, width: number): string[
     if (line && g.measureText(next).width > width) { lines.push(line); line = word } else line = next
   }
   return line ? [...lines, line] : ['']
+}
+
+/**
+ * Inside faces show only where a cutaway has sliced a closed shape open, so they are painted a flat warm cream, the way
+ * a section drawing marks the cut: lit like the outside, the inner wall of a hull read as more hull and the cut was
+ * hard to see. Its own program key, since the shared two-tone materials compile without this line.
+ */
+function sectioned(material: THREE.MeshLambertMaterial): THREE.MeshLambertMaterial {
+  const tone = material.onBeforeCompile
+  material.onBeforeCompile = (shader, renderer) => {
+    tone.call(material, shader, renderer)
+    shader.fragmentShader = shader.fragmentShader.replace('#include <dithering_fragment>', '#include <dithering_fragment>\n  if (!gl_FrontFacing) gl_FragColor.rgb = mix(vec3(0.86, 0.79, 0.66), gl_FragColor.rgb, 0.18);')
+  }
+  material.customProgramCacheKey = () => 'twoToneSection6'
+  return material
+}
+
+/** The parts a prop is built from, when it is built from parts at all (houses, plants, signs and banners are not). */
+export function partsOf(prop: CartoonProp): CartoonPart[] | null {
+  if (prop.kind === 'custom') return prop.parts.length ? prop.parts : null
+  return KITS[prop.kind]?.(prop.color) ?? null
+}
+
+/**
+ * One mesh per part, each with a material of its own: the shared cached materials would carry a clipping plane or an
+ * emissive glow onto every other prop of the same colour. Built at the group origin with the prop's yaw and scale.
+ */
+function addFeatured(group: THREE.Group, prop: CartoonProp, list: CartoonPart[]): FeaturedPart[] {
+  const base = new THREE.Matrix4().compose(V(0, 0, 0), new THREE.Quaternion().setFromAxisAngle(V(0, 1, 0), (prop.yaw * Math.PI) / 180), V(prop.scale, prop.scale, prop.scale))
+  const pattern = prop.pattern ?? 'none', body = prop.color || kitBody(prop.kind)
+  const own = new Map<THREE.Material, THREE.Material>()
+  const materialOf = (p: CartoonPart): THREE.Material => {
+    const shared = pattern !== 'none' && body && p.color.toLowerCase() === body.toLowerCase() ? patterned(pattern, body) : color(p.color)
+    let made = own.get(shared)
+    if (!made) {
+      made = sectioned(twoTone((shared as THREE.MeshLambertMaterial).clone()))
+      own.set(shared, made)
+    }
+    return made
+  }
+  const placedParts = list.map((p) => {
+    const matrix = placed(base, p.x, p.y, p.z, p.w, p.h, p.d, p.tilt)
+    return { p, matrix, centre: new THREE.Vector3().setFromMatrixPosition(matrix) }
+  })
+  const box = new THREE.Box3()
+  for (const { centre } of placedParts) box.expandByPoint(centre)
+  const propCentre = box.getCenter(new THREE.Vector3())
+  const propSize = Math.max(1, ...['x', 'y', 'z'].map((k) => box.getSize(new THREE.Vector3())[k as 'x' | 'y' | 'z'])) + 1
+  const ranked = [...placedParts].sort((a, b) => b.centre.distanceTo(propCentre) - a.centre.distanceTo(propCentre))
+  return placedParts.map(({ p, matrix, centre }) => {
+    const mesh = new THREE.Mesh(GEOMETRY[p.shape], materialOf(p))
+    mesh.matrixAutoUpdate = false
+    mesh.matrix.copy(matrix)
+    mesh.castShadow = true
+    mesh.receiveShadow = true
+    group.add(mesh)
+    return { mesh, inner: p.inner === true, home: matrix.clone(), centre, propCentre, order: ranked.findIndex((r) => r.p === p), propSize }
+  })
 }
 
 function addProp(b: Batch, out: BuiltSet, prop: CartoonProp, siIndex: number): void {
@@ -573,9 +672,9 @@ function raysOf(paths: CameraPose[], aspect: number): Ray[] {
   return out
 }
 
-export function buildSet(set: CartoonSet, paths: CameraPose[], aspect: number, seed: number, moving: ReadonlySet<string> = new Set()): BuiltSet {
+export function buildSet(set: CartoonSet, paths: CameraPose[], aspect: number, seed: number, moving: ReadonlySet<string> = new Set(), featured: ReadonlySet<string> = new Set()): BuiltSet {
   setSight(raysOf(paths, aspect))
-  const built: BuiltSet = { root: new THREE.Group(), nightOnly: [], water: null, indoor: set.setting === 'room', movers: new Map(), underwater: set.setting === 'underwater', foreground: null }
+  const built: BuiltSet = { root: new THREE.Group(), nightOnly: [], water: null, indoor: set.setting === 'room', movers: new Map(), underwater: set.setting === 'underwater', foreground: null, parts: new Map(), sea: null, deep: null }
   const b = new Batch()
   const r = rng(seed + 11)
   const ground = GROUNDS[set.setting]()
@@ -594,6 +693,14 @@ export function buildSet(set: CartoonSet, paths: CameraPose[], aspect: number, s
     sea.layers.set(NOINK)
     built.root.add(sea)
     built.water = texture
+    built.sea = sea
+    const deep = new THREE.Mesh(new THREE.PlaneGeometry(GROUND_SIZE, GROUND_SIZE), new THREE.MeshBasicMaterial({ color: '#0b3a63' }))
+    deep.rotation.x = -Math.PI / 2
+    deep.position.y = sea.position.y - 14
+    deep.layers.set(NOINK)
+    deep.visible = false
+    built.root.add(deep)
+    built.deep = deep
   } else {
     const land = new THREE.Mesh(new THREE.PlaneGeometry(landWidth, GROUND_SIZE), groundMat)
     land.rotation.x = -Math.PI / 2
@@ -631,6 +738,17 @@ export function buildSet(set: CartoonSet, paths: CameraPose[], aspect: number, s
   }
   if (set.scenery) SCENERY[set.setting]?.(b, r)
   set.props.forEach((prop, i) => {
+    const list = featured.has(prop.id) && !built.parts.has(prop.id) ? partsOf(prop) : null
+    if (list) {
+      const group = new THREE.Group()
+      group.position.set(prop.x, prop.y ?? 0, prop.z)
+      Object.assign(group.userData, { baseX: prop.x, baseY: prop.y ?? 0, baseZ: prop.z })
+      built.parts.set(prop.id, addFeatured(group, prop, list))
+      built.root.add(group)
+      // A featured prop that also changes moves as one group, the same way a mover does.
+      if (moving.has(prop.id)) built.movers.set(prop.id, group)
+      return
+    }
     if (!moving.has(prop.id) || built.movers.has(prop.id)) return addProp(b, built, prop, i)
     // Built at the origin and moved into place, so scale, lift and lean all act about the prop's own base.
     const group = new THREE.Group()

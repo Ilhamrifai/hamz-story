@@ -88,7 +88,7 @@ import { assetDataUrl, importThumbnailBackground, saveThumbnail } from './thumbn
 import { removeThumbnailBackground } from './thumbnailCutout'
 import { removeMediaVersion } from './mediaVersions'
 import { isIsolatedRenderer } from './isolatedRenderer'
-import { generateCartoon, getCartoonDraft, planCartoon } from './cartoon'
+import { generateCartoon, getCartoonDraft, planCartoon, setCartoonShotCamera } from './cartoon'
 import { makeCookingVideos } from './cooking'
 import { suggestGeoIdeas } from './geo'
 import { prepareMotionSounds } from './motionSounds'
@@ -250,6 +250,7 @@ export function registerIpc(): void {
   handle('story:animationIdeas', recommendAnimationIdeas)
   handle('story:animationPlan', planAnimationScene)
   handle('story:cartoonPlan', planCartoon)
+  handle('story:cartoonShotCamera', setCartoonShotCamera)
   handle('clips:cartoonDraft', getCartoonDraft)
   handle('clips:animationDraft', getAnimationDraft)
   handle('clips:saveAnimationDraft', saveAnimationDraft)

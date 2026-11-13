@@ -91,6 +91,13 @@ export function cartoonSoundCues(plan: CartoonPlan): MotionSoundCue[] {
     // Something launched (a torpedo, a shell) is heard leaving.
     for (const c of shot.changes ?? []) if ((c.fromX ?? 0) !== (c.toX ?? 0) || (c.fromZ ?? 0) !== (c.toZ ?? 0)) add('whoosh', c.start)
     for (const k of shot.kicks) add('thud', k)
+    // The explainer views: parts flying apart are heard, a cut or x-ray sweeping in sounds like a scan, and each diagram
+    // arrow or callout lands with a small pop or tick, as in science explainers.
+    const view = shot.view ?? 'normal'
+    if (view === 'exploded') add('whoosh', shot.viewAt ?? shot.start)
+    if (view === 'cutaway' || view === 'xray') add('scan', shot.viewAt ?? shot.start)
+    for (const a of shot.arrows ?? []) add('pop', a.at)
+    for (const l of shot.labels ?? []) add('tick', l.at)
     for (const a of shot.actors) {
       const before = previous?.actors.find((p) => p.id === a.id)
       if (a.mode === 'fall' && before?.mode !== 'fall' && !shot.kicks.some((k) => Math.abs(k - shot.start) < 0.25)) add('thud', shot.start)

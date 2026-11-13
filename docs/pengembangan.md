@@ -112,6 +112,9 @@ node_modules\electron\dist\electron.exe .
 | `main: "key"` + `provider`, `ok` | menyimpan kunci palsu dengan status tes lulus/gagal |
 | `main: "hikmahRender"` + `file`, `exportTo`, `hadith` | merender badan kode Canvas dari `file` dengan kit Hikmah hadis dan kartu hadis `hadith` (id di `shared/hadith.ts`), tanpa AI; jumlah frame masuk `STUDIO_LOG` |
 | `main: "export"` + `exportTo`, `projectId` | mengekspor proyek demo (atau proyek tertentu) ke folder |
+| `main: "seedCartoon"` + `narration`, `durationMs` | membuat proyek Motion kartun 3D satu klip (narasi dan durasi bisa diatur) |
+| `main: "cartoon"` + `file`, `clip` | menyimpan rencana adegan dari `file` (JSON seperti jawaban AI) lalu merendernya tanpa AI; path MP4 masuk `STUDIO_LOG` |
+| `main: "cartoonAuto"` + `file`, `clip` | menyimpan rencana dari `file`, menekan **Otomatis** di setiap shot, lalu mencatat framing, gerak, tampilan, dan alasannya ke `STUDIO_LOG` |
 | `js` | menjalankan JavaScript di halaman (boleh `async`); hasil `console.log` masuk ke `STUDIO_LOG` |
 | `drag` | seret mouse sungguhan: `selector`, `at` (`left`/`right`/`center`), `dx`, `fy` (posisi vertikal 0–1) |
 | `drag.pointJs` | JS yang mengembalikan `{x, y}` koordinat layar awal drag; berguna untuk pegangan sudut thumbnail |

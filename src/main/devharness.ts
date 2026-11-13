@@ -8,7 +8,7 @@ import { editorialCode } from '@shared/editorial'
 import { HIKMAH_FONTS, hadithById, hikmahCode } from '@shared/hadith'
 import { anchorPoint } from '@shared/overlays'
 import { flowTargets, guessTargets, targetKey } from '@shared/flowKit'
-import { generateCartoon, saveCartoonDraft } from './cartoon'
+import { generateCartoon, getCartoonDraft, saveCartoonDraft, setCartoonShotCamera } from './cartoon'
 import { renderAnimation } from './services/animationRender'
 import { editorialFonts, inspectEditorialVideo, renderFonts } from './services/editorialRender'
 import { startExport } from './exporter'
@@ -110,9 +110,9 @@ function addDemoVideos(projectId: string): void {
 }
 
 /** A Motion kartun 3D project with one long clip, so every kind of shot fits. */
-function seedCartoon(): string {
+function seedCartoon(narration = 'Tujuh puluh empat tentara merobohkan jembatan besi hanya dengan berjalan.', durationMs = 8000): string {
   const p = createProject({ synopsis: 'Demo: tentara merobohkan jembatan', durationSec: 60, language: 'id', cartoon: true })
-  replaceStory(p.id, 'Demo kartun', [], [{ title: 'Jembatan', story: 'Tentara berbaris', narration: 'Tujuh puluh empat tentara merobohkan jembatan besi hanya dengan berjalan.', visualPrompt: '', durationMs: 8000, motionType: 'camera', cameraPreset: 'kenburns', motionStrength: 'sedang', videoPrompt: '', transition: 'fade', characterNames: [] }])
+  replaceStory(p.id, 'Demo kartun', [], [{ title: 'Jembatan', story: 'Tentara berbaris', narration, visualPrompt: '', durationMs, motionType: 'camera', cameraPreset: 'kenburns', motionStrength: 'sedang', videoPrompt: '', transition: 'fade', characterNames: [] }])
   return p.id
 }
 
@@ -215,7 +215,9 @@ export function attachDevHarness(win: BrowserWindow): void {
     width?: number
     height?: number
     durationMs?: number
-    main?: 'editorialRender' | 'hikmahRender' | 'cartoon' | 'seedCartoon' | 'seed' | 'export' | 'key' | 'overlays' | 'speech' | 'videos' | 'import' | 'upscale' | 'flowExport' | 'flowImport' | 'styleRefs'
+    /** For main "seedCartoon": the demo clip's narration and length. */
+    narration?: string
+    main?: 'editorialRender' | 'hikmahRender' | 'cartoon' | 'cartoonAuto' | 'seedCartoon' | 'seed' | 'export' | 'key' | 'overlays' | 'speech' | 'videos' | 'import' | 'upscale' | 'flowExport' | 'flowImport' | 'styleRefs'
     /**
      * For main "flowImport": video files the user would pick, matched to pictures as the import dialog guesses.
      * For main "styleRefs": example pictures for style `styleId`.
@@ -283,8 +285,17 @@ export function attachDevHarness(win: BrowserWindow): void {
           if (log) appendFileSync(log, `[harness] hikmah ${rendered.durationMs}ms ${rendered.encoder} frames=${checked.frames} notes=${JSON.stringify(checked.notes)}\n`)
         }
         if (step.main === 'seedCartoon') {
-          demoId = seedCartoon()
+          demoId = seedCartoon(step.narration, step.durationMs)
           if (log) appendFileSync(log, `[harness] cartoon project ${demoId}\n`)
+        }
+        // The shot list's "Otomatis" on every shot: logs what the narration picked, so the rule table is checked end to end.
+        if (step.main === 'cartoonAuto' && demoId && step.file) {
+          const clipId = getBundle(demoId).clips[step.clip ?? 0].id
+          saveCartoonDraft(clipId, JSON.parse(readFileSync(step.file, 'utf8')))
+          const count = getCartoonDraft(clipId)?.plan.shots.length ?? 0
+          let draft = getCartoonDraft(clipId)
+          for (let i = 0; i < count; i++) draft = setCartoonShotCamera(clipId, null, i, 'auto')
+          if (log) appendFileSync(log, `[harness] cartoonAuto timing=${draft?.timing} ${JSON.stringify(draft?.plan.shots.map((s) => [s.start.toFixed(2), s.framing, s.move, s.view, s.reason]))}\n`)
         }
         if (step.main === 'cartoon' && demoId && step.file) {
           const clipId = getBundle(demoId).clips[step.clip ?? 0].id

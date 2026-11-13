@@ -5,8 +5,10 @@ import { allowsCartoon } from '@shared/videoCreative'
 import {
   CARTOON_CLASSIC_RULES,
   CLASSIC_SKIN,
-  CARTOON_FX, CARTOON_MAX_SECONDS, CARTOON_PLAN_SCHEMA, CARTOON_SETTINGS, readCartoonPlan, retimeCartoonPlan, type CartoonCharacter, type CartoonDraft, type CartoonPlan
+  CARTOON_FRAMINGS, CARTOON_FX, CARTOON_MAX_SECONDS, CARTOON_MOVES, CARTOON_PLAN_SCHEMA, CARTOON_SETTINGS, CARTOON_VIEWS, readCartoonPlan, retimeCartoonPlan,
+  type CartoonCharacter, type CartoonDraft, type CartoonPlan, type CartoonShotCamera
 } from '@shared/cartoon'
+import { autoCamera, cameraHints } from '@shared/cinematic'
 import { LANGUAGES } from '@shared/models'
 import { cartoonSoundCues } from '@shared/motionSound'
 import { visualSourceOf } from '@shared/script'
@@ -69,7 +71,9 @@ export function getCartoonDraft(clipId: string, shotId: string | null = null): C
     plan: Math.abs(plan.duration * 1000 - source.durationMs) > 35 ? retimeCartoonPlan(plan, source.durationMs / 1000) : plan,
     direction: typeof raw.direction === 'string' ? raw.direction : '',
     narration: raw.narration,
-    stale: raw.narration !== clip.narration
+    stale: raw.narration !== clip.narration,
+    // Said beside the shot list: shots timed against estimated words can land a beat early or late until a voice exists.
+    timing: source.cues.timing
   }
 }
 
@@ -82,7 +86,10 @@ const PLAN_RULES = [
   'Place props only where the story needs them. Ships and sea gear are built in, so never build them from parts: warship (grey, guns, funnels) and cargoship (stacked containers) are about 26 m long with the bow toward +z and the waterline at y = 0; submarine (about 20 m) and torpedo (about 6 m) lie along x with the nose toward +x, so turn them with yaw; periscope, buoy and anchor stand upright. Frame a ship wide or full, or aim insert at a small prop next to it: closer than full shows only a wall of hull. y lifts a prop off the ground. pattern paints the body colour: dazzle is the zig-zag camouflage of First World War ships, stripes and dots are simple repeats; on a custom prop it paints the parts whose colour equals the prop colour. Use kind "custom" with a few simple parts (box, cylinder, cone, sphere; x, y and z are the part centre relative to the prop base; w, h and d are its size) only for what is not in the list: a rocket, a bell, a bridge deck, a machine.',
   'Every sentence of narration is illustrated literally: the props carry the joke. When the narration stresses a number, year, name or place, show it once on a sign or banner in the world rather than nowhere. Never show text except on a "sign" prop (a small label, at most 4 words) or a "banner" prop (a big poster on two poles for a slogan, advert, price or rule, at most 8 words, placed at least 4 m behind the action so it reads as background), in the narration language.',
   'Shots: cover the whole duration. Roughly one shot per 2 to 5 seconds, each starting 0 to 3 frames before the word it illustrates, using narrationCues. Reuse the same set between shots unless the story changes place.',
-  'Camera: choose a framing word, never coordinates. wide = establishing, full, medium, closeup = a reaction, low = looking up for drama, aerial = from above, insert = a close look at a prop. Vary framing and angle (0 is the +z side, 90 the +x side). Keep angle consistent within a beat so screen direction does not flip.',
+  'Camera: choose a framing word, never coordinates. extreme = the subject small in a huge world, for size and scale; wide = establishing, full, medium, closeup = a reaction (on a prop bigger than 4 m it shows one region of it, for a detail the narration names), low = looking up for drama, aerial = from above at an angle, top = straight down for positions, layouts and routes, insert = a close look at a small prop, macro = as close as the lens goes, for a tiny mechanism or one spot of a big prop. Vary framing and angle (0 is the +z side, 90 the +x side). Keep angle consistent within a beat so screen direction does not flip.',
+  'Camera moves (move) run over the whole shot: hold = a slow creep (the default), dollyIn = push in for an important moment, dollyOut = pull back for a conclusion or to reveal context, orbit = a 60 degree arc round the subject for its overall shape, track = slide sideways past the subject or follow it while it travels, crane = rise from low to high while aiming at the subject, for scale. cameraHints gives each narration line a recommended framing, move and view with the reason, read from its words (size, inside, parts, force, movement, layout, shape, detail, conclusion). Follow the hint of the line a shot covers unless the story clearly needs otherwise. Every change of shot needs a visual reason tied to its narration; never move or change the camera at random. reason states it in one short Indonesian sentence naming the narration words it answers.',
+  'view shows the subject prop differently from viewAt (the word that names it), opening over about 1 second: cutaway slices away the half nearest the camera so its inside shows (how it works, what is inside, a hull full of air; frame it closeup so the inside is big, and the camera aims at the inner parts by itself), exploded pulls its parts apart (what it is made of, its components), xray turns its shell to glass so the parts inside glow. Only a prop subject built from parts can take a view: the built-in ships already have an inside (inner bottom, bulkheads, engine); for a custom prop add the inside as parts with inner true, placed within the shell, and set inner false on every other part. During a view keep the move hold, dollyIn or orbit, never a whip or snap. Otherwise view is normal and viewAt the shot start.',
+  'arrows draw glowing diagram arrows on a target (a prop or actor id in the shot, empty for the subject) from the word that names the force: up = a push from below such as buoyancy or lift, down = weight hanging from the centre, left and right = a push toward that side of the picture, inward = pressure from both sides and below. label names the force in at most 3 words in signLanguage; color is #rrggbb or empty for the defaults (up blue, down red). Use arrows only where the narration names a force, a push, a pull or a direction, at most 3 per shot, on a hold camera so they read. labels are callout pills with a pointer line naming a part or a value the narration says (at most 4 words in signLanguage, at most 2 per shot), appearing on that word; y is where on the target the pointer lands as a share of its height (0 bottom, 0.5 middle, 1 top; the waterline of a built-in ship is about 0.1 and the middle of its hull about 0.08); never repeat a sign or banner. Leave arrows and labels empty otherwise.',
   'subject names the actor or prop to frame; leave it empty to frame everyone. Every hold creeps in automatically. Set punch true on punch lines and roll 4 to 5 degrees on drama or a fall.',
   'over names an actor seen from behind in the foreground: the camera stands just behind their shoulder looking at the subject, so they show as a big soft-focused back at the edge of the frame and the subject stays sharp. Use it in about one shot in four, whenever someone watches or faces the subject: a crowd member watching a ship blow up far away, a sailor looking at a periscope, one character listening to another. The over actor must be in the shot\'s actors, stand 2 to 30 m from the subject, face it (facing toward the subject) and is never the subject; angle picks the shoulder (positive = right, negative = left). Leave over empty otherwise.',
   'Transitions: plain cuts are the rarest in this format. Use fade (a short dissolve) for most changes of setup and for a change of place or time, glide to move within the same set, cut only for a big comic reframe on a beat, and flash right after the opening hook. The first shot uses cut. When sceneOrder is "first" or "only", the first 4 to 7 seconds play as one continuous camera move: keep those shots on one set, link them with glide, and use no cut before 8 seconds. whip is a fast camera swing with motion blur onto the next shot, landing on its first word: use it when a new sentence jumps to another place or topic, at most every other transition. snap is a fast push that brakes hard on a closer framing in the same set: use it on the word that names a detail, such as wide to insert or medium to closeup. After a whip or a snap the new framing holds; never start another move within 1 second.',
@@ -138,6 +145,9 @@ export async function planCartoon(clipId: string, direction: string, shotId: str
         story: clip.story,
         narration: source.narration,
         narrationCues: source.cues,
+        cameraHints: cameraHints(source.cues.cues, sceneOrder),
+        // Estimated timing is spread evenly over the words; real timing comes from the recorded voice.
+        cueTiming: source.cues.timing === 'caption-words' ? 'measured from the recorded voice' : 'estimated, so leave a little slack around the words',
         durationSeconds: source.durationMs / 1000,
         sceneOrder,
         frame: project.aspectRatio === '9:16' ? 'vertical 9:16' : 'horizontal 16:9',
@@ -154,10 +164,40 @@ export async function planCartoon(clipId: string, direction: string, shotId: str
     const draft: CartoonDraft = { plan: merged, direction, narration: clip.narration }
     writeAtomic(draftPath(clip, shotId), draft)
     saveCast(project.id, merged)
-    return draft
+    return { ...draft, timing: source.cues.timing }
   } finally {
     planning.delete(key)
   }
+}
+
+/**
+ * Changes one shot's camera by hand, or sets it back to what the narration recommends. Only the camera changes: the
+ * set, the actors and their timing stay, so a preview of the fix costs no AI call.
+ */
+export function setCartoonShotCamera(clipId: string, shotId: string | null, index: number, choice: 'auto' | CartoonShotCamera): CartoonDraft {
+  if (typeof clipId !== 'string' || !clipId || (shotId !== null && typeof shotId !== 'string') || !Number.isInteger(index) || index < 0) throw new Error('Pilihan kamera tidak valid.')
+  const draft = getCartoonDraft(clipId, shotId)
+  if (!draft) throw new Error('Susun adegannya dulu.')
+  if (index >= draft.plan.shots.length) throw new Error('Shot itu sudah tidak ada. Buka ulang adegannya.')
+  const clip = getClip(clipId), project = getProject(clip.projectId)
+  let shot = draft.plan.shots[index]
+  if (choice === 'auto') {
+    const order = clipsOf(project.id).map((c) => c.id)
+    const position = order.indexOf(clipId)
+    const sceneOrder = order.length <= 1 ? 'only' : position === 0 ? 'first' : position === order.length - 1 ? 'last' : 'middle'
+    shot = autoCamera(draft.plan, index, animationContext(clip, project, shotId).cues.cues, sceneOrder)
+  } else {
+    if (!choice || typeof choice !== 'object') throw new Error('Pilihan kamera tidak valid.')
+    const framing = CARTOON_FRAMINGS.includes(choice.framing) ? choice.framing : shot.framing
+    const move = CARTOON_MOVES.includes(choice.move) ? choice.move : shot.move
+    const view = CARTOON_VIEWS.includes(choice.view) ? choice.view : shot.view
+    shot = { ...shot, framing, move, view, reason: 'Dipilih manual.' }
+  }
+  // Read back through the plan reader, so a manual view on a shot without a prop subject falls back like an AI answer would.
+  const plan = readCartoonPlan({ ...draft.plan, shots: draft.plan.shots.map((s, i) => (i === index ? shot : s)) }, draft.plan.duration)
+  const next: CartoonDraft = { plan, direction: draft.direction, narration: draft.narration }
+  writeAtomic(draftPath(clip, shotId), next)
+  return { ...next, stale: draft.stale, timing: draft.timing }
 }
 
 export function generateCartoon(clipId: string, shotId: string | null = null): Job {

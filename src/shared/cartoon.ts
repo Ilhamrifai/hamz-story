@@ -3,7 +3,16 @@
 
 export const CARTOON_SETTINGS = ['town', 'countryside', 'forest', 'seaside', 'desert', 'snow', 'city', 'room', 'space', 'railway', 'station', 'ocean', 'underwater', 'deck'] as const
 export const CARTOON_LIGHTS = ['day', 'golden', 'night'] as const
-export const CARTOON_FRAMINGS = ['wide', 'full', 'medium', 'closeup', 'low', 'aerial', 'insert'] as const
+export const CARTOON_FRAMINGS = ['wide', 'full', 'medium', 'closeup', 'low', 'aerial', 'insert', 'extreme', 'macro', 'top'] as const
+/**
+ * How the lens travels during a shot. hold is the slow creep every shot had before moves existed, so old plans keep
+ * their look; the others are full moves eased over the whole shot.
+ */
+export const CARTOON_MOVES = ['hold', 'dollyIn', 'dollyOut', 'orbit', 'track', 'crane'] as const
+/** How the subject prop is shown: whole, cut open toward the camera, pulled apart into its parts, or as glass. */
+export const CARTOON_VIEWS = ['normal', 'cutaway', 'exploded', 'xray'] as const
+/** Diagram arrows: inward is pressure pressing on the target from both sides and below. */
+export const CARTOON_ARROW_DIRS = ['up', 'down', 'left', 'right', 'inward'] as const
 export const CARTOON_TRANSITIONS = ['cut', 'glide', 'fade', 'flash', 'whip', 'snap'] as const
 /** Seconds of a whip's swing out of the old shot and into the new one; the camera and the whoosh cue both use them. */
 export const CARTOON_WHIP_OUT_SEC = 0.2
@@ -26,6 +35,9 @@ export const CARTOON_SHAPES = ['box', 'cylinder', 'cone', 'sphere'] as const
 export type CartoonSetting = (typeof CARTOON_SETTINGS)[number]
 export type CartoonLight = (typeof CARTOON_LIGHTS)[number]
 export type CartoonFraming = (typeof CARTOON_FRAMINGS)[number]
+export type CartoonMove = (typeof CARTOON_MOVES)[number]
+export type CartoonView = (typeof CARTOON_VIEWS)[number]
+export type CartoonArrowDir = (typeof CARTOON_ARROW_DIRS)[number]
 export type CartoonTransition = (typeof CARTOON_TRANSITIONS)[number]
 export type CartoonMode = (typeof CARTOON_MODES)[number]
 export type CartoonHold = (typeof CARTOON_HOLDS)[number]
@@ -66,6 +78,11 @@ export interface CartoonPart {
   color: string
   /** Degrees around the z axis, so a part can lean. */
   tilt: number
+  /**
+   * Inside the body (an engine in a hull, a gear in a case): hidden by the shell in a normal view, left uncut in a
+   * cutaway and drawn solid and glowing in x-ray. Absent in plans made before views existed.
+   */
+  inner?: boolean
 }
 
 export interface CartoonProp {
@@ -172,6 +189,28 @@ export interface CartoonChange {
   toZ: number
 }
 
+/** A force or direction drawn as a glowing arrow on a prop or actor, growing in on the word that names it. */
+export interface CartoonArrow {
+  /** Actor or prop id; empty uses the shot's subject. */
+  target: string
+  dir: CartoonArrowDir
+  /** Short name of the force, at most a few words, in the narration language; empty for none. */
+  label: string
+  color: string
+  at: number
+  /** Multiplier on the length the engine picks from the target's size. */
+  size: number
+}
+
+/** A callout pill with a leader line pointing at a prop or actor, drawn over the picture. */
+export interface CartoonLabel {
+  target: string
+  text: string
+  at: number
+  /** Where on the target the pointer lands, as a share of its height: 0 bottom, 0.5 middle, 1 top. */
+  y: number
+}
+
 export interface CartoonShot {
   start: number
   end: number
@@ -200,6 +239,16 @@ export interface CartoonShot {
   kicks: number[]
   /** Props that grow, rise or lean during the shot. */
   changes: CartoonChange[]
+  /** Camera move over the shot; hold for plans made before moves existed. */
+  move: CartoonMove
+  /** How the subject prop is shown; only a prop subject can be cut, pulled apart or turned to glass. */
+  view: CartoonView
+  /** Seconds at which the view opens (the cut slides in, the parts fly apart). */
+  viewAt: number
+  arrows: CartoonArrow[]
+  labels: CartoonLabel[]
+  /** Why this camera, in terms of the narration it illustrates. Shown to the user, never drawn. */
+  reason: string
 }
 
 export interface CartoonPlan {
@@ -216,6 +265,15 @@ export interface CartoonDraft {
   direction: string
   narration: string
   stale?: boolean
+  /** How the narration lines were timed: measured from the voice, or estimated until a voice exists. Never saved. */
+  timing?: string
+}
+
+/** A hand-picked camera for one shot, from the shot list. */
+export interface CartoonShotCamera {
+  framing: CartoonFraming
+  move: CartoonMove
+  view: CartoonView
 }
 
 export const CARTOON_MAX_SECONDS = 60
@@ -277,7 +335,8 @@ function readProp(raw: Record<string, unknown>, i: number): CartoonProp {
       h: num(p.h, 0.03, 24, 1),
       d: num(p.d, 0.03, 24, 1),
       color: color(p.color, '#b7b4ad'),
-      tilt: num(p.tilt, -180, 180, 0)
+      tilt: num(p.tilt, -180, 180, 0),
+      inner: p.inner === true
     }))
   }
 }
@@ -320,6 +379,12 @@ function readShots(raw: unknown, duration: number, sets: CartoonSet[], cast: Car
     const actors = items(s.actors, 12).map((a) => readActor(a, start, end))
       .filter((a) => castIds.has(a.id) && !seen.has(a.id) && !!seen.add(a.id))
     const subject = id(s.subject), over = id(s.over)
+    const set = sets.find((x) => x.id === s.set) ?? sets[0]
+    const named = new Set([...actors.map((a) => a.id), ...set.props.map((p) => p.id)])
+    // Cutting, pulling apart and x-ray act on a prop's parts; a person or the whole action has none to show.
+    const viewProp = set.props.some((p) => p.id === subject)
+    // An arrow or callout on someone not in the shot would point at empty space, so it falls back to the subject.
+    const targetOf = (v: unknown): string => { const t = id(v); return t && named.has(t) ? t : '' }
     return {
       start,
       end,
@@ -352,10 +417,25 @@ function readShots(raw: unknown, duration: number, sets: CartoonSet[], cast: Car
         size: num(f.size, 0.2, 8, 1)
       })),
       kicks: (Array.isArray(s.kicks) ? s.kicks : []).map((k) => num(k, start, end, start)).slice(0, 8),
-      changes: readChanges(s.changes, start, end, sets.find((set) => set.id === s.set) ?? sets[0])
+      changes: readChanges(s.changes, start, end, set),
+      move: pick(s.move, CARTOON_MOVES, 'hold'),
+      view: viewProp ? pick(s.view, CARTOON_VIEWS, 'normal') : 'normal',
+      viewAt: num(s.viewAt, start, end, Math.min(end, start + 0.4)),
+      arrows: items(s.arrows, 6).map((a) => {
+        const dir = pick(a.dir, CARTOON_ARROW_DIRS, 'up')
+        return { target: targetOf(a.target), dir, label: text(a.label, 28), color: color(a.color, ARROW_COLOR[dir]), at: num(a.at, start, end, start), size: num(a.size, 0.3, 3, 1) }
+      }),
+      labels: items(s.labels, 4).flatMap((l) => {
+        const words = text(l.text, 32)
+        return words ? [{ target: targetOf(l.target), text: words, at: num(l.at, start, end, start), y: num(l.y, 0, 1, 0.5) }] : []
+      }),
+      reason: text(s.reason, 200)
     }
   })
 }
+
+/** Up reads as lift or buoyancy, down as weight: the colours people already know from physics diagrams. */
+const ARROW_COLOR: Record<CartoonArrowDir, string> = { up: '#35c3ff', down: '#ff5a4f', left: '#ffd23f', right: '#ffd23f', inward: '#7fe0ff' }
 
 /** Only props of the shot's own set can change; a size of 0 would hide a prop the camera may be aiming at. */
 function readChanges(raw: unknown, start: number, end: number, set: CartoonSet): CartoonChange[] {
@@ -432,7 +512,10 @@ export function retimeCartoonPlan(plan: CartoonPlan, duration: number): CartoonP
       actors: s.actors.map((a) => ({ ...a, moveStart: at(a.moveStart), moveEnd: at(a.moveEnd), faces: a.faces.map((f) => ({ ...f, at: at(f.at) })) })),
       fx: s.fx.map((f) => ({ ...f, at: at(f.at) })),
       kicks: s.kicks.map(at),
-      changes: (s.changes ?? []).map((c) => ({ ...c, start: at(c.start), end: at(c.end) }))
+      changes: (s.changes ?? []).map((c) => ({ ...c, start: at(c.start), end: at(c.end) })),
+      viewAt: at(s.viewAt ?? s.start),
+      arrows: (s.arrows ?? []).map((a) => ({ ...a, at: at(a.at) })),
+      labels: (s.labels ?? []).map((l) => ({ ...l, at: at(l.at) }))
     }))
   }
 }
@@ -450,7 +533,7 @@ const CHARACTER_SCHEMA = object({
 
 const PROP_SCHEMA = object({
   id: STRING, kind: enumOf(CARTOON_PROPS), x: NUMBER, y: NUMBER, z: NUMBER, yaw: NUMBER, scale: NUMBER, color: STRING, text: STRING, pattern: enumOf(CARTOON_PATTERNS),
-  parts: arrayOf(object({ shape: enumOf(CARTOON_SHAPES), x: NUMBER, y: NUMBER, z: NUMBER, w: NUMBER, h: NUMBER, d: NUMBER, color: STRING, tilt: NUMBER }))
+  parts: arrayOf(object({ shape: enumOf(CARTOON_SHAPES), x: NUMBER, y: NUMBER, z: NUMBER, w: NUMBER, h: NUMBER, d: NUMBER, color: STRING, tilt: NUMBER, inner: { type: 'boolean' } }))
 })
 
 const SHOT_SCHEMA = object({
@@ -468,7 +551,11 @@ const SHOT_SCHEMA = object({
     target: STRING, start: NUMBER, end: NUMBER, ease: enumOf(CARTOON_EASES),
     fromScale: NUMBER, toScale: NUMBER, fromHeight: NUMBER, toHeight: NUMBER, fromLift: NUMBER, toLift: NUMBER, fromTilt: NUMBER, toTilt: NUMBER,
     fromX: NUMBER, toX: NUMBER, fromZ: NUMBER, toZ: NUMBER
-  }))
+  })),
+  move: enumOf(CARTOON_MOVES), view: enumOf(CARTOON_VIEWS), viewAt: NUMBER,
+  arrows: arrayOf(object({ target: STRING, dir: enumOf(CARTOON_ARROW_DIRS), label: STRING, color: STRING, at: NUMBER, size: NUMBER })),
+  labels: arrayOf(object({ target: STRING, text: STRING, at: NUMBER, y: NUMBER })),
+  reason: STRING
 })
 
 export const CARTOON_PLAN_SCHEMA = object({

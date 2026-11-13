@@ -12,6 +12,8 @@
 | Sinkron Whisper menimpa edit caption manual | `syncCaptions` menulis ulang `meta.words` dari naskah, jadi teks caption yang diedit tangan kembali ke naskah. Ini terjadi pada mode "semua klip", dan pada klip yang memang perlu disinkronkan. | Lewati klip dengan `meta.editedWords`, atau tanya pengguna dulu. |
 | Riwayat versi aset setelah split | Bagian kedua memakai gambar/video milik klip asal; riwayat versinya ada di klip asal. | Salin baris aset untuk klip baru kalau riwayat per bagian diperlukan. |
 | Caption sulit digeser utuh | Potongan caption berdempetan, jadi menyeret badannya sering tidak punya ruang. | Tarik tepinya; atau izinkan geser yang ikut mendorong potongan tetangga. |
+| Kamera sinematik 3D baru diuji dengan AI palsu | Rencana demo (kapal mengapung, pompa) dirender dan diperiksa frame per frame, dan jalur AI diuji dengan jawaban palsu. Belum dicoba dengan Claude/GPT sungguhan, jadi kepatuhan model pada `cameraHints` belum terukur. | Susun beberapa adegan sungguhan lalu bandingkan `reason` tiap shot dengan narasinya. |
+| Tampilan benda terbatas pada prop dari bagian | Penampang, exploded, dan sinar-X hanya bekerja pada prop `custom` dan kit bawaan (kapal, kapal selam, torpedo, dll.), bukan rumah, pohon, papan, atau tokoh. Label menunjuk kotak benda menurut tinggi (`y`), bukan bagian tertentu. Model 3D luar (glTF) belum didukung. | Tambah `target` per bagian (indeks part) untuk label, dan pemuat glTF bila aset luar dibutuhkan. |
 | Tidak semua model sudah diuji langsung | Katalog Higgsfield berisi 48 model; sebagian besar baru diuji lewat body permintaan, belum lewat generate sungguhan. Penyedia LLM selain Gemini juga belum semuanya diuji. | Uji model yang sering dipakai, lalu catat model yang bermasalah. |
 
 ## Ide pengembangan

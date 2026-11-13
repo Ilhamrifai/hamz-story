@@ -14,6 +14,21 @@ Cara menaikkan versi ada di [docs/pengembangan.md](docs/pengembangan.md#versi-da
   tercampur dengan klip 3D. Proyek cerita biasa tetap bisa memakai keduanya. Aturan ini juga dijaga di proses utama.
 
 ### Ditambahkan
+- **Kamera sinematik 3D untuk Motion kartun 3D.** Kamera kini dipilih dari isi narasi:
+  - **Ukuran:** extreme wide dengan kamera naik.
+  - **Bagian dalam:** penampang (cutaway).
+  - **Komponen:** bagian dipisah (exploded view) sambil kamera mengitari.
+  - **Gaya:** kamera diam dengan panah gaya.
+  - **Gerakan:** tracking.
+  - **Posisi:** tampak atas.
+  - **Bentuk:** orbit.
+  - **Detail:** close-up.
+  - **Kesimpulan:** kamera mundur.
+
+  Ada juga shot makro, tampilan sinar-X, panah gaya yang menyala (misalnya gaya apung dan berat), dan label dengan garis penunjuk.
+  Setiap shot menuliskan alasannya, dan di daftar shot kamu bisa mengganti framing, gerak, dan tampilan sendiri atau menekan
+  **Otomatis**. Kamera menjaga lensa tetap di luar benda dan menaikkannya kalau pandangan tertutup. Kapal bawaan kini punya sekat
+  dan ruang mesin, jadi penampangnya menunjukkan lambung yang berisi udara. Rencana adegan lama tetap ter-render seperti sebelumnya.
 - **Jalur naskah per format dan ajakan ikuti.** Setiap format kini menulis naskah dengan nadanya sendiri:
   - **Cerita:** santai, bikin penasaran, ada candaan yang nyambung ke topiknya, dan jawabannya pasti keluar di akhir.
   - **Motion graphics:** guru yang asyik dan ringkas.

@@ -2,7 +2,8 @@ import * as THREE from 'three'
 import { BlendFunction, BloomEffect, EffectComposer, EffectPass, RenderPass, ToneMappingEffect, ToneMappingMode } from 'postprocessing'
 import { propChangeAt, type CartoonLight, type CartoonPlan, type CartoonShot } from '@shared/cartoon'
 import { Stage } from './actors'
-import { blurOf, cameraAt, cameraPaths, flashAt, layersAt, motionSmearAt } from './camera'
+import { CAMERA_NEAR, blurOf, cameraAt, cameraPaths, flashAt, layersAt, motionSmearAt } from './camera'
+import { CinematicLayer, drawCallouts } from './cinematic'
 import { buildSet, makeStars, type BuiltSet } from './sets'
 import { GRADES, GRADE_STRENGTH, GradeEffect, gradeFor } from './vendor/grade'
 import { InkPass, NOINK } from './vendor/ink'
@@ -51,7 +52,7 @@ export class CartoonEngine {
   private renderer: THREE.WebGLRenderer
   private composer: EffectComposer
   private scene = new THREE.Scene()
-  private camera = new THREE.PerspectiveCamera(40, 1, 0.2, 1500)
+  private camera = new THREE.PerspectiveCamera(40, 1, CAMERA_NEAR, 1500)
   private sun = new THREE.DirectionalLight('#fff0d6', 2.6)
   private hemi = new THREE.HemisphereLight('#cfe6ff', '#6c5c8c', 1)
   private fog = new THREE.Fog('#bccbec', 25, 420)
@@ -69,6 +70,7 @@ export class CartoonEngine {
   private sets = new Map<string, BuiltSet>()
   private sunByShot = new Map<number, THREE.Vector3>()
   private aspect: number
+  private cinema: CinematicLayer
 
   constructor(private plan: CartoonPlan, private width: number, private height: number) {
     this.aspect = width / height
@@ -127,12 +129,15 @@ export class CartoonEngine {
 
     plan.sets.forEach((set, i) => {
       const moving = new Set(plan.shots.filter((s) => s.set === set.id).flatMap((s) => (s.changes ?? []).map((c) => c.target)))
-      const built = buildSet(set, cameraPaths(plan, set.id, this.aspect), this.aspect, i * 17 + 3, moving)
+      // Only props a shot cuts, pulls apart or turns to glass are built part by part; the rest stay merged and cheap.
+      const featured = new Set(plan.shots.filter((s) => s.set === set.id && (s.view ?? 'normal') !== 'normal').map((s) => s.subject))
+      const built = buildSet(set, cameraPaths(plan, set.id, this.aspect), this.aspect, i * 17 + 3, moving, featured)
       built.root.visible = false
       this.sets.set(set.id, built)
       this.scene.add(built.root)
     })
     this.stage = new Stage(this.scene, plan, height)
+    this.cinema = new CinematicLayer(this.scene, this.renderer, plan, this.aspect)
 
     // Ink comes before the lens blur so lines blur with what they belong to; bloom after it so glows defocus with
     // their source; the grade is display-referred, so it follows tone mapping.
@@ -269,6 +274,7 @@ export class CartoonEngine {
     }
 
     if (built.foreground) this.placeForeground(built, index, shot)
+    this.cinema.apply(index, t, built)
     this.stage.pose(shot, t, cam, sunDir, L.actorShadow)
     this.lens.focus = Math.max(0.3, focus.clone().sub(cam.position).dot(cam.getWorldDirection(new THREE.Vector3())))
     this.lens.cInf = blurOf(shot)
@@ -289,7 +295,10 @@ export class CartoonEngine {
     let spot = this.foregroundByShot.get(index)
     if (spot === undefined) {
       spot = null
-      if (shot.framing !== 'wide' && shot.framing !== 'aerial' && shot.framing !== 'insert' && !shot.over) {
+      // Placed from the opening camera, so a lens that travels (an orbit, a track, a crane, a dolly in) would sweep the
+      // bush across the middle of the frame or pass through it; only a hold or a pull back keeps it in its corner.
+      const still = ['hold', 'dollyOut'].includes(shot.move ?? 'hold')
+      if (still && !['wide', 'aerial', 'insert', 'extreme', 'top', 'macro'].includes(shot.framing) && (shot.view ?? 'normal') === 'normal' && !shot.over) {
         const pose = cameraAt(this.plan, index, shot.start, this.aspect, false)
         const fx = pose.look[0] - pose.pos[0], fz = pose.look[2] - pose.pos[2], reach = Math.hypot(fx, fz)
         if (reach > 1.6) {
@@ -323,7 +332,7 @@ export class CartoonEngine {
     const smear = motionSmearAt(this.plan, time, this.aspect)
     const shift = smear.dx * this.width
     const grow = Math.abs(smear.zoom - 1) * this.height
-    if (Math.abs(shift) < 1.5 && grow < 1.5) return
+    if (Math.abs(shift) < 1.5 && grow < 1.5) return this.overlay(time)
     // Copies about 2 px apart read as a smooth streak; the frame itself is sample 0, so the edges never show stale pixels.
     const copies = Math.min(48, Math.max(4, Math.ceil(Math.max(Math.abs(shift), grow) / 2)))
     this.accum ??= Object.assign(document.createElement('canvas'), { width: this.width, height: this.height })
@@ -342,6 +351,16 @@ export class CartoonEngine {
     a.setTransform(1, 0, 0, 1, 0, 0)
     a.globalAlpha = 1
     this.context.drawImage(this.accum, 0, 0)
+    this.overlay(time)
+  }
+
+  /**
+   * Callouts go on after the motion smear, so their text stays sharp. They belong to the shot drawn last, whose camera
+   * is still the engine's camera: in a dissolve that is the incoming shot.
+   */
+  private overlay(time: number): void {
+    const layers = layersAt(this.plan, time)
+    drawCallouts(this.context, this.plan, layers[layers.length - 1].index, time, this.camera, this.width, this.height, this.aspect)
   }
 
   private accum: HTMLCanvasElement | undefined
@@ -363,6 +382,7 @@ export class CartoonEngine {
   }
 
   dispose(): void {
+    this.cinema.dispose()
     this.stage.dispose()
     this.lens.dispose()
     this.ink.dispose()

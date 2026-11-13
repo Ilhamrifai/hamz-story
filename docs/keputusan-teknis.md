@@ -776,3 +776,45 @@ utama terhadap sumber yang diunduh, bukan dipercaya dari renderer.
 Hadis tambahan disimpan di hadiths.json di folder data dan disalin utuh ke editor.hikmah.hadith proyek, sehingga proyek, salinannya,
 dan semua pemeriksaan membaca kata yang sama walau hadisnya dihapus dari daftar. Ringkasan untuk penulis naskah memakai terjemahan
 yang sama, bukan ringkasan buatan AI.
+
+## Sistem kamera sinematik 3D: kosakata, bukan koordinat
+
+Motion kartun 3D mendapat kamera sinematik untuk video penjelasan: framing `extreme` (skala), `macro` (detail kecil), `top`
+(tampak atas lurus); gerak `dollyIn`, `dollyOut`, `orbit`, `track`, `crane` di samping `hold`; tampilan `cutaway`, `exploded`,
+`xray`; panah gaya dan label. Semuanya tetap berupa kata dalam rencana JSON (`shared/cartoon.ts`), bukan koordinat. Koordinat
+kamera dari model adalah penyebab lensa di dalam dinding atau kepala terpotong, dan alasan ini sudah berlaku sejak framing pertama.
+Rencana lama tidak berubah: `move` kosong dibaca `hold` (creep pelan yang sudah ada), `view` kosong dibaca `normal`.
+
+Pemilihan kamera berdasarkan narasi ada di `shared/cinematic.ts`. Tabel `CAMERA_RULES` mencocokkan kata pada tiap kalimat
+(ukuran, bagian dalam, komponen, gaya, gerakan, posisi, bentuk, detail, kesimpulan) dengan framing, gerak, dan tampilan beserta
+alasannya. Urutan tabel adalah prioritasnya. Model menerima `cameraHints` per kalimat dan wajib menulis `reason`. Di daftar shot,
+pengguna bisa mengganti kamera sendiri atau menekan **Otomatis** untuk kembali ke rekomendasi (`setCartoonShotCamera`, tanpa AI).
+Waktu kalimat berasal dari suara kalau ada (`caption-words`). Tanpa suara, waktunya perkiraan, dan daftar shot mengatakannya.
+
+Kamera (`renderer/src/cartoon/camera.ts`) memperhitungkan ukuran benda dari kotaknya (`propBox`). Shot `full`/`wide` pada benda
+panjang memuat lebarnya dari sudut kamera, tetapi kapal tetap memakai framing terukur yang lama. Exploded memberi ruang 1,75 kali,
+dan panah mendapat ruang di samping benda. `clearLens` mendorong lensa keluar dari kotak benda dan mengangkatnya kalau salah satu dari
+lima garis pandang tertutup benda lain. Near plane tetap 0,2 m karena pass lens blur dan tinta membaca near/far kamera hanya sekali
+saat dibuat. Mengubahnya per frame akan menggeser depth of field, jadi jarak lensa minimum (0,6 m) yang dijaga.
+
+Tampilan benda (`renderer/src/cartoon/cinematic.ts`) hanya untuk prop subjek yang tersusun dari bagian. Prop itu dibangun per
+bagian dengan material sendiri (`addFeatured` di `sets.ts`), karena material bersama akan membawa bidang potong ke semua benda
+berwarna sama. Beberapa catatan per tampilan:
+- **Cutaway.** Bidang potong menghadap sudut rencana dan meluncur masuk dari sisi kamera. Kamera berdiri 35° menyamping supaya tebal
+  dinding dan rongganya terbaca, dan membidik bagian `inner`. Muka dalam dicat krem seperti gambar potongan. Separuh yang hilang
+  tampil sebagai kaca sinar-X (fresnel, gaya Deep Dive yang ditulis ulang). Laut menjadi tembus pandang dengan dasar biru di
+  bawahnya.
+- **Ink.** Pass normal tinta tidak mengenal clipping plane, jadi bagian yang dipotong pindah ke layer NOINK selama shot itu.
+- **Exploded.** Cangkang di poros terangkat berurutan, bagian samping bergeser keluar, alasnya diam, dan bagian dalam hanya
+  merenggang sedikit.
+- **Kapal bawaan.** Kapal kini punya isi (dasar dalam, sekat, mesin), jadi penampangnya menunjukkan ruang kosong berisi udara.
+
+Setiap properti yang disentuh tampilan diatur ulang tiap frame, sehingga frame tidak bergantung pada frame sebelumnya. Clipping dan
+transparansi hanya diganti saat benar-benar berubah, karena keduanya mengganti program shader. Mengganti `transparent` juga wajib
+memakai `needsUpdate`: material opaque dikompilasi dengan alpha dipaksa 1, dan tanpa itu air tidak pernah tembus pandang.
+
+Panah gaya digambar tanpa uji kedalaman supaya panah gaya apung di bawah lambung terlihat menembus air. Panah atas mendorong dasar,
+panah bawah menggantung dari titik tengah (berat), dan inward adalah tekanan dari dua sisi dan bawah. Label dan nama panah digambar
+2D sesudah motion blur, dengan font `sans-serif` agar pratinjau dan ekspor sama, dan dijauhkan dari sepertiga bawah tempat caption.
+Semak latar depan hanya dipasang pada shot `hold` atau `dollyOut`, karena lensa yang bergerak menyapu semak itu ke tengah frame.
+

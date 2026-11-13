@@ -1,4 +1,5 @@
-import { CARTOON_WHIP_IN_SEC, CARTOON_WHIP_OUT_SEC, propChangeAt, type CartoonActor, type CartoonFraming, type CartoonPlan, type CartoonShot } from '@shared/cartoon'
+import { CARTOON_WHIP_IN_SEC, CARTOON_WHIP_OUT_SEC, propChangeAt, type CartoonActor, type CartoonFraming, type CartoonPlan, type CartoonProp, type CartoonShot } from '@shared/cartoon'
+import { partsOf } from './sets'
 
 export const CARTOON_FPS = 30
 
@@ -29,8 +30,25 @@ const FRAMING: Record<CartoonFraming, { view: number; lookY: number; camY: numbe
   low: { view: 2.6, lookY: 1.2, camY: 0.32, blur: 7 },
   wide: { view: 11, lookY: 2, camY: 2.6, blur: 0 },
   aerial: { view: 22, lookY: 0.5, camY: 24, blur: 0 },
-  insert: { view: 1.4, lookY: 0.7, camY: 1.1, blur: 15 }
+  insert: { view: 1.4, lookY: 0.7, camY: 1.1, blur: 15 },
+  // Scale shots: the subject small in a big world, the lens high enough to read the horizon around it.
+  extreme: { view: 34, lookY: 2, camY: 7, blur: 0 },
+  // As close as the lens may go; on a big prop it shows one region of it rather than the whole.
+  macro: { view: 0.45, lookY: 0.6, camY: 0.7, blur: 18 },
+  // Straight down for layouts and positions; the lens sits a few degrees off vertical so lookAt never degenerates.
+  top: { view: 16, lookY: 0, camY: 30, blur: 0 }
 }
+
+/**
+ * The near plane stays fixed: the lens blur and the ink read the camera's near and far once, when their passes are
+ * made, so changing them per frame would put the depth of field in the wrong place. Instead no lens ever gets closer
+ * to what it frames than MIN_REACH, and every lens is kept out of the props (see clearLens).
+ */
+export const CAMERA_NEAR = 0.2
+export const CUTAWAY_SLANT = 35
+const MIN_REACH = 0.6
+/** Room kept between the lens and a prop's box, so the near plane never slices into it. */
+const LENS_MARGIN = 0.45
 
 const ROOM_REACH = 7.2
 /** Over the shoulder: how far behind the near actor the lens stands and how high (metres), a little above the head. */
@@ -55,7 +73,7 @@ export function actorAt(a: CartoonActor, t: number): { x: number; z: number } {
 }
 
 /** Where the camera aims: the named actor or prop, else the middle of whoever is in the shot. */
-function subjectAt(plan: CartoonPlan, shot: CartoonShot, t: number): { x: number; z: number; prop: boolean; height: number; tilt?: number; base?: number; span?: number } {
+function subjectAt(plan: CartoonPlan, shot: CartoonShot, t: number): { x: number; z: number; prop: boolean; height: number; tilt?: number; base?: number; span?: number; size?: number } {
   const actor = shot.actors.find((a) => a.id === shot.subject)
   if (actor) return { ...actorAt(actor, t), prop: false, height: 0, tilt: Math.round((actor.tilt ?? 0) / 5) * 5 }
   const prop = plan.sets.find((s) => s.id === shot.set)?.props.find((p) => p.id === shot.subject)
@@ -66,7 +84,9 @@ function subjectAt(plan: CartoonPlan, shot: CartoonShot, t: number): { x: number
     const run = (shot.changes ?? []).find((c) => c.target === prop.id && Math.hypot((c.toX ?? 0) - (c.fromX ?? 0), (c.toZ ?? 0) - (c.fromZ ?? 0)) > 0.5)
     const dx = run ? (run.toX ?? 0) - (run.fromX ?? 0) : 0, dz = run ? (run.toZ ?? 0) - (run.fromZ ?? 0) : 0, len = Math.hypot(dx, dz) || 1
     const span = (KIND_SPAN[prop.kind] ?? 0) * prop.scale, back = run ? Math.max(span, 2) * 0.12 : 0
-    return { x: prop.x + moved.x - (dx / len) * back, z: prop.z + moved.z - (dz / len) * back, prop: true, height: propHeight(prop.kind, prop.parts) * prop.scale, base: prop.y ?? 0, span: run ? span * 1.6 : span }
+    const box = propBox(prop)
+    return { x: prop.x + moved.x - (dx / len) * back, z: prop.z + moved.z - (dz / len) * back, prop: true, height: propHeight(prop.kind, prop.parts) * prop.scale, base: prop.y ?? 0, span: run ? span * 1.6 : span,
+      size: Math.max(box.hx * 2, box.hz * 2, box.y1 - box.y0) * prop.scale * Math.max(moved.scale, 0.01) }
   }
   if (!shot.actors.length) return { x: 0, z: 0, prop: false, height: 0 }
   const points = shot.actors.map((a) => actorAt(a, t))
@@ -86,6 +106,124 @@ function propHeight(kind: string, parts: { y: number; h: number }[]): number {
   return KIND_HEIGHT[kind] ?? 1.5
 }
 
+/** Half width (x), half depth (z) and height range of each built-in prop at scale 1, around its own base. */
+const KIND_BOX: Record<string, [number, number, number, number]> = {
+  house: [4.2, 3.8, 0, 9], tree: [2, 2, 0, 7], pine: [1.6, 1.6, 0, 8], bush: [0.9, 0.9, 0, 1.4], hedge: [1.6, 0.6, 0, 1.4], rock: [1, 0.8, 0, 1.4],
+  lamp: [0.32, 0.32, 0, 4.8], fence: [3.1, 0.1, 0, 1.1], crate: [0.5, 0.5, 0, 0.95], barrel: [0.4, 0.4, 0, 1], table: [0.9, 0.5, 0, 0.92], chair: [0.3, 0.3, 0, 1.2],
+  sign: [1, 0.1, 0, 2.3], tower: [3.1, 3.1, 0, 18.2], boat: [0.9, 3.2, 0, 4.5], car: [0.9, 2, 0, 1.6], cart: [0.9, 2.8, 0, 1.6], banner: [2.1, 0.1, 0, 3.3],
+  warship: [2.3, 14, -1.2, 9.8], cargoship: [2.8, 16, -1.2, 10.3], submarine: [11.6, 1.2, 0, 6.3], periscope: [0.35, 0.36, 0, 3.6], torpedo: [3.6, 0.3, 0.7, 1.3],
+  buoy: [0.6, 0.6, 0, 2.5], anchor: [1.2, 0.2, 0, 3.9]
+}
+
+/** A prop's box in its own frame (before yaw and scale), from its kind or its parts. Shared with the engine's arrows. */
+export function propBox(prop: Pick<CartoonProp, 'kind' | 'parts'>): { cx: number; cz: number; hx: number; hz: number; y0: number; y1: number } {
+  if (prop.kind === 'custom' && prop.parts.length) {
+    const x0 = Math.min(...prop.parts.map((p) => p.x - p.w / 2)), x1 = Math.max(...prop.parts.map((p) => p.x + p.w / 2))
+    const z0 = Math.min(...prop.parts.map((p) => p.z - p.d / 2)), z1 = Math.max(...prop.parts.map((p) => p.z + p.d / 2))
+    return { cx: (x0 + x1) / 2, cz: (z0 + z1) / 2, hx: (x1 - x0) / 2, hz: (z1 - z0) / 2, y0: Math.min(...prop.parts.map((p) => p.y - p.h / 2)), y1: Math.max(...prop.parts.map((p) => p.y + p.h / 2)) }
+  }
+  const [hx, hz, y0, y1] = KIND_BOX[prop.kind] ?? [0.75, 0.75, 0, 1.5]
+  return { cx: 0, cz: 0, hx, hz, y0, y1 }
+}
+
+type Shift = { x: number; z: number; lift: number; scale: number }
+type Box = ReturnType<typeof propBox>
+
+/** How far the subject's arrows reach out of its box: sideways (left, right, inward) and vertically (up, down). */
+function arrowRoom(plan: CartoonPlan, shot: CartoonShot): { side: number; vertical: number } | null {
+  const prop = plan.sets.find((s) => s.id === shot.set)?.props.find((p) => p.id === shot.subject)
+  const own = (shot.arrows ?? []).filter((a) => !a.target || a.target === shot.subject)
+  if (!prop || !own.length) return null
+  const b = propBox(prop), reach = (size: number): number => Math.max(0.9, Math.max(b.hx * 2, b.hz * 2, b.y1 - b.y0) * prop.scale * 0.32) * size
+  const side = Math.max(0, ...own.filter((a) => a.dir === 'left' || a.dir === 'right' || a.dir === 'inward').map((a) => reach(a.size)))
+  const vertical = Math.max(0, ...own.filter((a) => a.dir === 'up' || a.dir === 'down' || a.dir === 'inward').map((a) => reach(a.size)))
+  return { side, vertical }
+}
+
+/** Width the subject prop shows across the frame from the shot's angle, in metres. */
+function acrossView(plan: CartoonPlan, shot: CartoonShot): number {
+  const prop = plan.sets.find((s) => s.id === shot.set)?.props.find((p) => p.id === shot.subject)
+  if (!prop) return 0
+  const b = propBox(prop), rel = ((prop.yaw - shot.angle) * Math.PI) / 180
+  return 2 * (Math.abs(b.hx * Math.cos(rel)) + Math.abs(b.hz * Math.sin(rel))) * prop.scale
+}
+
+/** The smallest outside part of the subject prop on the camera's side, in world space; null for props without parts. */
+function macroSpot(plan: CartoonPlan, shot: CartoonShot, t: number): { x: number; y: number; z: number; size: number } | null {
+  const prop = plan.sets.find((s) => s.id === shot.set)?.props.find((p) => p.id === shot.subject)
+  const parts = prop ? (partsOf(prop) ?? []).filter((p) => !p.inner) : []
+  if (!prop || parts.length < 2) return null
+  const c = propChangeAt(shot, prop.id, t), s = prop.scale * c.scale, yaw = (prop.yaw * Math.PI) / 180, a = (shot.angle * Math.PI) / 180
+  const world = (p: { x: number; z: number }): { x: number; z: number } => ({ x: prop.x + c.x + (p.x * Math.cos(yaw) + p.z * Math.sin(yaw)) * s, z: prop.z + c.z + (-p.x * Math.sin(yaw) + p.z * Math.cos(yaw)) * s })
+  const centre = world({ x: parts.reduce((n, p) => n + p.x, 0) / parts.length, z: parts.reduce((n, p) => n + p.z, 0) / parts.length })
+  // Toward the camera means toward the side the plan's angle puts the lens on.
+  const facing = (p: { x: number; z: number }): number => { const w = world(p); return (w.x - centre.x) * Math.sin(a) + (w.z - centre.z) * Math.cos(a) }
+  const bySize = [...parts].sort((p, q) => p.w * p.h * p.d - q.w * q.h * q.d)
+  const best = bySize.find((p) => facing(p) > -0.05) ?? bySize[0]
+  const at = world(best)
+  return { x: at.x, z: at.z, y: (prop.y ?? 0) + c.lift + best.y * s, size: Math.max(best.w, best.h, best.d) * s }
+}
+
+/** Height of the middle of a prop's inner parts in the world, or null when it has none to aim at. */
+function innerLevel(plan: CartoonPlan, shot: CartoonShot): number | null {
+  const prop = plan.sets.find((s) => s.id === shot.set)?.props.find((p) => p.id === shot.subject)
+  const inner = prop ? (partsOf(prop) ?? []).filter((p) => p.inner) : []
+  if (!prop || !inner.length) return null
+  return (prop.y ?? 0) + (inner.reduce((n, p) => n + p.y, 0) / inner.length) * prop.scale
+}
+
+/** A point in a prop's own frame: undoes its position, yaw and scale. */
+function toLocal(prop: CartoonProp, shift: Shift, p: V3): V3 {
+  const s = prop.scale * Math.max(0.01, shift.scale), a = (-prop.yaw * Math.PI) / 180
+  const x = p[0] - prop.x - shift.x, z = p[2] - prop.z - shift.z
+  return [(x * Math.cos(a) + z * Math.sin(a)) / s, (p[1] - (prop.y ?? 0) - shift.lift) / s, (-x * Math.sin(a) + z * Math.cos(a)) / s]
+}
+
+function insideBox(prop: CartoonProp, b: Box, shift: Shift, p: V3, margin: number): boolean {
+  const q = toLocal(prop, shift, p), m = margin / (prop.scale * Math.max(0.01, shift.scale))
+  return Math.abs(q[0] - b.cx) < b.hx + m && Math.abs(q[2] - b.cz) < b.hz + m && q[1] > b.y0 - m && q[1] < b.y1 + m
+}
+
+/** Does the straight line from the lens to a point pass through this prop (sampled; the boxes are metres wide)? */
+function blocks(prop: CartoonProp, b: Box, shift: Shift, from: V3, to: V3): boolean {
+  if (insideBox(prop, b, shift, to, 0)) return false
+  for (let k = 1; k < 24; k++) {
+    const u = k / 24
+    if (insideBox(prop, b, shift, [from[0] + (to[0] - from[0]) * u, from[1] + (to[1] - from[1]) * u, from[2] + (to[2] - from[2]) * u], 0)) return true
+  }
+  return false
+}
+
+/**
+ * Keeps the lens out of the plan's props: a lens inside a hull shows its inside walls, and one behind a crate shows only
+ * the crate. A lens inside a box steps back along its line of sight and a little up; a line of sight through another
+ * prop is lifted over it, the way a crane clears the foreground. The subject never lifts the lens, so a chosen framing
+ * still aims where it was meant to.
+ */
+function clearLens(plan: CartoonPlan, shot: CartoonShot, t: number, pose: CameraPose): CameraPose {
+  const props = plan.sets.find((s) => s.id === shot.set)?.props ?? []
+  if (!props.length) return pose
+  const shifted = props.map((prop) => ({ prop, box: propBox(prop), shift: propChangeAt(shot, prop.id, t) }))
+  let pos: V3 = [...pose.pos]
+  const look = pose.look
+  for (let step = 0; step < 14 && shifted.some(({ prop, box, shift }) => insideBox(prop, box, shift, pos, LENS_MARGIN)); step++)
+    pos = [look[0] + (pos[0] - look[0]) * 1.18, pos[1] + Math.max(0.15, (pos[1] - look[1]) * 0.18), look[2] + (pos[2] - look[2]) * 1.18]
+  // Five sight lines across the middle of the frame, not only the centre one: a prop in a lower corner near the lens
+  // covers a third of the picture without crossing the centre line.
+  const sights = (from: V3): V3[] => {
+    const fx = look[0] - from[0], fy = look[1] - from[1], fz = look[2] - from[2], reach = Math.hypot(fx, fy, fz) || 1
+    const half = reach * Math.tan((pose.fov * Math.PI) / 360) * 0.6, flat = Math.hypot(fx, fz) || 1
+    const rx = -fz / flat, rz = fx / flat
+    return [look, [look[0], look[1] - half, look[2]], [look[0], look[1] + half, look[2]], [look[0] + rx * half, look[1], look[2] + rz * half], [look[0] - rx * half, look[1], look[2] - rz * half]]
+  }
+  for (let step = 0; step < 12; step++) {
+    const lines = sights(pos)
+    if (!shifted.some(({ prop, box, shift }) => prop.id !== shot.subject && lines.some((to) => blocks(prop, box, shift, pos, to)))) break
+    pos = [pos[0], pos[1] + 1, pos[2]]
+  }
+  return pos.every((v, i) => v === pose.pos[i]) ? pose : { ...pose, pos }
+}
+
 /** A shot's camera before any move from the previous shot. Pure function of the plan and the time. */
 function baseCamera(plan: CartoonPlan, shot: CartoonShot, t: number, aspect: number): CameraPose {
   const frame = FRAMING[shot.framing]
@@ -97,9 +235,33 @@ function baseCamera(plan: CartoonPlan, shot: CartoonShot, t: number, aspect: num
   // A prop floating overhead (a hull seen from the seabed) sits in the top of the frame with the seabed below it, so the
   // view takes in both and aims halfway up.
   const overhead = subject.prop && (subject.base ?? 0) > 3 ? subject.base! : 0
+  const size = subject.size ?? subject.height
   let view = subject.prop && shot.framing !== 'aerial' ? Math.max(frame.view, subject.height * 1.6, lengthwise, overhead * 1.2) : frame.view
   // A prop off the ground is aimed at where it floats, not at its foot; one far overhead is aimed halfway up to it.
-  const lookY = overhead ? overhead * 0.5 + frame.lookY : (subject.prop && shot.framing !== 'aerial' ? Math.max(frame.lookY, subject.height * 0.5) : frame.lookY) + (subject.base ?? 0)
+  let lookY = overhead ? overhead * 0.5 + frame.lookY : (subject.prop && shot.framing !== 'aerial' ? Math.max(frame.lookY, subject.height * 0.5) : frame.lookY) + (subject.base ?? 0)
+  if (subject.prop && shot.framing === 'extreme') view = Math.max(frame.view, (size * 2.6) / Math.min(1, aspect), subject.height * 5)
+  // Close and macro on a prop look at part of it: the whole of a 26 m hull is not a close-up. Aimed low on the body,
+  // where hulls, bases and mechanisms are, rather than at a mast tip.
+  // Macro looks at the smallest part on the camera's side (a valve, a joint, a gauge), where the detail is: the middle of a
+  // big casing is a blank wall.
+  const spot = subject.prop && shot.framing === 'macro' ? macroSpot(plan, shot, t) : null
+  if (spot) { view = Math.max(0.3, spot.size * 1.8); lookY = spot.y; subject.x = spot.x; subject.z = spot.z }
+  else if (subject.prop && shot.framing === 'macro') { view = Math.max(0.3, size * 0.18); lookY = (subject.base ?? 0) + subject.height * 0.3 }
+  if (subject.prop && shot.framing === 'closeup' && size > 4) { view = Math.max(frame.view, size * 0.38); lookY = (subject.base ?? 0) + subject.height * 0.35 }
+  if (subject.prop && shot.framing === 'top') view = Math.max(frame.view, (size * 1.5) / Math.min(1, aspect))
+  // A cutaway or x-ray is about what is inside, so the lens aims at the inner parts (a hull's insides sit at the
+  // waterline, below the containers that set the prop's middle) and comes down to their level.
+  const inside = subject.prop && (shot.view === 'cutaway' || shot.view === 'xray') ? innerLevel(plan, shot) : null
+  if (inside !== null) lookY = inside
+  // Parts of an exploded prop spread to about one and a half times its size, mostly upward: the frame makes room first.
+  if (subject.prop && shot.view === 'exploded') { view *= 1.75; lookY += subject.height * 0.3 }
+  // A long prop seen side-on (a cart, a train car, a bridge) must fit across a narrow vertical frame at full and wide.
+  // Ships keep their own measured framing above (full shows about 70 percent of the hull, as in the reference shorts).
+  const fit = subject.prop && !subject.span && (shot.framing === 'full' || shot.framing === 'wide') ? acrossView(plan, shot) : 0
+  if (fit) view = Math.max(view, (fit * (shot.framing === 'wide' ? 1.6 : 1.15)) / Math.min(1, aspect))
+  // Diagram arrows stand outside their target, so the frame leaves room for them beside or below it.
+  const arrowsReach = subject.prop ? arrowRoom(plan, shot) : null
+  if (arrowsReach) view = Math.max(view, ((acrossView(plan, shot) + arrowsReach.side * 2.2) * 1.1) / Math.min(1, aspect), (subject.height + arrowsReach.vertical * 1.2) * 1.1)
   const room = plan.sets.find((s) => s.id === shot.set)?.setting === 'room'
   const a = (shot.angle * Math.PI) / 180
   const over = shot.over ? shot.actors.find((x) => x.id === shot.over) : undefined
@@ -121,28 +283,54 @@ function baseCamera(plan: CartoonPlan, shot: CartoonShot, t: number, aspect: num
     }
   }
   let fov = aspect < 1 ? 40 : 30
-  let dist = view / (2 * Math.tan((fov * Math.PI) / 360))
+  let dist = Math.max(MIN_REACH, view / (2 * Math.tan((fov * Math.PI) / 360)))
   if (room && dist > ROOM_REACH * 0.8) {
     dist = ROOM_REACH * 0.8
     fov = Math.min(75, (2 * Math.atan(view / (2 * dist)) * 180) / Math.PI)
   }
   // The source never holds still: a frozen frame reads as a bug, so every hold creeps in and punch lines push harder.
-  const creep = Math.min(0.22, 0.0022 * elapsed + (shot.punch ? 0.004 * Math.min(elapsed, 30) : 0))
-  dist *= 1 - creep
+  const move = shot.move ?? 'hold'
+  const creep = move === 'hold' ? Math.min(0.22, 0.0022 * elapsed + (shot.punch ? 0.004 * Math.min(elapsed, 30) : 0)) : 0
+  // Moves run over the whole shot with the same symmetric ease as a glide, so they start and land without a jolt.
+  const u = glide((t - shot.start) / Math.max(0.1, shot.end - shot.start))
+  const reach = move === 'dollyIn' ? 1.3 + (0.78 - 1.3) * u : move === 'dollyOut' ? 0.78 + (1.3 - 0.78) * u : move === 'crane' ? 1.1 - 0.15 * u : 1
+  dist = Math.max(MIN_REACH, dist * (1 - creep) * reach)
   // A whole ship reads best from a little above, as in the reference shorts, not from water level.
-  const camY = room ? Math.min(frame.camY, 4) : lengthwise ? Math.max(frame.camY, view * 0.16) : frame.camY
+  let camY = room ? Math.min(frame.camY, 4) : lengthwise ? Math.max(frame.camY, view * 0.16) : frame.camY
+  if (shot.framing === 'extreme') camY = Math.max(camY, view * 0.22)
+  // From a little above, so the lens looks down into the opened body and its floor and walls read in depth.
+  if (inside !== null) camY = inside + Math.max(1, view * 0.3)
+  // A crane rises from near the ground to well above the subject while it keeps aiming at it.
+  if (move === 'crane') camY = Math.max(0.6, camY * 0.35) + (Math.max(camY * 1.8, lookY + view * 0.2) - Math.max(0.6, camY * 0.35)) * u
+  // An orbit swings 60 degrees round the subject; the angle the plan chose is the middle of the swing.
+  const orbit = move === 'orbit' ? ((-30 + 60 * u) * Math.PI) / 180 : 0
   // A leaning figure is drawn rotated about its hips (about 0.75 m up), so the face moves sideways on screen. Follow it
   // along the camera's right, or a close frame cuts the head off. The same tilt step as the drawing keeps them in line.
   const sway = subject.tilt ? Math.max(0, lookY - 0.75) * Math.sin((subject.tilt * Math.PI) / 180) : 0
   subject.x += Math.cos(a) * sway
   subject.z -= Math.sin(a) * sway
-  let x = subject.x + Math.sin(a) * dist
-  let z = subject.z + Math.cos(a) * dist
+  // A cutaway faces the plan's angle, and the lens stands 35 degrees off it: seen square-on the opened body was one flat
+  // wall, seen at a slant the cut edges, the floor and the walls inside read in depth.
+  const slant = shot.view === 'cutaway' && subject.prop ? (CUTAWAY_SLANT * Math.PI) / 180 : 0
+  const turn = a + orbit + slant
+  // Tracking slides the lens sideways past the subject while the aim slides half as far, so the background parallaxes.
+  const slide = move === 'track' ? (-0.2 + 0.4 * u) * view : 0
+  const rightX = Math.cos(turn), rightZ = -Math.sin(turn)
+  const look: V3 = [subject.x + rightX * slide * 0.5, lookY, subject.z + rightZ * slide * 0.5]
+  if (shot.framing === 'top') {
+    // Straight above, a hair off vertical toward the plan's angle, which becomes the bottom of the picture.
+    const pos: V3 = [subject.x + Math.sin(turn) * dist * 0.03 + rightX * slide, lookY + dist, subject.z + Math.cos(turn) * dist * 0.03 + rightZ * slide]
+    return clearLens(plan, shot, t, { pos, look, fov, roll: (shot.roll * Math.PI) / 180 })
+  }
+  let x = subject.x + Math.sin(turn) * dist + rightX * slide
+  let z = subject.z + Math.cos(turn) * dist + rightZ * slide
   if (room) {
     x = Math.max(-ROOM_REACH, Math.min(ROOM_REACH, x))
     z = Math.max(-ROOM_REACH, Math.min(ROOM_REACH, z))
   }
-  return { pos: [x, shot.framing === 'aerial' ? camY * (1 - creep) : Math.max(camY, 0.25), z], look: [subject.x, lookY, subject.z], fov, roll: (shot.roll * Math.PI) / 180 }
+  const pose: CameraPose = { pos: [x, shot.framing === 'aerial' ? camY * (1 - creep) : Math.max(camY, 0.25), z], look, fov, roll: (shot.roll * Math.PI) / 180 }
+  // A room's walls already bound the lens, and its props are furniture the lens is meant to look past.
+  return room ? pose : clearLens(plan, shot, t, pose)
 }
 
 /**
