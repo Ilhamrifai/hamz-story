@@ -3,7 +3,7 @@
 import { existsSync } from 'node:fs'
 import { LANGUAGES } from '@shared/models'
 import { stripVoiceTags } from '@shared/speech'
-import { hadithById } from '@shared/hadith'
+import { projectHadith } from '@shared/hadith'
 import { storyboardReviewKey } from '@shared/storyboardReview'
 import type { Asset, Clip, StoryboardReview, StoryboardReviewItem } from '@shared/types'
 import { assetAbsPath } from './paths'
@@ -91,7 +91,7 @@ export async function reviewStoryboard(projectId: string): Promise<StoryboardRev
     ].join('\n'))
   }
   const language = LANGUAGES.find((l) => l.code === project.language)?.english ?? 'Indonesian'
-  const hadith = hadithById(project.editor.hikmah?.hadithId)
+  const hadith = projectHadith(project.editor.hikmah)
   const system = [
     'You review the storyboard of a narrated YouTube video. For every scene, judge whether what the viewer SEES follows what the narration SAYS at that moment.',
     '"match": the picture shows the subject, action or idea being spoken. "weak": related but generic, or it shows the idea too early or too late. "mismatch": it shows something else, contradicts the words, or the scene has no picture.',

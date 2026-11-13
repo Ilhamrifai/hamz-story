@@ -94,6 +94,7 @@ import { suggestGeoIdeas } from './geo'
 import { prepareMotionSounds } from './motionSounds'
 import { critiqueVideo } from './critic'
 import { hadithUsage, similarScripts } from './similarity'
+import { addImportedHadith, importedHadiths, lookupHadith, removeImportedHadith } from './hadithSource'
 import { reviewStoryboard } from './storyboardReview'
 import { readAudioLicense } from '@shared/audioLicense'
 import { ensureSoundLibrary, soundLibraryStatus, useLibrarySound } from './soundLibrary'
@@ -180,6 +181,10 @@ export function registerIpc(): void {
   handle('presets:remove', (id: string) => removePreset(id))
   handle('projects:get', (id: string) => getBundle(id))
   handle('projects:hadithUsage', () => hadithUsage())
+  handle('hadiths:lookup', lookupHadith)
+  handle('hadiths:list', () => importedHadiths())
+  handle('hadiths:add', addImportedHadith)
+  handle('hadiths:remove', removeImportedHadith)
   handle('projects:save', (snap: ProjectSnapshot) => ({ updatedAt: saveSnapshot(snap) }))
   handle('projects:remove', (id: string) => removeProject(id))
   handle('projects:duplicate', (id: string) => duplicateProject(id))

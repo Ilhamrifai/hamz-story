@@ -759,3 +759,20 @@ sketsa. `src/main/animationMemory.ts` menambahkan:
   spesifikasi lama dibuka lewat `hikmahBody`/`editorialBody`. Rencana layer (cutout) tidak dikirim sebagai kode.
 - `withMemoryImages`: model yang menolak gambar dicoba ulang sekali tanpa frame, karena ingatan kode dan teks tetap
   berguna. Hanya error yang menyebut gambar/vision yang memicu percobaan ulang.
+
+## Hikmah hadis: hadis tambahan diambil dari sumber dan hanya boleh dipotong
+
+Pengguna ingin memakai hadis yang belum ada di daftar bawaan cukup dengan mengetik nomornya ("Sahih Muslim 1914b"). Teksnya tidak
+boleh ditulis model, jadi aplikasi mengunduh koleksi dari hadith-api (fawazahmed0, lewat jsDelivr), sumber yang sama dengan nomor
+referensi di daftar bawaan; sunnah.com menolak permintaan otomatis. Penomoran Muslim di sunnah.com (Fuad Abdul Baqi plus huruf varian)
+tersimpan di sumber itu sebagai arabicnumber "1914.02", bukan nomor urutnya sendiri; Bukhari memakai nomor yang sama.
+
+Hanya sekitar 60% riwayat memakai tanda kutip, jadi pemisahan sanad dan matan berupa tebakan: matan setelah kurung nama perawi
+terakhir dan setelah "bersabda:", atau teks Arab setelah "ﷺ" terakhir. Tebakan menghasilkan potongan sah pada 99,6% riwayat;
+sisanya hanya berisi sanad dan ditampilkan utuh. Pengguna boleh memotong lebih jauh, tetapi setiap bagian (dipisah " … ") harus potongan
+utuh dari teks sumber, berurutan; tanda baca, kutip, dan spasi diabaikan saat membandingkan. Pemeriksaan ini dijalankan lagi di proses
+utama terhadap sumber yang diunduh, bukan dipercaya dari renderer.
+
+Hadis tambahan disimpan di hadiths.json di folder data dan disalin utuh ke editor.hikmah.hadith proyek, sehingga proyek, salinannya,
+dan semua pemeriksaan membaca kata yang sama walau hadisnya dihapus dari daftar. Ringkasan untuk penulis naskah memakai terjemahan
+yang sama, bukan ringkasan buatan AI.

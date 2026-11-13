@@ -14,6 +14,23 @@ Cara menaikkan versi ada di [docs/pengembangan.md](docs/pengembangan.md#versi-da
   tercampur dengan klip 3D. Proyek cerita biasa tetap bisa memakai keduanya. Aturan ini juga dijaga di proses utama.
 
 ### Ditambahkan
+- **Jalur naskah per format dan ajakan ikuti.** Setiap format kini menulis naskah dengan nadanya sendiri:
+  - **Cerita:** santai, bikin penasaran, ada candaan yang nyambung ke topiknya, dan jawabannya pasti keluar di akhir.
+  - **Motion graphics:** guru yang asyik dan ringkas.
+  - **Peta:** misteri yang santai.
+  - **Kartun 3D:** kocak, dan tanpa ajakan supaya videonya bisa berputar.
+  - **Affiliate:** seperti rekomendasi teman, dengan satu ajakan membeli.
+  - **Hikmah:** hangat dan khidmat, tanpa candaan.
+
+  Isi **Ajakan ikuti di akhir video** di langkah Ide (misalnya "Ikuti terus" lalu nama channel-mu). AI memakainya
+  sebagai kalimat terakhir dengan alasan singkat yang berbeda di tiap video. Ajakan ini ikut tersimpan di preset
+  channel. Naskah yang ditempel apa adanya tetap tidak diubah.
+- **Ambil hadis langsung dari nomornya.** Ketik misalnya "Sahih Muslim 1914b" atau "Bukhari 6416" di kolom cari hadis, lalu klik Ambil
+  dari sumber. Aplikasi mengunduh teks Arab dan terjemahan Indonesia dari Shahih Bukhari/Muslim (sekali unduh, sekitar 15 MB per kitab),
+  menebak bagian sabdanya, dan kamu cukup memotong teksnya. Kata tidak bisa diubah atau ditambah; aplikasi menolak teks yang bukan
+  potongan utuh dari sumber. Hadis tersimpan di daftarmu dan disalin ke proyek, jadi proyek tetap utuh walau hadisnya dihapus dari daftar.
+- **Cari hadis di format Hikmah.** Kolom pencarian di atas kartu hadis mencari judul, tema, nomor (misalnya 6416), perawi,
+  terjemahan, dan teks Arab (boleh tanpa harakat). Kalau tidak ada yang cocok, tombol Cari di sunnah.com langsung membuka pencariannya.
 - **Gaya baca dan kecepatan suara narator.** Di langkah Ide, di bawah Suara narator, pilih gaya baca Gemini
   (**Natural**, **Mendongeng**, atau **Bersemangat**) dan kecepatan **1×**, **1,1×**, atau **1,2×**. Kecepatan berlaku
   untuk Gemini dan ElevenLabs dan tidak mengubah nada suara. Caption tetap pas karena waktunya diukur dari suara yang

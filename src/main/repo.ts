@@ -2,6 +2,7 @@ import { COOKING_STYLE_ID, isCookingStyle } from '@shared/cooking'
 import { GEO_STYLE_ID } from '@shared/geo'
 import { explainerSettings } from '@shared/explainer'
 import { hadithById } from '@shared/hadith'
+import { importedHadithById } from './hadithSource'
 import { HIKMAH_LOOKS } from '@shared/hikmahLooks'
 import { randomUUID } from 'node:crypto'
 import { cpSync, existsSync, rmSync } from 'node:fs'
@@ -197,7 +198,9 @@ export function createProject(input: NewProjectInput, extras: ProjectExtras = {}
     const error = affiliateBriefError(affiliate)
     if (error) throw new Error(error)
   }
-  const hadith = input.hikmah && !affiliate ? hadithById(input.hikmah) : undefined
+  // An imported hadith is copied into the project, so removing it from the list later never breaks this project.
+  const imported = input.hikmah && !affiliate && !hadithById(input.hikmah) ? importedHadithById(input.hikmah) : undefined
+  const hadith = input.hikmah && !affiliate ? hadithById(input.hikmah) ?? imported : undefined
   if (input.hikmah && !affiliate && !hadith) throw new Error('Hadis yang dipilih tidak ditemukan. Pilih hadis lain.')
   const s = getSettings()
   const now = Date.now()
@@ -221,7 +224,7 @@ export function createProject(input: NewProjectInput, extras: ProjectExtras = {}
       extras.ttsVoice ?? (tts === 'gemini' ? 'Charon' : ''),
       extras.imageModel ?? s.imageModel,
       extras.videoModel ?? s.videoModel,
-      JSON.stringify({ ...DEFAULT_EDITOR, ...extras.editor, ...(affiliate ? { affiliate } : {}), ...(input.cooking && !affiliate ? { cooking: {}, explainer: undefined } : input.geo && !affiliate ? { geo: { segmentSec: 8 }, explainer: undefined } : input.cartoon && !affiliate ? { cartoon: {}, explainer: undefined } : hadith ? { explainer: { style: 'hikmah', scenes: 'auto' }, hikmah: { hadithId: hadith.id, ...(input.hikmahLook && input.hikmahLook !== HIKMAH_LOOKS[0].id && HIKMAH_LOOKS.some((l) => l.id === input.hikmahLook) ? { look: input.hikmahLook } : {}) } } : input.explainer && !affiliate ? { explainer: explainerSettings(input.explainer) } : {}) }),
+      JSON.stringify({ ...DEFAULT_EDITOR, ...extras.editor, ...(affiliate ? { affiliate } : {}), ...(input.cooking && !affiliate ? { cooking: {}, explainer: undefined } : input.geo && !affiliate ? { geo: { segmentSec: 8 }, explainer: undefined } : input.cartoon && !affiliate ? { cartoon: {}, explainer: undefined } : hadith ? { explainer: { style: 'hikmah', scenes: 'auto' }, hikmah: { hadithId: hadith.id, ...(imported ? { hadith: imported } : {}), ...(input.hikmahLook && input.hikmahLook !== HIKMAH_LOOKS[0].id && HIKMAH_LOOKS.some((l) => l.id === input.hikmahLook) ? { look: input.hikmahLook } : {}) } } : input.explainer && !affiliate ? { explainer: explainerSettings(input.explainer) } : {}) }),
       now,
       now
     )

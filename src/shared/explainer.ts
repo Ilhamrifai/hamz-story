@@ -80,7 +80,7 @@ export const EXPLAINER_SCRIPT_RULES = [
   'Allocate different lengths to scenes according to their explanatory load. A hook or takeaway can be shorter than a mechanism. The target is the TOTAL video duration, never the duration of every clip.',
   'Each scene is one continuous long composition with multiple internal animation beats, not a new shot for every sentence. Keep every scene within 60 spoken seconds. With three scenes allocate roughly one quarter to the introduction, one half to the mechanism, and one quarter to the outcome; with two scenes use roughly equal halves. Keep the same illustrated subject and layer design across scenes. Combine explanatory beats inside scenes, without adding extra scenes.',
   'Write flowing spoken sentences, not slide headings or directions to the animator. Make each scene suitable for a purposeful diagram, labeled object detail, progressive list or comparison. Reuse terminology and preserve the object across transitions.',
-  'Do not end an educational explanation with an unrelated subscription pitch. Keep claims and uncertainty within supplied evidence; illustrative diagrams are not experimental proof.'
+  'Do not end an educational explanation with a long or unrelated subscription pitch; the only closing call is the short follow invitation the track rules describe. Keep claims and uncertainty within supplied evidence; illustrative diagrams are not experimental proof.'
 ].join('\n')
 
 /** Prefer real caption timing; otherwise sentence timing is explicitly approximate and proportional to words. */

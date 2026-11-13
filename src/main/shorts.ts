@@ -77,7 +77,8 @@ const CAPTION_KEYS: (keyof EditorSettings)[] = [
   'voiceVolumeDb',
   'voiceFx',
   'voiceStyle',
-  'voicePace'
+  'voicePace',
+  'followLine'
 ]
 
 /**

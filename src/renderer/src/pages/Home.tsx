@@ -6,7 +6,9 @@ import { affiliateBriefError, emptyAffiliateBrief, MAX_PRODUCT_PHOTOS } from '@s
 import { EDITORIAL_MAX_SECONDS } from '@shared/editorial'
 import { COOKING_DURATIONS, COOKING_SCENES, COOKING_STYLE_ID, cookingIdeas } from '@shared/cooking'
 import { GEO_DEFAULT_SEC, GEO_DURATIONS, GEO_IDEAS, GEO_STYLE_ID, geoIdeaSynopsis, type GeoIdea } from '@shared/geo'
-import { HADITHS, HIKMAH_DEFAULT_SEC, HIKMAH_DURATIONS, hadithLinks, matchHadiths, sunnahSearchUrl } from '@shared/hadith'
+import { HADITHS, HIKMAH_DEFAULT_SEC, HIKMAH_DURATIONS, hadithLinks, matchHadiths, searchHadiths, sunnahSearchUrl, type Hadith } from '@shared/hadith'
+import { hadithRefLabel, parseHadithRef } from '@shared/hadithImport'
+import { HadithImport } from './HadithImport'
 import { HIKMAH_LOOKS } from '@shared/hikmahLooks'
 import type { ApiProvider, AppSettings, AspectRatio, ChannelPreset, KeyStatus, PickedProductPhoto, ProjectStatus, ProjectSummary, TtsProvider } from '@shared/types'
 import { Logo } from '../components/Logo'
@@ -63,12 +65,35 @@ export function Home() {
   const [kind, setKind] = useState<'story' | 'affiliate' | 'motion' | 'cartoon' | 'cooking' | 'geo' | 'hikmah'>('story')
   const [geoIdeas, setGeoIdeas] = useState<GeoIdea[]>([])
   const [hadithId, setHadithId] = useState('')
+  const [hadithQuery, setHadithQuery] = useState('')
+  const [hadithLibrary, setHadithLibrary] = useState<Hadith[]>([])
   const [hikmahLook, setHikmahLook] = useState(HIKMAH_LOOKS[0].id)
   const [hadithUsage, setHadithUsage] = useState<Record<string, { projectId: string; title: string }[]>>({})
   // Which hadiths already have a video, so a channel can spread its episodes instead of repeating one by accident.
   useEffect(() => {
     if (kind === 'hikmah') void window.api.projects.hadithUsage().then(setHadithUsage, () => setHadithUsage({}))
+    if (kind === 'hikmah') void window.api.hadiths.list().then(setHadithLibrary, () => setHadithLibrary([]))
   }, [kind])
+  const allHadiths = useMemo(() => [...HADITHS, ...hadithLibrary], [hadithLibrary])
+  // A typed number ("Sahih Muslim 1914b") looks the card up by its reference; anything else is a word search.
+  const hadithRef = parseHadithRef(hadithQuery)
+  const shownHadiths = hadithRef
+    ? allHadiths.filter((h) => hadithLinks(h).some((l) => l.label === hadithRefLabel(hadithRef)))
+    : searchHadiths(hadithQuery, allHadiths)
+  const removeImported = async (h: Hadith): Promise<void> => {
+    const ok = await confirmDialog({
+      title: `Hapus "${h.title}" dari daftar?`,
+      body: 'Proyek yang sudah memakai hadis ini tetap menyimpan salinannya dan tidak berubah.',
+      confirm: 'Hapus dari daftar',
+      danger: true
+    })
+    if (!ok) return
+    try {
+      await window.api.hadiths.remove(h.id)
+      setHadithLibrary((list) => list.filter((x) => x.id !== h.id))
+      if (hadithId === h.id) setHadithId('')
+    } catch (e) { toast('error', errorText(e)) }
+  }
   const [geoIdeasBusy, setGeoIdeasBusy] = useState(false)
   const [affiliate, setAffiliate] = useState(emptyAffiliateBrief)
   const [productPhotos, setProductPhotos] = useState<PickedProductPhoto[]>([])
@@ -408,9 +433,35 @@ export function Home() {
                 </div>
               ) : null
             })()}
-            <span className="text-[13px] text-ink-2">Pilih hadis (semuanya dari Shahih Bukhari atau Shahih Muslim). Hadis yang belum ada di daftar bisa ditambahkan setelah teks Arabnya dicocokkan dengan sumbernya.</span>
+            <div className="flex flex-wrap items-center gap-3">
+              <span className="min-w-0 flex-1 text-[13px] text-ink-2">Pilih hadis (semuanya dari Shahih Bukhari atau Shahih Muslim). Belum ada di daftar? Ketik nomornya, misalnya Muslim 1914b, untuk mengambilnya langsung dari sumber.</span>
+              <label className="flex h-10 w-[320px] items-center gap-2 rounded-full border border-line bg-surface px-3.5 text-muted focus-within:border-ink-2">
+                <Search className="size-[18px]" />
+                <input
+                  type="search"
+                  value={hadithQuery}
+                  onChange={(e) => setHadithQuery(e.target.value)}
+                  placeholder="Cari hadis: kurma, sedekah, Muslim 1914b…"
+                  aria-label="Cari hadis"
+                  className="min-w-0 flex-1 bg-transparent text-sm text-ink outline-none"
+                />
+                {hadithQuery.trim() && <span className="shrink-0 text-xs">{shownHadiths.length}/{allHadiths.length}</span>}
+              </label>
+            </div>
+            {hadithRef && !shownHadiths.length && <HadithImport key={hadithRefLabel(hadithRef)} query={hadithQuery} refOf={hadithRef} onAdded={(h) => {
+              setHadithLibrary((list) => [...list.filter((x) => x.id !== h.id), h])
+              setHadithId(h.id)
+              toast('success', `${h.source} masuk ke daftar dan sudah dipilih.`)
+            }} />}
+            {!hadithRef && hadithQuery.trim() && !shownHadiths.length && <div className="flex flex-wrap items-center gap-2 rounded-xl border border-dashed border-line-3 px-3.5 py-2.5 text-[13px] text-ink-2">
+              Belum ada hadis tentang <strong className="text-ink">{hadithQuery.trim()}</strong> di daftar. Kalau sudah tahu nomornya, ketik misalnya <strong className="text-ink">Muslim 1914b</strong> untuk mengambilnya langsung.
+              <button type="button" onClick={() => void window.api.app.openExternal(sunnahSearchUrl(hadithQuery))} className="inline-flex items-center gap-1 font-semibold text-accent-dark hover:underline">
+                Cari di sunnah.com
+                <ExternalLink className="size-3.5" />
+              </button>
+            </div>}
             <div aria-label="Pilih hadis" className="grid grid-cols-3 gap-2.5">
-              {HADITHS.map((h) => (
+              {shownHadiths.map((h) => (
                 <div key={h.id} className={cx('flex flex-col rounded-2xl border', hadithId === h.id ? 'border-accent bg-sun-soft' : 'border-line bg-surface hover:border-ink-2')}>
                   <button type="button" aria-pressed={hadithId === h.id} onClick={() => setHadithId(h.id)} className="flex flex-1 flex-col gap-1 px-4 pt-3 pb-1.5 text-left">
                     <span className="text-sm font-semibold">{h.title}</span>
@@ -430,6 +481,10 @@ export function Home() {
                         <ExternalLink className="size-3" />
                       </button>
                     ))}
+                    {h.importedAt && <button type="button" title="Proyek yang sudah memakainya tetap menyimpan salinannya" onClick={() => void removeImported(h)}
+                      className="inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-semibold text-muted hover:text-bad-ink">
+                      Hapus dari daftar
+                    </button>}
                   </div>
                 </div>
               ))}

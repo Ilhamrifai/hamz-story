@@ -12,6 +12,8 @@ import type { MotionAdvice } from './motionAdvice'
 import type { VideoRecommendation } from './videoSelection'
 import type { ReferenceGuideEdit, ReferenceShotEdit } from './videoReference'
 import type { StyleRef } from './styles'
+import type { Hadith } from './hadith'
+import type { HadithImportDraft, HadithImportEdit } from './hadithImport'
 import type {
   ApiProvider,
   AnimationIdea,
@@ -82,6 +84,15 @@ export interface StudioApi {
     save(snapshot: ProjectSnapshot): Promise<{ updatedAt: number }>
     remove(id: string): Promise<void>
     duplicate(id: string): Promise<ProjectSummary>
+  }
+  /** Hadiths the user imports by sunnah.com number, beside the curated library (shared/hadithImport.ts). */
+  hadiths: {
+    /** The narration from the source with a first guess at the part to quote; downloads the collection once. */
+    lookup(query: string): Promise<HadithImportDraft>
+    list(): Promise<Hadith[]>
+    /** Saves the trimmed text after checking it is only cut from the source, never changed. */
+    add(query: string, edit: HadithImportEdit): Promise<Hadith>
+    remove(id: string): Promise<void>
   }
   /** Channel presets: a channel look and voice (and recurring characters) reused for new projects. */
   presets: {

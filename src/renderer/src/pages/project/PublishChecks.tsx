@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { AlertTriangle, BookOpenCheck, CheckCircle2, Copy, ExternalLink, Music, XCircle } from 'lucide-react'
 import type { Asset, AudioLicense } from '@shared/types'
-import { hadithById, hadithLinks, hadithReference } from '@shared/hadith'
+import { projectHadith, hadithLinks, hadithReference } from '@shared/hadith'
 import { hikmahChecks, hikmahVerifyKey } from '@shared/hikmahCheck'
 import { AUDIO_LICENSES, audioCredits, audioInventory, audioLicenseOf, type AudioRole, type AudioUse } from '@shared/audioLicense'
 import { Badge, Button, Modal, cx, inputCls } from '../../components/ui'
@@ -20,7 +20,7 @@ export function HikmahSourceCheck() {
   const updateEditor = useProject((s) => s.updateEditor)
   const hikmah = project?.editor.hikmah
   if (!project || !hikmah) return null
-  const hadith = hadithById(hikmah.hadithId)
+  const hadith = projectHadith(hikmah)
   if (!hadith)
     return <p role="alert" className="rounded-xl border border-bad-ink/40 bg-bad-soft px-3.5 py-2.5 text-[13px] text-bad-ink">Hadis proyek ini tidak ditemukan. Pilih hadisnya lagi di langkah Ide.</p>
   const checks = hikmahChecks(hadith, clips)

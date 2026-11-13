@@ -2,10 +2,10 @@ import { useEffect, useState } from 'react'
 import { AudioLines, Copy, FolderOpen, Play, Plus, RefreshCw, Trash2 } from 'lucide-react'
 import type { SoundLibraryStatus } from '@shared/api'
 import { audioDb, soundEffectSpan } from '@shared/audioMix'
-import { footageToRecheck, footageWithOwnAudio, patchSoundEffect, removeSoundEffect, videosAwaitingSounds } from '@shared/motionSound'
+import { footageToRecheck, footageWithOwnAudio, patchSoundEffect, removeSoundEffect, soundDensityOf, videosAwaitingSounds, type SoundDensity } from '@shared/motionSound'
 import type { Asset, SoundEffect } from '@shared/types'
 import { Select } from '../../../components/Select'
-import { Button, Switch, confirmDialog, cx, inputCls } from '../../../components/ui'
+import { Button, Segmented, Switch, confirmDialog, cx, inputCls } from '../../../components/ui'
 import { errorText, timecode } from '../../../lib/format'
 import { useApp } from '../../../store/app'
 import { useProject } from '../../../store/project'
@@ -105,7 +105,7 @@ export function SoundEffectsPanel({ total }: { total: number }) {
     const count = footageToRecheck(clips, assets).length
     const ok = await confirmDialog({
       title: `Periksa ulang ${count} video?`,
-      body: `AI melihat lagi semua video di timeline, termasuk yang sudah punya bunyi, supaya jenis bunyi dari folder yang baru kamu isi ikut dipakai. Ini memakai ${count} permintaan ke model AI aktif. Bunyi otomatis video itu diganti, dan perubahan yang kamu buat pada bunyi otomatisnya dikembalikan. Efek suara yang kamu tambahkan sendiri tidak berubah.`,
+      body: `AI melihat lagi semua video di timeline, termasuk yang sudah punya bunyi, supaya kepadatan bunyi yang kamu pilih dan jenis bunyi dari folder yang baru kamu isi ikut dipakai. Ini memakai ${count} permintaan ke model AI aktif. Bunyi otomatis video itu diganti, dan perubahan yang kamu buat pada bunyi otomatisnya dikembalikan. Efek suara yang kamu tambahkan sendiri tidak berubah.`,
       confirm: 'Periksa ulang'
     })
     if (!ok) return
@@ -137,6 +137,12 @@ export function SoundEffectsPanel({ total }: { total: number }) {
     } catch (e) { toast('error', errorText(e)) } finally { setAnalyzing(false) }
   }
   const motionSound = project.editor.motionSound
+  const density = soundDensityOf(motionSound?.density)
+  const setDensity = (next: SoundDensity): void => {
+    updateEditor({ motionSound: { ...motionSound, density: next } })
+    // The level only steers the next look at a video; the sounds already placed stay until the videos are checked again.
+    if (footageToRecheck(clips, assets).length > 0) toast('info', 'Klik Periksa ulang semua video supaya kepadatan baru dipakai.')
+  }
   const waitingVideos = motionSound?.off ? 0 : videosAwaitingSounds(clips, assets).length
   const recheckable = motionSound?.off ? 0 : footageToRecheck(clips, assets).length
   const withOwnAudio = motionSound?.off ? 0 : footageWithOwnAudio(clips, assets).length
@@ -152,13 +158,26 @@ export function SoundEffectsPanel({ total }: { total: number }) {
         <Switch label="Efek suara otomatis" on={!motionSound?.off} onChange={(on) => { select(null); updateEditor({ motionSound: { ...motionSound, off: !on } }) }} />
       </div>
       <p className="text-xs leading-relaxed text-muted">{motionSound?.off ? 'Bunyi gerak dan transisi tidak terdengar dan tidak ikut diekspor.' : `${autoCount} bunyi mengikuti gerak video dan transisi antarklip. Kamu bisa menggeser, mengubah volume, atau menghapusnya satu per satu.`}</p>
+      {!motionSound?.off && <div className="flex flex-col gap-1.5">
+        <span className="text-xs font-medium text-ink-2">Kepadatan bunyi video</span>
+        <Segmented<SoundDensity> size="sm" className="self-start" value={density} onChange={setDensity} options={[
+          { id: 'calm', label: 'Tenang', title: 'Hanya benturan, ledakan, dan cipratan yang jelas.' },
+          { id: 'balanced', label: 'Seimbang', title: 'Ditambah kamera menyapu, label yang muncul, dan gerakan menunjuk.' },
+          { id: 'busy', label: 'Ramai', title: 'Hampir setiap gerakan diberi bunyi, kira-kira satu tiap 1–1,5 detik.' }
+        ]} />
+        <p className="text-xs leading-relaxed text-muted">{density === 'calm'
+          ? 'Hanya kejadian keras seperti benturan, ledakan, dan cipratan. Video kartun yang bergerak pelan sering hanya dapat bunyi suasana.'
+          : density === 'balanced'
+            ? 'Ditambah whoosh saat kamera menyapu atau benda melaju, pop saat label atau benda muncul, dan tick saat tokoh menunjuk.'
+            : 'Hampir setiap gerakan dapat bunyi, kira-kira satu tiap 1–1,5 detik. Cocok untuk Shorts yang serba cepat.'}</p>
+      </div>}
       {!motionSound?.off && Object.keys(motionSound?.edits ?? {}).length > 0 && <Button size="sm" className="self-start" onClick={() => { select(null); updateEditor({ motionSound: { ...motionSound, edits: {} } }) }}>Kembalikan bunyi otomatis</Button>}
       {waitingVideos > 0 && <>
         <p className="text-xs leading-relaxed text-muted">{waitingVideos} video di timeline belum punya bunyi. AI melihat cuplikan tiap video untuk mencari kejadiannya, satu permintaan per video memakai model AI aktif.</p>
         <Button size="sm" className="self-start" loading={analyzing} onClick={() => void analyze()}>Cari bunyi video</Button>
       </>}
       {recheckable > waitingVideos && <>
-        <p className="text-xs leading-relaxed text-muted">Baru mengisi folder perpustakaan bunyi? Periksa ulang supaya video yang sudah punya bunyi ikut memakai jenis bunyi baru.</p>
+        <p className="text-xs leading-relaxed text-muted">Baru mengganti kepadatan atau mengisi folder perpustakaan bunyi? Periksa ulang supaya video yang sudah punya bunyi ikut memakainya.</p>
         <Button size="sm" className="self-start" icon={<RefreshCw className="size-4" />} loading={analyzing} onClick={() => void recheck()}>Periksa ulang semua video ({recheckable})</Button>
       </>}
       {withOwnAudio > 0 && <>

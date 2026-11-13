@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { LANGUAGES } from '@shared/models'
 import { EXPLAINER_STYLE_FONTS, animationCues, explainerSettings, explainerStyle } from '@shared/explainer'
 import { EDITORIAL_CRAFT_RULES, EDITORIAL_DIRECTION, EDITORIAL_KIT_RULES, editorialCode } from '@shared/editorial'
-import { HIKMAH_FONTS, HIKMAH_KIT_RULES, hadithById, hikmahCode, quotesHadith, type Hadith } from '@shared/hadith'
+import { HIKMAH_FONTS, HIKMAH_KIT_RULES, projectHadith, hikmahCode, quotesHadith, type Hadith } from '@shared/hadith'
 import { hikmahCraftRules, hikmahLook } from '@shared/hikmahLooks'
 import { animationDensity, animationIdeaKind, type AnimationIdeaOptions } from '@shared/animationIdeas'
 import { allowsCodeAnimation } from '@shared/videoCreative'
@@ -226,7 +226,7 @@ function artDirection(project: Project): string {
 
 function hikmahOf(project: Project, editorial: boolean): { hikmah: boolean; hadith: Hadith | undefined } {
   const hikmah = !editorial && !project.editor?.affiliate && project.editor?.explainer?.style === 'hikmah'
-  return { hikmah, hadith: hikmah ? hadithById(project.editor?.hikmah?.hadithId) : undefined }
+  return { hikmah, hadith: hikmah ? projectHadith(project.editor?.hikmah) : undefined }
 }
 
 function draftPath(clipId: string, shotId: string | null): string {

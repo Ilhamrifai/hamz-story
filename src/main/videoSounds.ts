@@ -2,7 +2,7 @@ import { execFile } from 'node:child_process'
 import { mkdirSync } from 'node:fs'
 import { dirname } from 'node:path'
 import ffmpegStatic from 'ffmpeg-static'
-import { MOTION_PROFILE_FPS, VIDEO_SOUND_RULES, videoSoundSchema, findMotionPeaks, footageToRecheck, footageWithOwnAudio, readVideoSoundCues, videoNeedsSounds, videosAwaitingSounds, type MotionSoundCue } from '@shared/motionSound'
+import { MOTION_PROFILE_FPS, soundDensityOf, videoSoundRules, videoSoundSchema, findMotionPeaks, footageToRecheck, footageWithOwnAudio, readVideoSoundCues, videoNeedsSounds, videosAwaitingSounds, type MotionSoundCue } from '@shared/motionSound'
 import { extraSoundRules } from '@shared/soundLibrary'
 import type { Asset } from '@shared/types'
 import { emit } from './events'
@@ -72,11 +72,12 @@ async function lookForSounds(asset: Asset, signal: AbortSignal): Promise<MotionS
   // One at a time: this can run beside a video render, and a few sequential seeks take well under a second each.
   for (const at of frameTimes(duration, peaks)) images.push(await frameAt(path, at, signal))
   const extra = installedExtraKinds()
+  const density = soundDensityOf(getProject(asset.projectId).editor?.motionSound?.density)
   const answer = await generateJson<{ sounds?: unknown }>({
     name: 'video_sounds',
     signal,
     images,
-    system: [VIDEO_SOUND_RULES, extraSoundRules(extra)].filter(Boolean).join(' '),
+    system: [videoSoundRules(density), extraSoundRules(extra)].filter(Boolean).join(' '),
     prompt: JSON.stringify({ durationSeconds: duration, motionPeaks: peaks.map((p) => Number(p.at.toFixed(2))), direction: asset.prompt ?? '' }),
     schema: videoSoundSchema(extra)
   })

@@ -1,4 +1,5 @@
-import { HADITHS, HIKMAH_APPROACHES, hikmahApproach } from '@shared/hadith'
+import { useEffect, useState } from 'react'
+import { HADITHS, HIKMAH_APPROACHES, hadithById, hikmahApproach, type Hadith } from '@shared/hadith'
 import { Select } from '../../components/Select'
 import { Switch } from '../../components/ui'
 import { useProject } from '../../store/project'
@@ -13,7 +14,11 @@ const AUTO = 'auto'
 export function HikmahOptions({ disabled }: { disabled?: boolean }) {
   const settings = useProject((s) => s.project?.editor.hikmah)
   const updateEditor = useProject((s) => s.updateEditor)
+  const [library, setLibrary] = useState<Hadith[]>([])
+  useEffect(() => { void window.api.hadiths.list().then(setLibrary, () => setLibrary([])) }, [])
   if (!settings) return null
+  // The project's own copy stays pickable even after it was removed from the list.
+  const imported = [...library, ...(settings.hadith && !library.some((h) => h.id === settings.hadith!.id) ? [settings.hadith] : [])]
   const set = (patch: Partial<typeof settings>): void => updateEditor({ hikmah: { ...settings, ...patch } })
   const chosen = hikmahApproach(settings.chosen?.approach)
 
@@ -24,9 +29,9 @@ export function HikmahOptions({ disabled }: { disabled?: boolean }) {
         value={settings.hadithId}
         disabled={disabled}
         // A new hadith means the old check and the old approach no longer describe the script.
-        onChange={(hadithId) => set({ hadithId, verified: undefined, chosen: undefined })}
+        onChange={(hadithId) => set({ hadithId, hadith: hadithById(hadithId) ? undefined : imported.find((h) => h.id === hadithId), verified: undefined, chosen: undefined })}
         menuWidth={420}
-        options={HADITHS.map((h) => ({ value: h.id, label: h.title, note: `${h.theme} · ${h.source}` }))}
+        options={[...HADITHS, ...imported].map((h) => ({ value: h.id, label: h.title, note: `${h.theme} · ${h.source}` }))}
       />
       <div className="flex flex-col gap-1.5">
         <span className="text-[13px] font-semibold text-ink">Gaya narasi</span>

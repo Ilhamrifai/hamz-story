@@ -23,6 +23,10 @@ export interface Hadith {
   anchor: string
   /** What must never be drawn for this hadith, beyond the general rule. */
   avoid?: string
+  /** sunnah.com's reference block for a hadith the user imported (shared/hadithImport.ts); the library's are in SUNNAH_REFS. */
+  sunnah?: { reference: string; inBook: string }
+  /** Set on hadiths the user imported by reference rather than the curated library. */
+  importedAt?: number
 }
 
 export const HADITHS: Hadith[] = [
@@ -228,6 +232,14 @@ export const HADITHS: Hadith[] = [
 
 export function hadithById(id: unknown): Hadith | undefined {
   return HADITHS.find((h) => h.id === id)
+}
+
+/**
+ * The hadith a project quotes. An imported one travels inside the project as a snapshot, so the project, its copies and
+ * every check read the same words even if the user later removes it from their list.
+ */
+export function projectHadith(hikmah: { hadithId: string; hadith?: Hadith } | undefined): Hadith | undefined {
+  return hikmah?.hadith && hikmah.hadith.id === hikmah.hadithId ? hikmah.hadith : hadithById(hikmah?.hadithId)
 }
 
 /** Both collections are Sahih by consensus, so the grade is printed rather than stored per hadith. */
@@ -460,10 +472,11 @@ const plain = plainWords
  */
 export function hadithLinks(hadith: Hadith): HadithLink[] {
   return [hadith.source, hadith.also].flatMap((ref) => {
-    const m = ref?.match(/(Bukhari|Muslim)\s+no\.\s*(\d+)/)
+    const m = ref?.match(/(Bukhari|Muslim)\s+no\.\s*(\d+)([a-z]?)/)
     if (!m) return []
-    const label = `${m[1]} ${m[2]}`
-    return [{ label, url: `https://sunnah.com/${m[1].toLowerCase()}:${m[2]}`, ...SUNNAH_REFS[label] }]
+    const label = `${m[1]} ${m[2]}${m[3]}`
+    const own = ref === hadith.source && hadith.sunnah ? { ...hadith.sunnah } : undefined
+    return [{ label, url: `https://sunnah.com/${m[1].toLowerCase()}:${m[2]}${m[3]}`, ...(SUNNAH_REFS[label] ?? own) }]
   })
 }
 
@@ -535,6 +548,23 @@ export function matchHadiths(text: string, limit = 2): { hadith: Hadith; score: 
     const score = words.reduce((n, w) => n + (hit(w, head) ? 2 : hit(w, body) ? 1 : 0), 0)
     return { hadith, score }
   }).filter((m) => m.score >= 3).sort((a, b) => b.score - a.score).slice(0, limit)
+}
+
+// Marks are dropped before plainWords, which would otherwise turn every Arabic vowel mark into a space and split the word.
+// NFKD also splits the hamza off أ إ آ, so a search typed with a bare alef still matches.
+const searchable = (s: string): string => plainWords(s.normalize('NFKD').replace(/[\p{M}ـ]/gu, ''))
+
+/**
+ * Library cards holding every typed word somewhere on the card (title, theme, number, narrator, translation or Arabic), in
+ * list order. Substrings count, so "sedekah" finds "bersedekah" and "6416" finds the card by its number.
+ */
+export function searchHadiths(query: string, list: Hadith[] = HADITHS): Hadith[] {
+  const words = searchable(query).split(' ').filter(Boolean)
+  if (!words.length) return list
+  return list.filter((h) => {
+    const card = searchable([h.title, h.theme, h.source, h.also ?? '', h.narrator, h.translation, h.summary, h.anchor, h.arabic].join(' '))
+    return words.every((w) => card.includes(w))
+  })
 }
 
 /** sunnah.com searches English and Arabic only, so common Indonesian words of hadith themes are turned into English. */

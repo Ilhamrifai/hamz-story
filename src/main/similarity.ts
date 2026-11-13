@@ -2,7 +2,7 @@
 // recheck while the user edits. Hadith translations are removed first: two videos on the same hadith must quote it
 // word for word, and that alone should not count as a copy.
 import type { ScriptMatch } from '@shared/types'
-import { HADITHS, modernTopicsIn, plainWords } from '@shared/hadith'
+import { HADITHS, modernTopicsIn, plainWords, projectHadith } from '@shared/hadith'
 import { stripVoiceTags } from '@shared/speech'
 import { clipsOf, getProject, listProjects } from './repo'
 
@@ -11,9 +11,9 @@ const MIN_SHINGLES = 12
 const REPORT_FROM = 0.12
 const QUOTES = HADITHS.map((h) => plainWords(h.translation))
 
-function shingles(narration: string): Set<string> {
+function shingles(narration: string, quotes: string[] = QUOTES): Set<string> {
   let text = ` ${plainWords(narration)} `
-  for (const q of QUOTES) text = text.split(` ${q} `).join(' ')
+  for (const q of quotes) text = text.split(` ${q} `).join(' ')
   const words = text.split(' ').filter(Boolean)
   const out = new Set<string>()
   for (let i = 0; i + SHINGLE <= words.length; i++) out.add(words.slice(i, i + SHINGLE).join(' '))
@@ -35,14 +35,18 @@ function overlap(a: Set<string>, b: Set<string>): number {
  */
 export function similarScripts(projectId: string, narration: string): ScriptMatch[] {
   if (typeof narration !== 'string' || narration.length > 200_000) throw new Error('Naskah tidak valid.')
-  const hadithId = getProject(projectId).editor.hikmah?.hadithId
-  const mine = shingles(narration)
+  const hikmah = getProject(projectId).editor.hikmah
+  const hadithId = hikmah?.hadithId
+  // An imported hadith is not in the library list, and quoting it word for word is just as required.
+  const own = projectHadith(hikmah)
+  const quotes = own && !HADITHS.includes(own) ? [...QUOTES, plainWords(own.translation)] : QUOTES
+  const mine = shingles(narration, quotes)
   const matches: ScriptMatch[] = []
   for (const p of listProjects()) {
     if (p.id === projectId) continue
     const other = getProject(p.id)
     const sameHadith = !!hadithId && other.editor.hikmah?.hadithId === hadithId
-    const score = overlap(mine, shingles(clipsOf(p.id).map((c) => c.narration).join('\n')))
+    const score = overlap(mine, shingles(clipsOf(p.id).map((c) => c.narration).join('\n'), quotes))
     if (score >= REPORT_FROM || sameHadith) matches.push({ projectId: p.id, title: p.title, score, sameHadith, updatedAt: p.updatedAt })
   }
   return matches.sort((a, b) => b.score - a.score || b.updatedAt - a.updatedAt).slice(0, 8)

@@ -20,7 +20,7 @@ export const EDITORIAL_SCRIPT_RULES = [
   'Write a short explainer whose entire narration fits one video of at most 60 seconds. Length follows what the topic needs; a simple topic stays short, and sentences are never added just to fill time.',
   `Never exceed ${EDITORIAL_MAX_WORDS} spoken words in total, because the voice is never sped up or cut later.`,
   'Structure: a hook within the first 3 seconds, then 2 or 3 core points, then a closing line that sticks. Use short spoken sentences that can each become on-screen text.',
-  'Write numbers, abbreviations and foreign terms the way they should be read aloud by text-to-speech. Do not invent facts; when a claim needs data and none is supplied, use a safe general statement. Do not end with a subscription pitch.'
+  'Write numbers, abbreviations and foreign terms the way they should be read aloud by text-to-speech. Do not invent facts; when a claim needs data and none is supplied, use a safe general statement. Do not end with a long subscription pitch; the only closing call is the short follow invitation the track rules describe.'
 ].join('\n')
 
 export const EDITORIAL_CRAFT_RULES = [

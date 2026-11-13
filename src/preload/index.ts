@@ -34,6 +34,12 @@ const api: StudioApi = {
     remove: call('projects:remove'),
     duplicate: call('projects:duplicate')
   },
+  hadiths: {
+    lookup: call('hadiths:lookup'),
+    list: call('hadiths:list'),
+    add: call('hadiths:add'),
+    remove: call('hadiths:remove')
+  },
   presets: {
     list: call('presets:list'),
     save: call('presets:save'),

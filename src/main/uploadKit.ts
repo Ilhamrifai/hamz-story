@@ -3,7 +3,7 @@ import { LANGUAGES } from '@shared/models'
 import { getStyle } from '@shared/styles'
 import type { Asset, ProjectBundle } from '@shared/types'
 import { audioCredits, audioInventory } from '@shared/audioLicense'
-import { hadithById, hadithReference, hadithReferenceLines } from '@shared/hadith'
+import { projectHadith, hadithReference, hadithReferenceLines } from '@shared/hadith'
 import { generateJson } from './services/llm'
 
 /**
@@ -218,7 +218,7 @@ export async function writeUploadKit(
   if (unlicensed) notes.unshift(`${unlicensed} file audio belum dicatat sumber dan lisensinya (dialog ekspor › Lisensi audio). Catat dulu supaya mudah menjawab klaim hak cipta.`)
   const credits = audioCredits(audio)
   // The hadith's reference goes in the description too: viewers who want to check it should not have to pause on the card.
-  const hadith = hadithById(bundle.project.editor.hikmah?.hadithId)
+  const hadith = projectHadith(bundle.project.editor.hikmah)
   const hadithLine = hadith ? [`Hadis: ${hadithReference(hadith)}, diriwayatkan oleh ${hadith.narrator}.`, ...hadithReferenceLines(hadith)].join('\n') : ''
   const section = (name: string, body: string): string => `=== ${name} ===\n${body.trim()}\n`
   const descriptionBlock = [

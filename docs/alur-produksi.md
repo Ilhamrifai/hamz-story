@@ -51,6 +51,35 @@ Ide cerita ──LLM──► Naskah (adegan + narasi) ──LLM──► Rencan
 
 ## 1. Ide → naskah (`generateScript`, `src/main/story.ts`)
 
+### Jalur naskah per format (`src/shared/scriptTrack.ts`)
+
+Setiap format yang bernarator punya jalur naskahnya sendiri. Langkah Ide menampilkan nama jalurnya dan kolom
+**Ajakan ikuti di akhir video** (`editor.followLine`, ikut tersimpan di preset channel dan disalin ke Shorts).
+
+Semua jalur memakai kerangka yang sama: hook membuka pertanyaan, tiap adegan menyambung dari adegan sebelumnya,
+dan penutup menjawab pertanyaan hook dengan kata kuncinya sendiri. Kalau hook tidak dijawab, penonton merasa ditipu.
+
+Yang berbeda antarjalur adalah nada, candaan, dan penutupnya:
+
+| Format | Jalur | Nada dan candaan | Penutup |
+|---|---|---|---|
+| Cerita / edukasi | `story` | santai seperti ngobrol, pancingan kedua di tengah ("Eits"), 2–3 candaan dari topiknya | ajakan ikuti |
+| Cerita + motion graphics | `explainer` | guru yang asyik: satu perumpamaan, salah kaprah diluruskan, maksimal 2 candaan | ajakan ikuti |
+| Motion graphics (editorial) | `editorial` | pendek dan langsung kena, maksimal 1 candaan | ajakan ikuti, dihitung dalam batas 140 kata |
+| Motion kartun 3D | `cartoon` | kocak dan dilebih-lebihkan (aturan `CARTOON_SCRIPT_RULES`) | **tanpa ajakan**: video berputar kembali ke kalimat pertama |
+| Video affiliate | `affiliate` | rekomendasi teman, maksimal 1 candaan, tidak pernah mengejek pembeli | **hanya ajakan membeli** dari brief |
+| Peta geografi | `geo` | misteri yang santai, maksimal 1 celetukan | ajakan ikuti, muat dalam batas kata segmen terakhir |
+| Hikmah hadis | `hikmah` | hangat dan khidmat, tanpa candaan atau bahasa gaul | ajakan ikuti **hanya kalau diisi**, tidak di adegan kutipan hadis |
+| Masak Anime | – | tanpa narator | – |
+
+Aturan lainnya:
+- **Topik tragis:** candaan dilarang untuk kematian, korban, bencana, penyakit, dan agama, juga saat jawaban
+  disampaikan.
+- **Ajakan ikuti:** kalau `followLine` kosong, AI memakai ajakan umum tanpa nama channel. Ajakan like, komentar, atau
+  share tidak ditambahkan, karena data channel menunjukkan ajakan komentar hampir tidak pernah dijawab.
+- **Naskah "APA ADANYA":** naskah yang ditempel apa adanya tetap utuh kata per kata, tanpa ajakan tambahan.
+- **Pembuka alternatif:** `generateHooks` memakai nada jalur yang sama.
+
 Mode **Penjelasan objek · motion graphics** di langkah Ide menyediakan rekomendasi total 60, 90, atau
 120 detik, dengan jumlah adegan **2**, **3**, atau **Otomatis mengikuti alur**. Jumlah eksplisit wajib
 dipenuhi; jawaban AI yang berbeda ditolak sebelum mengganti naskah lama. Otomatis menargetkan sekitar

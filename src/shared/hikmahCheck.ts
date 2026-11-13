@@ -1,7 +1,7 @@
 // Checks a Hikmah hadis project must pass before export. Shared so the export dialog shows the same verdict the main
 // process enforces: the dialog explains, the exporter refuses.
 import type { Clip, EditorSettings } from './types'
-import { hadithById, plainWords, quotesHadith, type Hadith } from './hadith'
+import { projectHadith, plainWords, quotesHadith, type Hadith } from './hadith'
 
 export interface HikmahCheck {
   id: string
@@ -81,7 +81,7 @@ export function hikmahChecks(hadith: Hadith, clips: Pick<Clip, 'narration'>[]): 
 /** Why this project cannot be exported yet, or null. Used by the export dialog and enforced by the exporter. */
 export function hikmahExportProblem(editor: Pick<EditorSettings, 'hikmah'>, clips: Pick<Clip, 'narration'>[]): string | null {
   if (!editor.hikmah) return null
-  const hadith = hadithById(editor.hikmah.hadithId)
+  const hadith = projectHadith(editor.hikmah)
   if (!hadith) return 'Hadis proyek ini tidak ditemukan. Pilih hadisnya lagi di langkah Ide.'
   const blocked = hikmahChecks(hadith, clips).find((c) => c.level === 'block' && !c.ok)
   if (blocked) return blocked.detail ?? blocked.label

@@ -32,7 +32,8 @@ const EDITOR_KEYS: (keyof PresetEditor)[] = [
   'voiceVolumeDb',
   'voiceFx',
   'voiceStyle',
-  'voicePace'
+  'voicePace',
+  'followLine'
 ]
 
 export function listPresets(): ChannelPreset[] {

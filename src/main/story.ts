@@ -7,12 +7,13 @@ import { CARTOON_SCENE_SEC, CARTOON_SCRIPT_RULES } from '@shared/cartoon'
 import { generateCookingPlan } from './cooking'
 import { generateGeoPlan } from './geo'
 import { EDITORIAL_MAX_SECONDS, EDITORIAL_SCRIPT_RULES } from '@shared/editorial'
-import { HIKMAH_APPROACHES, HIKMAH_CLICHES, HIKMAH_SCRIPT_RULES, hadithById, hikmahApproach, quotesHadith } from '@shared/hadith'
+import { HIKMAH_APPROACHES, HIKMAH_CLICHES, HIKMAH_SCRIPT_RULES, projectHadith, hikmahApproach, quotesHadith } from '@shared/hadith'
 import { recentHikmahScripts, type RecentHikmah } from './similarity'
 import { EXPLAINER_SCRIPT_RULES, explainerPlan, explainerSettings } from '@shared/explainer'
 import { explainerReferenceContext } from '@shared/videoReference'
 import { estimateNarrationMs, needsVisual, splitNarration } from '@shared/script'
 import { stripVoiceTags } from '@shared/speech'
+import { scriptTrackOf, scriptTrackRules, scriptTrackVoice, type ScriptTrack } from '@shared/scriptTrack'
 import { getStyle } from '@shared/styles'
 import { clipCaptionWords, plannedShots, type ShotSpan } from '@shared/timeline'
 import type { CameraPresetId, Clip, ClipShot, FactCheck, FactClaim, HookIdea, MotionStrength, MusicPrompt, ProjectBundle, ThumbnailIdea, TransitionId } from '@shared/types'
@@ -303,7 +304,7 @@ export async function generateScript(projectId: string): Promise<ProjectBundle> 
   const lang = languageOf(project.language)
   const cartoon = !affiliate && !!project.editor.cartoon
   const explainer = !affiliate && !cartoon ? explainerSettings(project.editor.explainer) : undefined
-  const hadith = explainer ? hadithById(project.editor.hikmah?.hadithId) : undefined
+  const hadith = explainer ? projectHadith(project.editor.hikmah) : undefined
   if (explainer && project.editor.hikmah && !hadith) throw new Error('Hadis proyek ini tidak ditemukan. Pilih hadis lagi di langkah Ide.')
   const pacing = explainerPlan(project.durationSec, explainer)
   if (explainer && pacing.exceedsLimit) throw new Error('Target ini melewati 60 detik per adegan. Pilih jumlah adegan Otomatis atau kurangi durasi total.')
@@ -317,10 +318,13 @@ export async function generateScript(projectId: string): Promise<ProjectBundle> 
   const hikmah = hadith ? project.editor.hikmah : undefined
   const scriptSchema = { ...SCRIPT_SCHEMA, properties: { ...SCRIPT_SCHEMA.properties, scenes: { ...SCRIPT_SCHEMA.properties.scenes, items: { ...SCRIPT_SCHEMA.properties.scenes.items, properties: { ...SCRIPT_SCHEMA.properties.scenes.items.properties, narration: { type: 'string', description: narrationDescription } } } } } }
 
+  // Same routing as the format rules below, so a project always gets the track that matches them.
+  const track: ScriptTrack = affiliate ? 'affiliate' : hadith ? 'hikmah' : explainer?.style === 'editorial' ? 'editorial' : explainer ? 'explainer' : cartoon ? 'cartoon' : 'story'
   const system = [
     affiliate ? 'You are a scriptwriter for affiliate product videos.' : 'You are a scriptwriter for faceless YouTube storytelling and explainer videos.',
     explainer ? 'You turn an idea into a few continuous long scenes, each with a flowing paragraph of voice-over and multiple internal visual beats.' : 'You turn an idea into a sequence of short scenes. Each scene has one line of voice-over.',
-    affiliate ? AFFILIATE_SCRIPT_RULES : hadith ? HIKMAH_SCRIPT_RULES : explainer?.style === 'editorial' ? EDITORIAL_SCRIPT_RULES : explainer ? EXPLAINER_SCRIPT_RULES : cartoon ? CARTOON_SCRIPT_RULES : 'The first scene is a strong hook. The story has a clear beginning, rising tension and a satisfying ending. The last scene can invite viewers to subscribe.',
+    affiliate ? AFFILIATE_SCRIPT_RULES : hadith ? HIKMAH_SCRIPT_RULES : explainer?.style === 'editorial' ? EDITORIAL_SCRIPT_RULES : explainer ? EXPLAINER_SCRIPT_RULES : cartoon ? CARTOON_SCRIPT_RULES : 'The first scene is a strong hook. The story has a clear beginning, rising tension and a satisfying ending.',
+    scriptTrackRules(track, project.editor.followLine),
     narrationDescription,
     'Keep facts accurate for history and science topics, and always call each character by the same name.',
     'The narration is voiced by an expressive text-to-speech model. Where it helps the delivery, add a few English vocal tags in angle brackets inside the narration, such as <short pause>, <long pause>, <chuckles>, <sigh>, <gasp> or <whispers>. Use them sparingly, at most one or two per scene, and never other markup.',
@@ -1129,6 +1133,7 @@ export async function generateHooks(projectId: string): Promise<HookIdea[]> {
     'You write the first line of a faceless YouTube video: the 5 seconds that decide whether people keep watching.',
     'Each option opens a curiosity gap the next scenes really answer. Never promise or claim what the story does not contain.',
     `Write in ${languageOf(project.language)}, in the same voice as the narration. Make the three options clearly different kinds.`,
+    scriptTrackVoice(scriptTrackOf(project.editor) ?? 'story'),
     ...(project.editor.hikmah ? hikmahHookRules(project.editor.hikmah.approach ?? project.editor.hikmah.chosen?.approach) : [])
   ].join(' ')
   const prompt = [

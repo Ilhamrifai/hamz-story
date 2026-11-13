@@ -1,5 +1,6 @@
-import type { MotionSoundCue, MotionSoundKind } from './motionSound'
+import type { MotionSoundCue, MotionSoundKind, SoundDensity } from './motionSound'
 import type { Critique } from './critic'
+import type { Hadith } from './hadith'
 import type { VoiceFxId } from './voiceFx'
 import type { VoiceStyleId } from './speech'
 
@@ -143,6 +144,8 @@ export interface EditorSettings {
   /** Present only for Hikmah hadis projects: the hadith (shared/hadith.ts) the script quotes and the video's card shows. */
   hikmah?: {
     hadithId: string
+    /** A copy of a hadith the user imported by reference (shared/hadithImport.ts); library hadiths are looked up by id. */
+    hadith?: Hadith
     /** The user's confirmation that they checked the source; `key` is hikmahVerifyKey of the script it covered. */
     verified?: { key: string; at: number }
     /** Narrative approach id from HIKMAH_APPROACHES; unset lets the writer pick one that fits the hadith. */
@@ -181,7 +184,7 @@ export interface EditorSettings {
   /** Independent, non-looping audio items stored in editor_json. */
   soundEffects?: SoundEffect[]
   /** Sounds that follow videos and clip transitions. Unset enables both with their default mix. */
-  motionSound?: { off?: boolean; transitionOff?: boolean; edits?: Record<string, MotionSoundEdit> }
+  motionSound?: { off?: boolean; transitionOff?: boolean; density?: SoundDensity; edits?: Record<string, MotionSoundEdit> }
   duckMusic: boolean
   /** Dip the music while ambience effects play (harbor, underwater, wind…). Unset counts as on. */
   duckAmbience?: boolean
@@ -205,6 +208,8 @@ export interface EditorSettings {
   voiceStyle?: VoiceStyleId
   /** Speed-up baked into the voice file when it is made (VOICE_PACES in shared/speech.ts); unset is 1. */
   voicePace?: number
+  /** The channel's follow invitation the script ends on (shared/scriptTrack.ts), e.g. "Ikuti terus Arus Kisah"; unset is a generic one. */
+  followLine?: string
   /** The last fact check of the script (Naskah step), with the sources the user confirmed. */
   factCheck?: FactCheck
   /** The last AI review of whether each clip's picture follows its narration (Storyboard step). */
@@ -659,7 +664,7 @@ export interface PickedProductPhoto {
 /** The editor settings a channel keeps the same in every video (caption look and sound levels). */
 export type PresetEditor = Pick<
   EditorSettings,
-  'captionStyle' | 'captionPosition' | 'captionPlace' | 'captionSize' | 'captionScale' | 'captionFont' | 'captionColor' | 'captionHighlight' | 'captionBg' | 'musicVolumeDb' | 'musicFadeInMs' | 'musicFadeOutMs' | 'duckMusic' | 'duckAmbience' | 'voiceVolumeDb' | 'voiceFx' | 'voiceStyle' | 'voicePace'
+  'captionStyle' | 'captionPosition' | 'captionPlace' | 'captionSize' | 'captionScale' | 'captionFont' | 'captionColor' | 'captionHighlight' | 'captionBg' | 'musicVolumeDb' | 'musicFadeInMs' | 'musicFadeOutMs' | 'duckMusic' | 'duckAmbience' | 'voiceVolumeDb' | 'voiceFx' | 'voiceStyle' | 'voicePace' | 'followLine'
 >
 
 /** A channel's look and voice, saved from a project and reused for new ones (stored in app settings). */

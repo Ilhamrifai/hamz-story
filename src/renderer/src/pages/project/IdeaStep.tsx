@@ -5,13 +5,14 @@ import { FLOW_SKILL_IMAGE_MODELS } from '@shared/gflow'
 import { CLIP_PACES, DURATIONS, LANGUAGES, clipEstimateFor, llmName } from '@shared/models'
 import { getStyle } from '@shared/styles'
 import { VOICE_PACES, VOICE_STYLES, voicePaceOf, voiceStyleOf } from '@shared/speech'
+import { FOLLOW_LINE_MAX, SCRIPT_TRACKS, scriptTrackOf, trackTakesFollowLine } from '@shared/scriptTrack'
 import { affiliateBriefError, emptyAffiliateBrief, MAX_PRODUCT_PHOTOS } from '@shared/affiliate'
 import type { KeyStatus, LlmProvider, TtsProvider, VoiceOption } from '@shared/types'
 import { Select } from '../../components/Select'
 import { AffiliateBriefFields } from '../../components/AffiliateBriefFields'
 import { ProductPhotoPicker } from '../../components/ProductPhotoPicker'
 import { StylePicker } from '../../components/StylePicker'
-import { Button, Chip, Field, Segmented, confirmDialog, cx, Switch } from '../../components/ui'
+import { Button, Chip, Field, Segmented, confirmDialog, cx, inputCls, Switch } from '../../components/ui'
 import { errorText } from '../../lib/format'
 import { useElapsed, useVisualsProgress } from '../../lib/progress'
 import { SavePresetButton } from './SavePresetButton'
@@ -29,7 +30,7 @@ import { COOKING_DURATIONS, COOKING_SCENES, cookingScene, cookingSegmentCount, c
 import { GEO_DURATIONS } from '@shared/geo'
 import { EDITORIAL_MAX_SECONDS } from '@shared/editorial'
 import { explainerPlan } from '@shared/explainer'
-import { HIKMAH_DURATIONS, hadithById, hadithReference } from '@shared/hadith'
+import { HIKMAH_DURATIONS, projectHadith, hadithReference } from '@shared/hadith'
 
 /** One sample plays at a time, from the list rows or the button beside the picker. */
 function usePreviewPlayer(): { playing: string | null; toggle: (id: string, url: string) => void } {
@@ -153,7 +154,7 @@ export function IdeaStep() {
   const cooking = !!project?.editor.cooking && !project.editor.affiliate
   const geo = !!project?.editor.geo && !project.editor.affiliate
   const hikmah = !!project?.editor.hikmah && !project.editor.affiliate
-  const hadith = hikmah ? hadithById(project?.editor.hikmah?.hadithId) : undefined
+  const hadith = hikmah ? projectHadith(project?.editor.hikmah) : undefined
   // Both formats chain fixed-length generations, each starting from the last frame of the one before.
   const chain = cooking || geo
   const [segmentSec, setSegmentSec] = useState(8)
@@ -169,6 +170,7 @@ export function IdeaStep() {
   if (!project) return null
   const ready = ttsReadiness(keys)
   const voiceStyle = voiceStyleOf(project.editor)
+  const track = scriptTrackOf(project.editor)
   const blocked = keys.length ? (['gemini', 'elevenlabs'] as const).filter((p) => !ready[p].ok) : []
   const openSettings = async (): Promise<void> => {
     await flush()
@@ -323,6 +325,24 @@ export function IdeaStep() {
                 </div> : <p role="alert" className="text-xs text-bad-ink">Hadis proyek ini tidak ditemukan. Pilih hadis lain.</p>}
               </div>
               : <ExplainerOptions disabled={busy} onReferenceBusy={setReferenceBusy} />}
+
+            {track && <div className="flex flex-col gap-3 rounded-2xl border border-line bg-surface p-4 text-sm leading-relaxed text-ink-2">
+              <p><span className="font-semibold text-ink">Jalur naskah: {SCRIPT_TRACKS[track].label}.</span> {SCRIPT_TRACKS[track].summary}</p>
+              {trackTakesFollowLine(track) && <Field
+                className="border-t border-line pt-3"
+                label="Ajakan ikuti di akhir video"
+                hint={`${track === 'hikmah' ? 'Kosongkan kalau video ini tidak perlu ajakan.' : 'AI menambahkan alasan singkat dan mengganti kata-katanya di tiap video. Kalau kosong, AI memakai ajakan umum tanpa nama channel.'} Ikut tersimpan di preset channel, dan berlaku saat naskah disusun.`}
+              >
+                <input
+                  value={project.editor.followLine ?? ''}
+                  maxLength={FOLLOW_LINE_MAX}
+                  disabled={busy}
+                  onChange={(e) => updateEditor({ followLine: e.target.value || undefined })}
+                  placeholder="Contoh: Ikuti terus Kanal Kisah"
+                  className={cx(inputCls, 'h-11')}
+                />
+              </Field>}
+            </div>}
 
             {!cartoon && !chain && (!project.editor.explainer || project.editor.affiliate) && <div className="flex flex-col gap-2">
               <span className="text-sm font-semibold">Panjang per klip</span>
