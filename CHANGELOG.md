@@ -14,6 +14,14 @@ Cara menaikkan versi ada di [docs/pengembangan.md](docs/pengembangan.md#versi-da
   tercampur dengan klip 3D. Proyek cerita biasa tetap bisa memakai keduanya. Aturan ini juga dijaga di proses utama.
 
 ### Ditambahkan
+- **Semua gaya visual Hikmah hadis kini punya teknik 2D sendiri.** Papan kapur: garis kapur yang bergetar dan berbutir, isi coretan
+  emas, tulisan kapur huruf demi huruf, dan gambar lama yang dihapus jadi bayangan. Garis neon: cahaya bertumpuk tanpa blur berat, kepala
+  cahaya yang menyusuri garis, kedip saat menyala, lantai grid dengan pantulan, dan tulisan neon. Kertas lapis: tepi kertas dipotong
+  tangan, serat kertas, kertas bermotif, label berselotip, dan gerak stop-motion. Siluet senja: rumput, ranting dan sayap dari sapuan
+  meruncing, awan, burung, debu di cahaya. Kolase kartun: stiker bertepi sobek, titik halftone, lingkaran, panah, centang dan stabilo
+  yang tergambar tangan. Sketsa vintage: arsiran putus-putus yang mengikuti arah cahaya, sisi terang pada benda bulat, bayangan arsir, dan
+  pindah gambar lewat iris film tua. Aksi berkelanjutan: lompatan squash and stretch, gerak pegas, sunburst, dan angka yang berputar.
+  Semua gaya juga diminta mengisi layar penuh dengan benda yang besar, karena hasil sebelumnya sering berupa gambar kecil di layar kosong.
 - **Kamera sinematik 3D untuk Motion kartun 3D.** Kamera kini dipilih dari isi narasi:
   - **Ukuran:** extreme wide dengan kamera naik.
   - **Bagian dalam:** penampang (cutaway).

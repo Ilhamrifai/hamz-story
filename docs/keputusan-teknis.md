@@ -818,3 +818,27 @@ panah bawah menggantung dari titik tengah (berat), dan inward adalah tekanan dar
 2D sesudah motion blur, dengan font `sans-serif` agar pratinjau dan ekspor sama, dan dijauhkan dari sepertiga bawah tempat caption.
 Semak latar depan hanya dipasang pada shot `hold` atau `dollyOut`, karena lensa yang bergerak menyapu semak itu ke tengah frame.
 
+## Hikmah hadis: teknik 2D per gaya di kit, dari skill animate (MIT)
+
+Audit render asli pengguna menunjukkan masalah yang sama di semua gaya: gambar utama hanya sekitar 20% tinggi layar di tengah papan atau
+langit kosong, dan medium-nya (kapur, kertas, arsiran) tidak terlihat di layar HP. Aturan dasar sekarang meminta adegan mengisi keempat
+tepi layar, benda utama minimal 40% lebar layar, satu close-up ekstrem per bagian, dan sesuatu yang baru setiap 2 sampai 4 detik.
+
+Tekniknya diambil dari skill animate oleh cth9191 (MIT, resources/licenses/animate-LICENSE.txt), yang membuat video Canvas 2D satu file
+dalam beberapa gaya. Kodenya ditulis ulang untuk kit: tidak ada skrip, gambar contoh, atau berkas lain dari repo itu yang dijalankan atau
+dibundel. Yang diambil:
+- Garis dari array titik di-resample, digeser sepanjang normalnya oleh dua sinus yang diacak ulang 12 kali per detik (`kit.boil`), lalu
+  ditulis secara geometris sehingga ujung pena diketahui. Bentuk garis diikat ke kuncinya, hanya getarannya yang berubah.
+- Kapur memakai lintasan kedua yang sengaja tidak sama dengan yang pertama, dan celah kapurnya dicat dengan warna papan. Cara lama
+  (`destination-out`) ikut melubangi papan.
+- Neon memakai tiga goresan lebar bertumpuk dengan `lighter`, bukan `shadowBlur` per goresan yang mahal.
+- Tekstur papan, serat kertas, bintik, dan butiran film dibuat sekali sebagai kanvas kecil di `globalThis` lalu dipakai sebagai pattern.
+  Ini perlu karena kit dijalankan ulang setiap frame. Hasilnya tetap deterministik karena semua dibuat dengan `rnd`.
+- Arsiran vintage dipatah menjadi garis putus, dibuang atau dipertahankan menurut fungsi kepadatan dari arah cahaya, dan disilangkan
+  hanya di bagian gelap; semuanya satu `stroke()`.
+- Transisi `kit.iris` membuka gambar berikutnya lewat jendela berbentuk benda yang membesar dalam skala log, sebagai ganti fade layar
+  penuh yang sudah dilarang aturan dasar.
+
+Semua helper sekarang mengalikan `globalAlpha`, tidak menimpanya. Sebelumnya aturan "hapus jadi bayangan 15%" dan "redupkan jadi 20%"
+tidak pernah berjalan, karena helper memasang alpha-nya sendiri. Gaya dunia buku cerita dirender ulang dari kode pengguna dan hasilnya
+sama seperti sebelumnya. Teknik yang mahal (pass cetak riso per piksel, `getImageData`, stipple per bentuk) tidak dibawa.
