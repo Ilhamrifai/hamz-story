@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { BookOpen, Download, Plus, Trash2, Upload } from 'lucide-react'
 import {
-  CARTOON_BUILDS, CARTOON_CLOTHS, CARTOON_HATS, CARTOON_OUTFITS, CARTOON_ROSTER_MAX_PLACES, CLASSIC_SKIN, readCartoonRoster,
-  type CartoonBuild, type CartoonCloth, type CartoonHat, type CartoonOutfit, type CartoonRoster, type CartoonRosterPerson, type CartoonSetting
+  CARTOON_BUILDS, CARTOON_CLOTHS, CARTOON_GLASSES, CARTOON_HATS, CARTOON_MOUSTACHES, CARTOON_OUTFITS, CARTOON_ROSTER_MAX_PLACES, CLASSIC_SKIN, readCartoonRoster,
+  type CartoonBuild, type CartoonCloth, type CartoonGlasses, type CartoonHat, type CartoonHold, type CartoonMoustache, type CartoonOutfit, type CartoonRoster, type CartoonRosterPerson, type CartoonSetting
 } from '@shared/cartoon'
 import type { CartoonRosterEntry } from '@shared/types'
 import { Select } from '../../components/Select'
@@ -32,6 +32,16 @@ const HAT_LABEL: Record<CartoonHat, string> = {
   caping: 'Caping', cap: 'Topi', security: 'Topi satpam', helmet: 'Helm proyek', tophat: 'Topi tinggi', bonnet: 'Topi bonnet', shako: 'Topi tentara'
 }
 const BUILD_LABEL: Record<CartoonBuild, string> = { adult: 'Badan sedang', stout: 'Badan gemuk', slim: 'Badan ramping', tall: 'Badan tinggi', kid: 'Anak-anak' }
+/** Things a person can keep in hand in every shot; work things first, since that is what the everyday look is about. */
+const HOLD_LABEL: Record<CartoonHold, string> = {
+  none: 'Tidak membawa apa-apa', envelope: 'Amplop cokelat', documents: 'Tumpukan berkas', folder: 'Map', clipboard: 'Papan klip', paper: 'Selembar kertas',
+  laptop: 'Laptop', phone: 'HP', briefcase: 'Tas kerja', suitcase: 'Koper', cup: 'Gelas kopi', tumbler: 'Tumbler', lunchbox: 'Kotak bekal',
+  moneybag: 'Kantong uang', cane: 'Tongkat', lantern: 'Lentera'
+}
+const HOLD_ORDER: CartoonHold[] = ['none', 'envelope', 'documents', 'folder', 'clipboard', 'paper', 'laptop', 'phone', 'briefcase', 'tumbler', 'cup', 'lunchbox', 'suitcase', 'moneybag', 'cane', 'lantern']
+const GLASSES_LABEL: Record<CartoonGlasses, string> = { round: 'Kacamata bulat', square: 'Kacamata kotak', sun: 'Kacamata hitam', thick: 'Kacamata tebal' }
+const MOUSTACHE_LABEL: Record<CartoonMoustache, string> = { thick: 'Kumis tebal', thin: 'Kumis tipis', curl: 'Kumis lengkung', walrus: 'Kumis lebat' }
+const HAIRLIKE = new Set<CartoonHat>(['hair', 'spiky', 'longhair', 'bun', 'bald'])
 
 const CLOTH_COLORS = ['#f4f1ea', '#dfe9f6', '#2f6fb5', '#2b2f45', '#c0353a', '#e0962a', '#2f8f6f', '#7b5ac9', '#e98fb0', '#3a3f48', '#8a5a3a', '#f2d35a']
 const HAIR_COLORS = ['#1d1a1a', '#3a2a20', '#6b4a2a', '#9a9aa0', '#f4f1ea', '#d23a35', '#2f6fb5', '#1f2a4a', '#2f8f6f', '#e8b13a']
@@ -40,10 +50,13 @@ const MAX_PEOPLE = 8
 
 type Look = 'standard' | 'classic' | 'daily'
 
+/** Facial hair takes the hair colour, so a grey-haired boss gets a grey moustache; a hat hides the hair, so dark brown. */
+const hairOf = (p: CartoonRosterPerson): string => (HAIRLIKE.has(p.hat) && p.hat !== 'bald' ? p.hatColor : '#2b211c')
+
 function newPerson(n: number): CartoonRosterPerson {
   return {
     id: `p${Date.now().toString(36)}${n}`, name: '', role: '', build: 'adult', jacket: '#dfe9f6', pants: '#2a2c33', boots: '#2a2c33', skin: '#f5c9a0',
-    hat: 'hair', hatColor: '#1d1a1a', dress: '', moustache: '', beard: '', glasses: false, face: 0, outfit: 'shirt', cloth: 'none', clothColor: '#2f6fb5', lanyard: false, figure: 'bean'
+    hat: 'hair', hatColor: '#1d1a1a', dress: '', moustache: '', beard: '', glasses: false, face: 0, outfit: 'shirt', cloth: 'none', clothColor: '#2f6fb5', lanyard: false, figure: 'bean', glassesStyle: 'round', moustacheStyle: 'thick', carry: 'none'
   }
 }
 
@@ -60,7 +73,7 @@ function PersonPreview({ person, look }: { person: CartoonRosterPerson; look: Lo
     g.setTransform(1, 0, 0, 1, 0, 0)
     g.clearRect(0, 0, canvas.width, canvas.height)
     g.setTransform(k, 0, 0, k, 0, 0)
-    bodyFront(new Pen(g), outfit, { expr: 'smile', mode: 'stand', seed: 7 })
+    bodyFront(new Pen(g), outfit, { expr: 'smile', mode: 'stand', seed: 7, ...(person.carry && person.carry !== 'none' ? { carry: person.carry } : {}) })
   }, [person, look])
   return <canvas ref={ref} width={192} height={320} className="h-40 w-24 shrink-0 rounded-xl bg-sand" aria-label={`Pratinjau ${person.name || 'tokoh'}`} />
 }
@@ -95,16 +108,24 @@ function PersonCard({ person, look, disabled, onChange, onRemove }: { person: Ca
           <Select size="sm" label="Rambut atau topi" value={person.hat} disabled={disabled} onChange={(v) => set({ hat: v })} options={CARTOON_HATS.map((o) => ({ value: o, label: HAT_LABEL[o] }))} />
           <Select size="sm" label="Badan" value={person.build} disabled={disabled} onChange={(v) => set({ build: v })} options={CARTOON_BUILDS.map((o) => ({ value: o, label: BUILD_LABEL[o] }))} />
         </div>
+        <div className="grid grid-cols-3 gap-2">
+          <Select size="sm" label="Bawaan" value={person.carry ?? 'none'} disabled={disabled} onChange={(v) => set({ carry: v })}
+            options={HOLD_ORDER.map((h) => ({ value: h, label: h === 'none' ? 'Bawaan: tidak ada' : HOLD_LABEL[h] }))} />
+          <Select size="sm" label="Kacamata" value={person.glasses ? person.glassesStyle ?? 'round' : 'none'} disabled={disabled}
+            onChange={(v) => set(v === 'none' ? { glasses: false } : { glasses: true, glassesStyle: v })}
+            options={[{ value: 'none' as const, label: 'Tanpa kacamata' }, ...CARTOON_GLASSES.map((g) => ({ value: g, label: GLASSES_LABEL[g] }))]} />
+          <Select size="sm" label="Kumis" value={person.moustache ? person.moustacheStyle ?? 'thick' : 'none'} disabled={disabled}
+            onChange={(v) => set(v === 'none' ? { moustache: '' } : { moustache: person.moustache || hairOf(person), moustacheStyle: v })}
+            options={[{ value: 'none' as const, label: 'Tanpa kumis' }, ...CARTOON_MOUSTACHES.map((m) => ({ value: m, label: MOUSTACHE_LABEL[m] }))]} />
+        </div>
         <Swatches label="Warna baju" colors={CLOTH_COLORS} value={person.jacket} onPick={(jacket) => set({ jacket })} />
         <Swatches label="Motif / dasi" colors={CLOTH_COLORS} value={person.clothColor ?? ''} onPick={(clothColor) => set({ clothColor })} />
-        <Swatches label="Rambut / topi" colors={HAIR_COLORS} value={person.hatColor} onPick={(hatColor) => set({ hatColor })} />
+        <Swatches label="Rambut / topi" colors={HAIR_COLORS} value={person.hatColor} onPick={(hatColor) => set({ hatColor, ...(HAIRLIKE.has(person.hat) ? { ...(person.moustache ? { moustache: hatColor } : {}), ...(person.beard ? { beard: hatColor } : {}) } : {}) })} />
         <Swatches label={person.dress ? 'Rok' : 'Celana'} colors={CLOTH_COLORS} value={person.dress || person.pants} onPick={(c) => set(person.dress ? { dress: c } : { pants: c })} />
         {look === 'standard' && <Swatches label="Kulit" colors={SKIN_COLORS} value={person.skin} onPick={(skin) => set({ skin })} />}
         <div className="flex flex-wrap gap-1.5">
           <Chip className="h-8 px-3 text-[13px]" disabled={disabled} on={person.lanyard} onClick={() => set({ lanyard: !person.lanyard })}>Tanda pengenal</Chip>
-          <Chip className="h-8 px-3 text-[13px]" disabled={disabled} on={person.glasses} onClick={() => set({ glasses: !person.glasses })}>Kacamata</Chip>
-          <Chip className="h-8 px-3 text-[13px]" disabled={disabled} on={!!person.moustache} onClick={() => set({ moustache: person.moustache ? '' : '#2b211c' })}>Kumis</Chip>
-          <Chip className="h-8 px-3 text-[13px]" disabled={disabled} on={!!person.beard} onClick={() => set({ beard: person.beard ? '' : '#2b211c' })}>Jenggot</Chip>
+          <Chip className="h-8 px-3 text-[13px]" disabled={disabled} on={!!person.beard} onClick={() => set({ beard: person.beard ? '' : hairOf(person) })}>Jenggot</Chip>
           <Chip className="h-8 px-3 text-[13px]" disabled={disabled} on={!!person.dress} onClick={() => set({ dress: person.dress ? '' : person.pants })}>Rok</Chip>
         </div>
       </div>

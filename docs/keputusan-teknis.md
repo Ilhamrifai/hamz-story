@@ -871,6 +871,12 @@ AI tinggal menyusun adegan sesuai narasi.
   - `createProject` menimpa `cartoon` dengan format yang dipilih, jadi roster di preset channel akan hilang atau malah
     mengubah format proyek.
 - **File impor punya penanda** `kind: 'bang-story-cartoon-roster'`. File di atas 512 KB ditolak sebelum dibaca.
+- **Bawaan tetap (`carry`) diisi oleh main, bukan renderer.** Setelah rencana dibaca, aktor yang tangannya `none`
+  diberi bawaan tokohnya. Draf yang tersimpan sudah memuat bawaan itu, sehingga pratinjau, ekspor, dan suara membaca data
+  yang sama. Model juga diberi tahu lewat `alwaysCarries`, jadi tetap bisa memilih barang lain di shot tertentu.
+- **Model kacamata dan kumis** ada di `glassesStyle` dan `moustacheStyle` pemeran.
+  - `round` dan `thick` adalah gambar lama, sehingga pemeran lama tidak berubah.
+  - Model juga bisa memilihnya karena keduanya ada di skema pemeran.
 - **Tempat baru** ada di `cartoon/office.ts` dengan cara yang sama seperti kantor:
   - `bossroom`, `pantry`, dan `bedroom` masuk `CARTOON_INDOOR`.
   - `parking` di luar ruangan, dengan langit dan muka gedung bercat, tanpa bukit dan pemandangan wilayah.

@@ -23,6 +23,8 @@ export type Outfit = {
   build?: Build;
   /** Bang Story: a scarf colour for the hijab, a beard colour, glasses, and a head-shape seed per character (0 = the source's). */
   hijab?: string; beard?: string; glasses?: boolean; shape?: number;
+  /** Bang Story: the frame of the glasses (round, square, sun, thick) and the shape of the moustache (thick, thin, curl, walrus). */
+  glassKind?: string; mstyle?: string;
   /**
    * Bang Story, the everyday look: figure round draws a big round head on a small body with stick legs; wear is the
    * outfit for the role (shirt, batik, suit, guard's uniform...), cloth its print, clothColor its second colour, badge the
@@ -340,7 +342,7 @@ const mouth = (p: Pen, kind: MouthK, mx: number, my: number, u: number, k = 1) =
 /** face v2 (front / 3-4). u = 1 % of the head path width W. Eyes 26u apart on the centre line, brows 20u up, mouth 20u
  *  down, everything slid toward the facing side. No blush, no catchlights. */
 const faceFront = (p: Pen, cx: number, cy: number, W: number, expr: Expr, facing: number, look: number, lid: number, brim: boolean,
-  skin: string, moustache?: string, stout = false, beard?: string, glasses?: boolean, extras = false) => {
+  skin: string, moustache?: string, stout = false, beard?: string, glasses?: string, extras = false, mstyle = "thick") => {
   const u = W / 100, F = FACE[expr], fx = cx + 7 * u * facing;
   // Bang Story: a beard along the jaw, under the mouth and moustache.
   if (beard) {
@@ -360,14 +362,42 @@ const faceFront = (p: Pen, cx: number, cy: number, W: number, expr: Expr, facing
   }
   const mx = cx + 8 * u * facing, my = cy + 20 * u;
   mouth(p, F.mouth, mx, my, u);
-  if (moustache) for (const s of [-1, 1])
-    taper(p, [mx + s * 1.5 * u, cy + 12.5 * u], [mx + s * (stout ? 19 : 15) * u, cy + (stout ? 10.5 : 15) * u], stout ? 5.5 * u : 4.5 * u, 1.6 * u, moustache);
-  if (glasses) {
-    for (const side of [-1, 1]) p.ell(fx + side * 13 * u, cy, 10.5 * u, 9 * u, null, 2.6 * u);
-    p.stroke([[fx - 2.5 * u, cy - 1.5 * u], [fx + 2.5 * u, cy - 1.5 * u]], 2.4 * u);
-  }
+  if (moustache) moustacheFront(p, mstyle, mx, cy, u, stout, moustache);
+  if (glasses) glassesFront(p, glasses, fx, cy, u);
   if (expr === "nervous" && !extras) p.ell(cx + 40 * u * (facing || 1), cy - 22 * u, 3 * u, 5 * u, "#9fd4ff", 2 * u);
   if (extras) faceExtras(p, cx, cy, u, expr, facing);
+};
+
+/** Bang Story: the moustache shapes. thick is the source's two tapers; the others are ours. */
+const moustacheFront = (p: Pen, style: string, mx: number, cy: number, u: number, stout: boolean, col: string) => {
+  if (style === "walrus") {
+    // A full brush over the whole upper lip, drooping at the ends.
+    p.poly([[mx - 20 * u, cy + 19 * u], [mx - 15 * u, cy + 10 * u], [mx, cy + 8.5 * u], [mx + 15 * u, cy + 10 * u], [mx + 20 * u, cy + 19 * u],
+      [mx + 12 * u, cy + 16 * u], [mx + 5 * u, cy + 17.5 * u], [mx, cy + 15.5 * u], [mx - 5 * u, cy + 17.5 * u], [mx - 12 * u, cy + 16 * u]], col, 1.8 * u);
+    return;
+  }
+  for (const s of [-1, 1]) {
+    if (style === "thin") taper(p, [mx + s * 1.5 * u, cy + 13 * u], [mx + s * 12 * u, cy + 14.5 * u], 2.6 * u, 0.9 * u, col);
+    else if (style === "curl") {
+      // Out along the lip, then the tips turn up into small curls.
+      taper(p, [mx + s * 1.5 * u, cy + 12.5 * u], [mx + s * 15 * u, cy + 14 * u], 4.5 * u, 2.4 * u, col);
+      p.stroke([[mx + s * 14 * u, cy + 14 * u], [mx + s * 19 * u, cy + 12.5 * u], [mx + s * 20.5 * u, cy + 8.5 * u], [mx + s * 17.5 * u, cy + 6.5 * u]], 2.2 * u, col);
+    } else taper(p, [mx + s * 1.5 * u, cy + 12.5 * u], [mx + s * (stout ? 19 : 15) * u, cy + (stout ? 10.5 : 15) * u], stout ? 5.5 * u : 4.5 * u, 1.6 * u, col);
+  }
+};
+
+/** Bang Story: the frames. round is the source's; sun is dark lenses with a shine; thick is a heavy black frame. */
+const glassesFront = (p: Pen, kind: string, fx: number, cy: number, u: number) => {
+  for (const side of [-1, 1]) {
+    const x = fx + side * 13 * u;
+    if (kind === "square") p.poly(rrect(x - 11 * u, cy - 8 * u, x + 11 * u, cy + 8 * u, 2.5 * u), null, 2.6 * u);
+    else if (kind === "thick") p.poly(rrect(x - 11.5 * u, cy - 8.5 * u, x + 11.5 * u, cy + 8.5 * u, 4 * u), null, 4.6 * u);
+    else if (kind === "sun") {
+      p.poly(rrect(x - 11.5 * u, cy - 8 * u, x + 11.5 * u, cy + 9 * u, 5 * u), "#1d1d24", 2.6 * u);
+      p.stroke([[x - 6 * u, cy - 3 * u], [x - 2 * u, cy - 5 * u]], 1.8 * u, "rgba(255,255,255,0.75)");
+    } else p.ell(x, cy, 10.5 * u, 9 * u, null, 2.6 * u);
+  }
+  p.stroke([[fx - 2.5 * u, cy - 1.5 * u], [fx + 2.5 * u, cy - 1.5 * u]], kind === "thick" ? 3.6 * u : 2.4 * u);
 };
 
 /** Bang Story: cheeks, sweat and tears on the round look, placed for a front or three-quarter face. */
@@ -387,7 +417,7 @@ const faceExtras = (p: Pen, cx: number, cy: number, u: number, expr: Expr, facin
 
 /** profile face (facing screen-right): one eye, brow, nose tick, mouth near the front edge; no skin bump nose, no ear */
 const faceSide = (p: Pen, hx: number, hy: number, W: number, expr: Expr, lid: number, brim: boolean, skin: string, moustache?: string, stout = false,
-  beard?: string, glasses?: boolean, extras = false) => {
+  beard?: string, glasses?: string, extras = false, mstyle = "thick") => {
   const u = W / 100, F = FACE[expr], ex = hx + 27 * u, ey = hy;
   if (beard) {
     const pts: P2[] = [];
@@ -402,8 +432,17 @@ const faceSide = (p: Pen, hx: number, hy: number, W: number, expr: Expr, lid: nu
   else taper(p, [ex + 8 * u, by + dI * u], [ex - 7 * u, by - u + dO * u], 5 * u, 2.5 * u);
   p.stroke([[hx + 44 * u, hy + 4 * u], [hx + 47.5 * u, hy + 9 * u], [hx + 43 * u, hy + 10 * u]], 3 * u);
   mouth(p, F.mouth, hx + 33 * u, hy + 21 * u, u, 0.62);
-  if (moustache) taper(p, [hx + 41 * u, hy + 13.5 * u], [hx + 25 * u, hy + (stout ? 11.5 : 16) * u], stout ? 5.5 * u : 4.5 * u, 1.6 * u, moustache);
-  if (glasses) { p.ell(ex + 2 * u, ey, 10 * u, 9 * u, null, 2.6 * u); p.stroke([[ex - 8 * u, ey - 2 * u], [hx - 4 * u, ey - 4 * u]], 2.2 * u); }
+  if (moustache) {
+    const thin = mstyle === "thin", full = mstyle === "walrus";
+    taper(p, [hx + 41 * u, hy + 13.5 * u], [hx + (thin ? 30 : 25) * u, hy + (stout || full ? 11.5 : 16) * u], thin ? 2.6 * u : full ? 7 * u : stout ? 5.5 * u : 4.5 * u, thin ? 0.9 * u : 1.6 * u, moustache);
+    if (mstyle === "curl") p.stroke([[hx + 26 * u, hy + 15 * u], [hx + 22 * u, hy + 11 * u], [hx + 24 * u, hy + 8 * u]], 2.2 * u, moustache);
+  }
+  if (glasses) {
+    if (glasses === "sun") p.poly(rrect(ex - 8 * u, ey - 8 * u, ex + 12 * u, ey + 9 * u, 5 * u), "#1d1d24", 2.6 * u);
+    else if (glasses === "square" || glasses === "thick") p.poly(rrect(ex - 8 * u, ey - 8 * u, ex + 12 * u, ey + 8 * u, glasses === "thick" ? 4 * u : 2.5 * u), null, glasses === "thick" ? 4.6 * u : 2.6 * u);
+    else p.ell(ex + 2 * u, ey, 10 * u, 9 * u, null, 2.6 * u);
+    p.stroke([[ex - 8 * u, ey - 2 * u], [hx - 4 * u, ey - 4 * u]], glasses === "thick" ? 3.4 * u : 2.2 * u);
+  }
   if (expr === "nervous") p.ell(hx - 30 * u, hy - 24 * u, 3 * u, 5 * u, "#9fd4ff", 2 * u);
   if (extras && BLUSH.has(expr)) p.ell(hx + 22 * u, hy + 11 * u, 7 * u, 4 * u, "rgba(244,128,128,0.55)", 0);
 };
@@ -590,9 +629,11 @@ export type Arms = [P2[], P2[]];
 /** held prop; for the hammer the number is the strike 0 (raised) .. 1 (struck); for the saw the stroke -1 (back) .. 1 (pushed) */
 export type Prop = null | "icecream" | "shako" | ["hammer", number] | ["saw", number];
 /** Bang Story: something carried. Hanging things go in the left hand, so the right stays free to point or wave. */
-export type Carry = "cane" | "moneybag" | "suitcase" | "lantern" | "paper" | "cup" | "phone" | "laptop" | "folder";
+export type Carry = "cane" | "moneybag" | "suitcase" | "lantern" | "paper" | "cup" | "phone" | "laptop" | "folder" | "envelope" | "documents" | "clipboard" | "briefcase" | "tumbler" | "lunchbox";
 /** Held in front of the chest by the right hand (or both), instead of hanging at the side. */
-const CHEST_CARRY = new Set<Carry>(["paper", "cup", "phone", "laptop", "folder"]);
+const CHEST_CARRY = new Set<Carry>(["paper", "cup", "phone", "laptop", "folder", "envelope", "documents", "clipboard", "tumbler"]);
+/** The flat things held up in front of the chest, drawn by chestThing. */
+const CHEST_THINGS = new Set<Carry>(["phone", "laptop", "folder", "envelope", "documents", "clipboard", "tumbler"]);
 
 const BUILD: Record<Build, { a: number; torso: number; legs: number; tw: number }> = {
   adult: { a: 118, torso: 1.1, legs: 1.4, tw: 0.8 },
@@ -744,6 +785,26 @@ const chestThing = (p: Pen, kind: Carry, hx: number, hy: number, u: number) => {
   } else if (kind === "folder") {
     p.poly([[hx - 28 * u, hy - 34 * u], [hx + 16 * u, hy - 34 * u], [hx + 16 * u, hy + 6 * u], [hx - 28 * u, hy + 6 * u]], "#3a78c9", 1.8 * u);
     p.poly([[hx - 26 * u, hy - 38 * u], [hx - 8 * u, hy - 38 * u], [hx - 6 * u, hy - 34 * u], [hx - 26 * u, hy - 34 * u]], "#3a78c9", 1.4 * u);
+  } else if (kind === "envelope") {
+    // The brown office envelope (amplop cokelat) with its flap and string button.
+    p.poly([[hx - 30 * u, hy - 40 * u], [hx + 16 * u, hy - 40 * u], [hx + 16 * u, hy + 6 * u], [hx - 30 * u, hy + 6 * u]], "#c9a06a", 1.8 * u);
+    p.poly([[hx - 30 * u, hy - 40 * u], [hx + 16 * u, hy - 40 * u], [hx - 7 * u, hy - 24 * u]], "#b88d55", 1.4 * u);
+    p.dot(hx - 7 * u, hy - 24 * u, 2.6 * u, "#7a5a2a");
+    p.stroke([[hx - 7 * u, hy - 24 * u], [hx - 2 * u, hy - 16 * u], [hx - 11 * u, hy - 12 * u]], 1.2 * u, "#7a5a2a");
+  } else if (kind === "documents") {
+    // A stack of files: three sheets fanned a little, the top one with lines.
+    for (const [dx, dy, col] of [[-6, 6, "#e8e2d4"], [-3, 3, "#f2ede2"], [0, 0, "#fbf8f2"]] as const)
+      p.poly([[hx - 30 * u + dx * u, hy - 38 * u + dy * u], [hx + 14 * u + dx * u, hy - 40 * u + dy * u], [hx + 16 * u + dx * u, hy + 4 * u + dy * u], [hx - 28 * u + dx * u, hy + 6 * u + dy * u]], col, 1.6 * u);
+    for (let i = 0; i < 4; i++) p.stroke([[hx - 22 * u, hy - 30 * u + i * 7 * u], [hx + 6 * u, hy - 31 * u + i * 7 * u]], 1.4 * u, "#8a8478");
+  } else if (kind === "clipboard") {
+    p.poly(rrect(hx - 26 * u, hy - 42 * u, hx + 14 * u, hy + 6 * u, 3 * u), "#a8724a", 1.8 * u);
+    p.poly([[hx - 22 * u, hy - 36 * u], [hx + 10 * u, hy - 36 * u], [hx + 10 * u, hy + 2 * u], [hx - 22 * u, hy + 2 * u]], "#fbf8f2", 1.2 * u);
+    p.poly(rrect(hx - 12 * u, hy - 46 * u, hx, hy - 38 * u, 2 * u), "#8d949c", 1.4 * u);
+    for (let i = 0; i < 4; i++) p.stroke([[hx - 18 * u, hy - 28 * u + i * 7 * u], [hx + 6 * u, hy - 28 * u + i * 7 * u]], 1.3 * u, "#8a8478");
+  } else if (kind === "tumbler") {
+    p.poly(rrect(hx - 8 * u, hy - 38 * u, hx + 8 * u, hy + 4 * u, 4 * u), "#3a78c9", 1.8 * u);
+    p.poly(rrect(hx - 8.5 * u, hy - 44 * u, hx + 8.5 * u, hy - 36 * u, 2.5 * u), "#2a2c33", 1.4 * u);
+    p.stroke([[hx - 8 * u, hy - 22 * u], [hx + 8 * u, hy - 22 * u]], 1.4 * u, "#f4f1ea");
   }
   p.dot(hx, hy, 4.5 * u);
 };
@@ -933,7 +994,7 @@ export const bodyFront = (p: Pen, o: Outfit, opts: FrontOpts) => {
     if (CHEST_CARRY.has(carry)) {
       if (back) { /* held against the chest, behind the body from here */ } else {
       const held = arms.find((a, i) => i > 0 && a.front);
-      if (held && (carry === "phone" || carry === "laptop" || carry === "folder")) chestThing(p, carry, held.pts[2][0], held.pts[2][1], u);
+      if (held && CHEST_THINGS.has(carry)) chestThing(p, carry, held.pts[2][0], held.pts[2][1], u);
       else if (held) {
         const [hx, hy] = held.pts[2];
         if (carry === "paper") {
@@ -960,6 +1021,16 @@ export const bodyFront = (p: Pen, o: Outfit, opts: FrontOpts) => {
         p.stroke([[hx - 7 * u, hy + 8 * u], [hx - 7 * u, hy + 2 * u], [hx + 7 * u, hy + 2 * u], [hx + 7 * u, hy + 8 * u]], 2.4 * u, INK);
         p.poly([[hx - 24 * u, hy + 8 * u], [hx + 24 * u, hy + 8 * u], [hx + 24 * u, hy + 40 * u], [hx - 24 * u, hy + 40 * u]], "#7a4b2a", 2 * u);
         p.stroke([[hx - 24 * u, hy + 22 * u], [hx + 24 * u, hy + 22 * u]], 1.6 * u, "#4e2f1a");
+      } else if (carry === "briefcase") {
+        // A slim black work bag with a gold clasp.
+        p.stroke([[hx - 6 * u, hy + 8 * u], [hx - 6 * u, hy + 2 * u], [hx + 6 * u, hy + 2 * u], [hx + 6 * u, hy + 8 * u]], 2.4 * u, INK);
+        p.poly(rrect(hx - 26 * u, hy + 8 * u, hx + 26 * u, hy + 36 * u, 3 * u), "#2a2c33", 2 * u);
+        p.poly(rrect(hx - 4 * u, hy + 12 * u, hx + 4 * u, hy + 18 * u, 1.5 * u), "#e8c45a", 1.2 * u);
+      } else if (carry === "lunchbox") {
+        // A lunch box in a knotted cloth, carried by the knot.
+        p.poly(rrect(hx - 18 * u, hy + 10 * u, hx + 18 * u, hy + 34 * u, 5 * u), "#d9483b", 2 * u);
+        for (const s of [-1, 1]) p.poly([[hx, hy + 10 * u], [hx + s * 9 * u, hy - 2 * u], [hx + s * 4 * u, hy + 10 * u]], "#d9483b", 1.6 * u);
+        p.dot(hx, hy + 22 * u, 2.6 * u, "#f4f1ea"); p.dot(hx - 9 * u, hy + 18 * u, 2 * u, "#f4f1ea"); p.dot(hx + 9 * u, hy + 27 * u, 2 * u, "#f4f1ea");
       } else if (carry === "lantern") {
         p.stroke([[hx, hy], [hx, hy + 10 * u]], 1.6 * u, INK);
         p.poly([[hx - 9 * u, hy + 10 * u], [hx + 9 * u, hy + 10 * u], [hx + 9 * u, hy + 34 * u], [hx - 9 * u, hy + 34 * u]], "#f6d36b", 2 * u);
@@ -993,7 +1064,7 @@ export const bodyFront = (p: Pen, o: Outfit, opts: FrontOpts) => {
   }
   const brim = !!o.hat && !HAIRLIKE.has(o.hat ?? "") && o.hat !== "bonnet" && o.hat !== "cap" && o.hat !== "bald";
   // Round heads carry the face a little low, under the hairline, and smaller, as the reference shorts do.
-  if (!back) faceFront(p, 300, hc + (round ? 0.07 * HH : 0), round ? W * 0.86 : W, expr, facing, look, lid, brim, skin, o.moustache, o.build === "stout", o.beard, o.glasses, round);
+  if (!back) faceFront(p, 300, hc + (round ? 0.07 * HH : 0), round ? W * 0.86 : W, expr, facing, look, lid, brim, skin, o.moustache, o.build === "stout", o.beard, o.glasses ? o.glassKind ?? "round" : undefined, round, o.mstyle);
   p.rot = null;
 };
 
@@ -1120,7 +1191,7 @@ export const bodySide = (p: Pen, o: Outfit, opts: SideOpts) => {
   p.inkRing(hp, ow, thick);
   hatOn(p, o, hp, H, hx, hc, light, seed, 1, true);
   const brim = !!o.hat && !HAIRLIKE.has(o.hat ?? "") && o.hat !== "bonnet" && o.hat !== "cap" && o.hat !== "bald";
-  faceSide(p, hx, hc + (round ? 0.07 * HH : 0), round ? W * 0.86 : W, expr, lid, brim, skin, o.moustache, o.build === "stout", o.beard, o.glasses, round);
+  faceSide(p, hx, hc + (round ? 0.07 * HH : 0), round ? W * 0.86 : W, expr, lid, brim, skin, o.moustache, o.build === "stout", o.beard, o.glasses ? o.glassKind ?? "round" : undefined, round, o.mstyle);
   p.rot = null;
 };
 

@@ -38,7 +38,10 @@ export const CARTOON_EASES = ['smooth', 'out', 'in', 'pop'] as const
 export const CARTOON_MODES = ['stand', 'walk', 'march', 'sit', 'fall', 'wave', 'saw', 'hammer', 'point'] as const
 export const CARTOON_MAX_TILT = 15
 /** Something a character carries; the engine draws it in their hand. */
-export const CARTOON_HOLDS = ['none', 'cane', 'moneybag', 'suitcase', 'lantern', 'paper', 'cup', 'phone', 'laptop', 'folder'] as const
+export const CARTOON_HOLDS = ['none', 'cane', 'moneybag', 'suitcase', 'lantern', 'paper', 'cup', 'phone', 'laptop', 'folder', 'envelope', 'documents', 'clipboard', 'briefcase', 'tumbler', 'lunchbox'] as const
+/** Frames of glasses and shapes of moustache; round and thick are what every cast had before the styles existed. */
+export const CARTOON_GLASSES = ['round', 'square', 'sun', 'thick'] as const
+export const CARTOON_MOUSTACHES = ['thick', 'thin', 'curl', 'walrus'] as const
 export const CARTOON_EXPRESSIONS = ['neutral', 'stern', 'grin', 'laugh', 'whistle', 'nervous', 'shock', 'relief', 'relief_open', 'dazed', 'pained', 'smile', 'smile_closed', 'lick', 'sad', 'smug', 'cry', 'shy'] as const
 /** Head wear and hair. hijab covers the hair and neck; peci is the black cap; caping the farmer's conical hat. */
 export const CARTOON_HATS = ['none', 'hair', 'spiky', 'longhair', 'bun', 'bald', 'hijab', 'peci', 'caping', 'cap', 'security', 'helmet', 'tophat', 'bonnet', 'shako'] as const
@@ -79,6 +82,8 @@ export type CartoonShape = (typeof CARTOON_SHAPES)[number]
 export type CartoonEase = (typeof CARTOON_EASES)[number]
 export type CartoonPattern = (typeof CARTOON_PATTERNS)[number]
 export type CartoonOutfit = (typeof CARTOON_OUTFITS)[number]
+export type CartoonGlasses = (typeof CARTOON_GLASSES)[number]
+export type CartoonMoustache = (typeof CARTOON_MOUSTACHES)[number]
 export type CartoonCloth = (typeof CARTOON_CLOTHS)[number]
 export type CartoonFigure = (typeof CARTOON_FIGURES)[number]
 export const CARTOON_LABEL_STYLES = ['callout', 'tag'] as const
@@ -116,6 +121,11 @@ export interface CartoonCharacter {
   lanyard?: boolean
   /** Set by the app from the project's look, never by the model. */
   figure?: CartoonFigure
+  /** Frame of the glasses when glasses is true, and shape of the moustache when it has a colour. */
+  glassesStyle?: CartoonGlasses
+  moustacheStyle?: CartoonMoustache
+  /** What the user said this person always has in hand (an envelope, files); fills shots where the plan holds nothing. */
+  carry?: CartoonHold
 }
 
 export interface CartoonPart {
@@ -386,7 +396,10 @@ function readCharacter(raw: Record<string, unknown>, i: number): CartoonCharacte
     cloth: pick(raw.cloth, CARTOON_CLOTHS, 'none'),
     clothColor: color(raw.clothColor, '#f4f1ea'),
     lanyard: raw.lanyard === true,
-    figure: pick(raw.figure, CARTOON_FIGURES, 'bean')
+    figure: pick(raw.figure, CARTOON_FIGURES, 'bean'),
+    glassesStyle: pick(raw.glassesStyle, CARTOON_GLASSES, 'round'),
+    moustacheStyle: pick(raw.moustacheStyle, CARTOON_MOUSTACHES, 'thick'),
+    carry: pick(raw.carry, CARTOON_HOLDS, 'none')
   }
 }
 
@@ -725,7 +738,8 @@ const arrayOf = (of: object): object => ({ type: 'array', items: of })
 const CHARACTER_SCHEMA = object({
   id: STRING, name: STRING, build: enumOf(CARTOON_BUILDS), jacket: STRING, pants: STRING, boots: STRING, skin: STRING,
   hat: enumOf(CARTOON_HATS), hatColor: STRING, dress: STRING, moustache: STRING, beard: STRING, glasses: { type: 'boolean' },
-  outfit: enumOf(CARTOON_OUTFITS), cloth: enumOf(CARTOON_CLOTHS), clothColor: STRING, lanyard: { type: 'boolean' }
+  outfit: enumOf(CARTOON_OUTFITS), cloth: enumOf(CARTOON_CLOTHS), clothColor: STRING, lanyard: { type: 'boolean' },
+  glassesStyle: enumOf(CARTOON_GLASSES), moustacheStyle: enumOf(CARTOON_MOUSTACHES)
 })
 
 const PROP_SCHEMA = object({

@@ -259,7 +259,8 @@ export function outfitOf(c: CartoonCharacter): Outfit {
     ...(c.dress ? { dress: c.dress } : {}),
     ...(c.moustache ? { moustache: c.moustache } : {}),
     ...(c.beard ? { beard: c.beard } : {}),
-    ...(c.glasses ? { glasses: true } : {}),
+    ...(c.glasses ? { glasses: true, ...(c.glassesStyle && c.glassesStyle !== 'round' ? { glassKind: c.glassesStyle } : {}) } : {}),
+    ...(c.moustache && c.moustacheStyle && c.moustacheStyle !== 'thick' ? { mstyle: c.moustacheStyle } : {}),
     ...(c.face ? { shape: c.face } : {})
   }
 }

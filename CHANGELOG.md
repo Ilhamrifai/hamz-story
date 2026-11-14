@@ -20,6 +20,12 @@ Cara menaikkan versi ada di [docs/pengembangan.md](docs/pengembangan.md#versi-da
   - AI menyusun setiap adegan sesuai narasi memakai tokoh dan tempat itu. Tempat di luar pilihan dipindah ke tempat pertama
     yang dipilih.
   - Bisa disimpan ke **Pustaka** untuk video berikutnya, atau diekspor dan diimpor sebagai file JSON.
+- **Bawaan tetap, kacamata, dan kumis per tokoh** di panel Pemeran & tempat.
+  - Bawaan: amplop cokelat, tumpukan berkas, map, papan klip, kertas, laptop, HP, tas kerja, tumbler, gelas kopi, kotak
+    bekal, koper, kantong uang, tongkat, atau lentera. Tokoh memegangnya di setiap shot yang tangannya kosong.
+  - Kacamata: bulat, kotak, kacamata hitam, atau bingkai tebal.
+  - Kumis: tebal, tipis, lengkung (ujung naik), atau lebat. Warna kumis dan jenggot mengikuti warna rambut.
+  - Enam bawaan baru juga bisa dipilih AI di rencana adegan: amplop, berkas, papan klip, tas kerja, tumbler, kotak bekal.
 - **Empat tempat baru:**
   - **ruang bos**: meja besar, kursi kulit, jendela kota, rak buku, sofa, papan DIREKTUR;
   - **pantry**: meja dapur dengan mesin kopi, kulkas, dispenser, meja kopi, catatan "cuci gelasmu";
@@ -28,7 +34,8 @@ Cara menaikkan versi ada di [docs/pengembangan.md](docs/pengembangan.md#versi-da
   - Perabot barunya juga bisa dipakai di rencana adegan.
 
 ### Diperbaiki
-- Langit-langit ruangan di Motion kartun 3D tidak lagi hitam, juga saat kamera lebar berdiri di luar dinding keempat.
+- Langit-langit ruangan di Motion kartun 3D tidak lagi hitam, dan lantai tidak lagi terputus abu-abu. Keduanya kini
+  menyambung melewati dinding keempat, tempat kamera lebar berdiri.
 
 ### Diubah
 - **Motion kartun 3D tidak lagi selalu di jalan kota Eropa yang sama.** AI memilih wilayah tiap tempat dari cerita

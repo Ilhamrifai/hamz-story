@@ -188,7 +188,8 @@ function floor(b: Batch, setting: CartoonSetting, x0: number, x1: number, z0: nu
 
 /** The box of a room: floor, four walls (dropping any in a camera's way), ceiling with light panels. */
 function shell(b: Batch, root: THREE.Group, setting: CartoonSetting, x0: number, x1: number, z0: number, z1: number, h: number, wallCol: string, ceilCol: string): void {
-  floor(b, setting, x0, x1, z0, z1)
+  // Like the ceiling, the floor runs on past the open fourth wall, where a wide camera stands.
+  floor(b, setting, x0 - 8, x1 + 8, z0, z1 + 20)
   const wm = flat(wallCol), t = 0.2
   wall(b, V(x0, 0, z0 - t), V(x1, h, z0), wm)
   wall(b, V(x0 - t, 0, z0), V(x0, h, z1), wm)
