@@ -3,6 +3,7 @@ import type { Critique } from './critic'
 import type { Hadith } from './hadith'
 import type { VoiceFxId } from './voiceFx'
 import type { VoiceStyleId } from './speech'
+import type { StoryPreset } from './cinematic'
 
 export type ProjectStatus = 'draft' | 'script' | 'storyboard' | 'editing' | 'exported'
 export type AspectRatio = '16:9' | '9:16'
@@ -133,7 +134,11 @@ export interface EditorSettings {
   /** Present only for affiliate projects; stored with the other project settings in editor_json. */
   affiliate?: AffiliateBrief
   /** Present only for Motion kartun 3D projects: the script follows that format and clips animate from a scene plan. */
-  cartoon?: { look?: 'classic' }
+  cartoon?: {
+    look?: 'classic' | 'daily'
+    /** Storytelling camera preset (see shared/cinematic.ts); absent or auto reads it from the story's words. */
+    camera?: StoryPreset | 'auto'
+  }
   /** Present only for Masak Anime projects: no narrator, and each clip is one generation continuing the last. */
   cooking?: Record<string, never>
   /**

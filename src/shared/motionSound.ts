@@ -97,13 +97,16 @@ export function cartoonSoundCues(plan: CartoonPlan): MotionSoundCue[] {
     if (view === 'exploded') add('whoosh', shot.viewAt ?? shot.start)
     if (view === 'cutaway' || view === 'xray') add('scan', shot.viewAt ?? shot.start)
     for (const a of shot.arrows ?? []) add('pop', a.at)
-    for (const l of shot.labels ?? []) add('tick', l.at)
+    // A gold tag popping onto a person (a salary, a price) pops; an ordinary callout ticks.
+    for (const l of shot.labels ?? []) add(l.style === 'tag' ? 'pop' : 'tick', l.at)
     for (const a of shot.actors) {
       const before = previous?.actors.find((p) => p.id === a.id)
       if (a.mode === 'fall' && before?.mode !== 'fall' && !shot.kicks.some((k) => Math.abs(k - shot.start) < 0.25)) add('thud', shot.start)
       let last = before?.faces.at(-1)?.expr
       for (const f of a.faces) {
         if (f.expr === 'shock' && last !== 'shock') add('shock', f.at)
+        // A burst of laughter is heard (only when the user's sound library has a laugh; the synth has none).
+        if (f.expr === 'laugh' && last !== 'laugh') add('laugh', f.at)
         last = f.expr
       }
     }

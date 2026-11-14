@@ -62,6 +62,8 @@ export class CartoonEngine {
   private halo: THREE.Sprite
   private stars: THREE.Points
   private clouds: THREE.Mesh[] = []
+  /** Falling streaks for a rainy set, following the camera; null when no set of the plan has rain. */
+  private rain: THREE.LineSegments | null = null
   private cloudMaps: Record<CartoonLight, THREE.Texture[]>
   private lens = new LensBlur({ maxCoC: 24, nearScale: 1.2 })
   private grade = new GradeEffect(GRADES.day, GRADE_STRENGTH.day)
@@ -131,12 +133,14 @@ export class CartoonEngine {
       const moving = new Set(plan.shots.filter((s) => s.set === set.id).flatMap((s) => (s.changes ?? []).map((c) => c.target)))
       // Only props a shot cuts, pulls apart or turns to glass are built part by part; the rest stay merged and cheap.
       const featured = new Set(plan.shots.filter((s) => s.set === set.id && (s.view ?? 'normal') !== 'normal').map((s) => s.subject))
-      const built = buildSet(set, cameraPaths(plan, set.id, this.aspect), this.aspect, i * 17 + 3, moving, featured)
+      // The plan's own scenery seed (per project and place) when it has one; plans made before it keep their streets.
+      const built = buildSet(set, cameraPaths(plan, set.id, this.aspect), this.aspect, set.variant || i * 17 + 3, moving, featured)
       built.root.visible = false
       this.sets.set(set.id, built)
       this.scene.add(built.root)
     })
     this.stage = new Stage(this.scene, plan, height)
+    if (plan.sets.some((s) => s.weather === 'rain')) this.rain = rainStreaks(this.scene)
     this.cinema = new CinematicLayer(this.scene, this.renderer, plan, this.aspect)
 
     // Ink comes before the lens blur so lines blur with what they belong to; bloom after it so glows defocus with
@@ -249,7 +253,24 @@ export class CartoonEngine {
       this.scene.background = new THREE.Color(UNDERWATER_FOG)
     }
 
-    const showDisc = !built.indoor && !built.underwater && lightName !== 'day'
+    // Weather greys the sky and the haze, softens the sun and pulls the fog in; the world's own colours stay.
+    const weather = (!built.indoor && !built.underwater && this.plan.sets.find((s) => s.id === shot.set)?.weather) || 'clear'
+    if (weather !== 'clear') {
+      const grey = new THREE.Color(lightName === 'night' ? '#1c2233' : weather === 'mist' ? '#d3d9df' : lightName === 'golden' ? '#b8a8a0' : '#9aa5b3')
+      const k = weather === 'cloudy' ? 0.6 : weather === 'rain' ? 0.75 : 0.85
+      for (let i = 0; i < 5; i++) (u[`c${i}`].value as THREE.Color).lerp(grey, k)
+      this.fog.color.lerp(grey, k)
+      this.fog.near = weather === 'mist' ? 4 : this.fog.near * 0.5
+      this.fog.far = weather === 'mist' ? 75 : weather === 'rain' ? Math.min(this.fog.far, 170) : this.fog.far * 0.75
+      this.sun.intensity *= weather === 'mist' ? 0.55 : 0.4
+      this.hemi.intensity *= 1.3
+    }
+    if (this.rain) {
+      this.rain.visible = weather === 'rain'
+      // The streak pattern repeats every 14 m, so sliding it down and wrapping reads as rain that never runs out.
+      this.rain.position.set(cam.position.x, cam.position.y - 12 - ((t * 12) % 14), cam.position.z)
+    }
+    const showDisc = !built.indoor && !built.underwater && lightName !== 'day' && weather === 'clear'
     this.disc.visible = this.halo.visible = showDisc
     if (showDisc) {
       // At night the disc is the moon, high in the frame rather than behind the subject.
@@ -265,6 +286,7 @@ export class CartoonEngine {
     this.stars.position.copy(cam.position)
     this.clouds.forEach((cloud, i) => {
       cloud.visible = !built.indoor && !built.underwater && setting !== 'space'
+      ;(cloud.material as THREE.MeshBasicMaterial).color.setScalar(weather === 'clear' ? 1.1 : 0.72)
       cloud.lookAt(cam.position.x, cloud.position.y, cam.position.z)
       ;(cloud.material as THREE.MeshBasicMaterial).map = this.cloudMaps[lightName][i % 4]
     })
@@ -273,56 +295,12 @@ export class CartoonEngine {
       built.water.offset.set(t * 0.03, t * 0.012)
     }
 
-    if (built.foreground) this.placeForeground(built, index, shot)
     this.cinema.apply(index, t, built)
     this.stage.pose(shot, t, cam, sunDir, L.actorShadow)
     this.lens.focus = Math.max(0.3, focus.clone().sub(cam.position).dot(cam.getWorldDirection(new THREE.Vector3())))
     this.lens.cInf = blurOf(shot)
     gradeFor(this.grade, lightName)
     this.composer.render()
-  }
-
-  private foregroundByShot = new Map<number, { x: number; z: number; scale: number; yaw: number } | null>()
-
-  /**
-   * Stands the set's foreground bush or rock on the ground near the lens, at the lower corner of the frame (alternating
-   * sides), so the lens blur turns it into the soft near layer the reference shots always have. Placed once per shot from
-   * the shot's opening camera, so the creep in gives it parallax; left out where it would touch an actor or a prop, and
-   * in wide, aerial, insert and over-the-shoulder shots, which have their own depth.
-   */
-  private placeForeground(built: BuiltSet, index: number, shot: CartoonShot): void {
-    const group = built.foreground!
-    let spot = this.foregroundByShot.get(index)
-    if (spot === undefined) {
-      spot = null
-      // Placed from the opening camera, so a lens that travels (an orbit, a track, a crane, a dolly in) would sweep the
-      // bush across the middle of the frame or pass through it; only a hold or a pull back keeps it in its corner.
-      const still = ['hold', 'dollyOut'].includes(shot.move ?? 'hold')
-      if (still && !['wide', 'aerial', 'insert', 'extreme', 'top', 'macro'].includes(shot.framing) && (shot.view ?? 'normal') === 'normal' && !shot.over) {
-        const pose = cameraAt(this.plan, index, shot.start, this.aspect, false)
-        const fx = pose.look[0] - pose.pos[0], fz = pose.look[2] - pose.pos[2], reach = Math.hypot(fx, fz)
-        if (reach > 1.6) {
-          const ux = fx / reach, uz = fz / reach, side = index % 2 ? 1 : -1
-          const ahead = THREE.MathUtils.clamp(reach * 0.36, 0.8, 2.4)
-          const halfWide = Math.atan(Math.tan(THREE.MathUtils.degToRad(pose.fov) / 2) * this.aspect)
-          const across = ahead * Math.tan(halfWide) * 0.9 * side
-          const x = pose.pos[0] + ux * ahead - uz * across, z = pose.pos[2] + uz * ahead + ux * across
-          // Tall enough for its top to reach about a third of the way up the frame at that distance, whatever the framing.
-          const half = THREE.MathUtils.degToRad(pose.fov) / 2, pitch = Math.atan2(pose.look[1] - pose.pos[1], reach)
-          const bottom = pose.pos[1] + ahead * Math.tan(pitch - half), tall = 2 * ahead * Math.tan(half)
-          const scale = THREE.MathUtils.clamp((bottom + 0.32 * tall) / 1.4, 0.25, 1.6)
-          const clear = shot.actors.every((a) => Math.hypot(a.x - x, a.z - z) > 0.9 + scale && Math.hypot(a.toX - x, a.toZ - z) > 0.9 + scale)
-            && (this.plan.sets.find((s) => s.id === shot.set)?.props ?? []).every((p) => Math.hypot(p.x - x, p.z - z) > 1.2 + scale * p.scale)
-          if (clear) spot = { x, z, scale, yaw: (index * 2.39) % (Math.PI * 2) }
-        }
-      }
-      this.foregroundByShot.set(index, spot)
-    }
-    group.visible = !!spot
-    if (!spot) return
-    group.position.set(spot.x, 0, spot.z)
-    group.scale.setScalar(spot.scale)
-    group.rotation.y = spot.yaw
   }
 
   /** Draws the frame for time t (seconds) into `output`. Synchronous: when it returns the pixels are there. */
@@ -382,6 +360,7 @@ export class CartoonEngine {
   }
 
   dispose(): void {
+    if (this.rain) { this.rain.geometry.dispose(); (this.rain.material as THREE.Material).dispose() }
     this.cinema.dispose()
     this.stage.dispose()
     this.lens.dispose()
@@ -390,4 +369,23 @@ export class CartoonEngine {
     this.renderer.dispose()
     this.renderer.forceContextLoss()
   }
+}
+
+/** Thin light streaks in a 24 x 28 m column around the lens, two copies of one 14 m pattern so it can wrap seamlessly. */
+function rainStreaks(scene: THREE.Scene): THREE.LineSegments {
+  let seed = 7
+  const r = (): number => { seed = (seed * 16807) % 2147483647; return seed / 2147483647 }
+  const count = 1400, positions: number[] = []
+  for (let i = 0; i < count; i++) {
+    const x = (r() - 0.5) * 24, y = r() * 14, z = (r() - 0.5) * 24
+    for (const lift of [0, 14]) positions.push(x, y + lift, z, x + 0.04, y + lift - 0.6, z)
+  }
+  const geometry = new THREE.BufferGeometry()
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3))
+  const lines = new THREE.LineSegments(geometry, new THREE.LineBasicMaterial({ color: '#d4dde8', transparent: true, opacity: 0.55, depthWrite: false, fog: false }))
+  lines.frustumCulled = false
+  lines.layers.set(NOINK)
+  lines.visible = false
+  scene.add(lines)
+  return lines
 }

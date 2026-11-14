@@ -818,6 +818,64 @@ panah bawah menggantung dari titik tengah (berat), dan inward adalah tekanan dar
 2D sesudah motion blur, dengan font `sans-serif` agar pratinjau dan ekspor sama, dan dijauhkan dari sepertiga bawah tempat caption.
 Semak latar depan hanya dipasang pada shot `hold` atau `dollyOut`, karena lensa yang bergerak menyapu semak itu ke tengah frame.
 
+## Motion kartun 3D: dunia per cerita, gaya kamera cerita, dan tata bahasa film
+
+Semua cerita dulu terlihat di jalan Eropa yang sama, karena dua hal. Pertama, seed pemandangan hanya dari nomor set
+(`i * 17 + 3`). Kedua, rumahnya adalah rumah Eropa dari modul vendor. Ada juga dua penyebab "AI slop":
+- Bentuk kepala tokoh hanya dari urutan aktor, jadi wajah yang sama muncul lagi di setiap cerita.
+- Model cenderung membuat semua shot medium, diam, dan bersudut 0.
+
+Keputusannya:
+
+- **Wilayah adalah kata di rencana**, bukan model 3D buatan model: `region`, `weather`, `dressing` per set (`shared/cartoon.ts`).
+  Arsitekturnya ditulis sendiri di `renderer/src/cartoon/world.ts` (tanpa kode vendor) dari bentuk dasar dan material dua-nada
+  yang sama, supaya tinta dan pencahayaannya tetap seragam. Rencana lama dibaca `european` dan tetap identik.
+- **Seed per proyek dan tempat** (`variant`, diisi proses utama dari hash proyek + setting + region). Ini bukan pilihan model
+  karena model tidak bisa memberi angka acak yang stabil. Tempat yang sudah dipakai disimpan di
+  `animations/cartoon-world.json` dan dikirim ke model sebagai `existingPlaces`, jadi pasar di klip 1 dan klip 4 sama.
+- **Wajah per tokoh** (`face`) juga dari hash proyek + id. Seed ini memperlebar rentang bentuk kepala di `headBlob`, dan cast
+  lama (`face` 0) tetap memakai bentuk lamanya.
+- **Gaya kamera cerita** (`STORY_PRESET_INFO` di `shared/cinematic.ts`) berupa empat langkah di sepanjang durasi video. Posisi
+  klip dihitung dari durasi kumulatif (`storyProgress`). Untuk preset cerita (sedih, inspirasi, aksi, horor),
+  `EMOTION_RULES` dibaca sebelum aturan penjelasan, karena "di dalam hatinya" bukan cutaway.
+- **Tata bahasa film diterapkan setelah model menjawab** (`directPlan`), bukan diserahkan ke prompt. Yang dijaga: aturan 30°
+  dan tidak ada tiga shot diam yang sama berturut-turut.
+- **Posisi tokoh diperbaiki di pembaca rencana** (`standClear`, `faceSubject`), jadi berlaku juga untuk rencana lama tanpa
+  menyusun ulang. Kotak properti (`CARTOON_PROP_BOX`) pindah ke `shared` untuk keperluan ini.
+- **Kamera memilih sudut sekali per shot** (`clearTurn`): sudut terkecil (0, ±25, ±45, ±70°) yang tidak menutup wajah subjek dan
+  tidak menaruh orang di dekat lensa. Garis pandang melewati konter dan bawah atap gerobak atau lapak (`SOLID`). `clearLens`
+  hanya mengangkat lensa kalau garis tengah tertutup, dan paling tinggi 3 m untuk framing dekat. Sebelumnya lensa terangkat
+  sampai 12 m dan memotret tutup gerobak dari atas.
+- **Semak latar depan dihapus.** Semak itu meniru referensi, tetapi di frame vertikal jadi gumpalan hijau di tengah gambar.
+
+## Motion kartun 3D: gaya Keseharian (kepala bulat, baju per peran, kantor, tag)
+
+**Kenapa:** pengguna ingin video seperti short tentang kehidupan kantor. Tokohnya berkepala bulat putih dengan baju yang
+jelas menunjukkan peran (satpam, bos, anak magang), kejadiannya di kantor, dan gaji tergantung di atas kepala. Semuanya
+digambar dengan kode sendiri, tanpa menyalin aset video referensi.
+
+**Keputusan:**
+- **Gaya tokoh disimpan per proyek** di `editor.cartoon.look = 'daily'`. Main mengisi `skin` putih dan `figure: 'round'`
+  pada pemeran setelah AI menjawab, sama seperti gaya klasik. Model tidak pernah memilih bentuk badan.
+- **`figure: 'round'`** di `vendor/toon.ts` memakai kepala hampir lingkaran (`roundHead`), proporsi `roundBuild`, kaki lidi,
+  dan lengan berwarna baju. Wajah sedikit diturunkan dan dikecilkan, ditambah pipi merah, keringat, dan air mata. Gambar
+  tokoh biasa tidak berubah.
+- **Baju adalah data:**
+  - `outfit`, `cloth`, `clothColor`, dan `lanyard` ada di pemeran.
+  - `outfit` per aktor per shot (`'same'` = tetap) untuk ganti baju.
+  - Detail baju digambar di dalam klip torso (`outfitDetails`, `clothPrint`), lalu diberi bayangan yang sama dengan kainnya.
+- **Tempat kantor** ada di `cartoon/office.ts`.
+  - Kotak dinding di sekitar titik asal. Dinding yang menghalangi garis tengah kamera dibuang, seperti dinding keempat di set film.
+  - Papan, jendela kota, dan layar memakai panel `MeshBasic`, supaya tulisan dan langit tidak menjadi abu-abu.
+  - Setting indoor tidak memakai bukit dan pemandangan wilayah (`CARTOON_INDOOR`).
+- **Tag emas digambar di lapisan callout** (`cinematic.ts`), bukan sebagai mesh.
+  - Tag dipasang di titik puncak kepala dan diskalakan dari proyeksi 0,22 m, sehingga mengecil sesuai jarak, tetapi tetap tajam.
+  - `shotTags` membawa tag seseorang ke shot berikutnya selama orangnya masih ada. Model cukup menulis tag sekali, dan gaji
+    tidak hilang di tengah cerita.
+  - Close-up dan medium pada tokoh bulat mengangkat bidikan agar tag muat (`camera.ts`).
+- **Suara tetap diturunkan dari rencana** (`cartoonSoundCues`): tag berbunyi `pop`, dan tawa berbunyi `laugh` dari
+  pustaka. Efek suara jadi selalu jatuh di frame kejadiannya.
+
 ## Hikmah hadis: teknik 2D per gaya di kit, dari skill animate (MIT)
 
 Audit render asli pengguna menunjukkan masalah yang sama di semua gaya: gambar utama hanya sekitar 20% tinggi layar di tengah papan atau

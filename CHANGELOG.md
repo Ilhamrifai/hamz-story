@@ -9,11 +9,60 @@ Cara menaikkan versi ada di [docs/pengembangan.md](docs/pengembangan.md#versi-da
 ## [Belum dirilis]
 
 ### Diubah
+- **Motion kartun 3D tidak lagi selalu di jalan kota Eropa yang sama.** AI memilih wilayah tiap tempat dari cerita
+  (Nusantara, Timur Tengah, Asia Timur, modern, Eropa), cuacanya (cerah, mendung, berkabut, hujan), dan isi pinggir jalannya.
+  Arsitektur, pohon, tiang listrik, lapak, motor, dan kerumunan dibangun untuk wilayah itu. Setiap proyek mendapat susunan
+  kotanya sendiri, dan tempat yang sama tetap sama antarklip dalam satu cerita (`animations/cartoon-world.json`).
+- **Tokoh tiap cerita berbeda.** Bentuk kepala per tokoh diambil dari proyek. Ada penutup kepala baru (hijab, peci, caping,
+  rambut panjang, sanggul, botak), kacamata, janggut, dan dua bentuk badan (ramping, jangkung). Kerumunan berpakaian sesuai
+  wilayah, bukan topi tinggi dan bonnet di mana-mana.
+- **Semak buram di depan lensa dihapus.** Semak itu sering menutup seperempat frame.
+
 - **Satu proyek, satu jenis animasi.** Proyek Motion kartun 3D tidak lagi menawarkan Animasi kode dan Motion graphic
   editorial, dan proyek Motion graphics atau Hikmah tidak lagi menawarkan Motion kartun 3D, supaya klip 2D datar tidak
   tercampur dengan klip 3D. Proyek cerita biasa tetap bisa memakai keduanya. Aturan ini juga dijaga di proses utama.
 
 ### Ditambahkan
+- **Gaya tokoh "Keseharian" untuk Motion kartun 3D.** Dipilih di langkah Ide (Gaya tokoh: Biasa, Klasik, Keseharian).
+  - Tokoh berkepala bulat putih besar di badan kecil dengan kaki lidi.
+  - Baju sesuai peran yang dipilih AI dari naskah: kemeja, batik, kaos, hoodie, jas, seragam satpam, seragam sekolah, jaket
+    ojol, jas dokter, celemek, rompi proyek, baju koko, gamis, daster.
+  - Motif kain: batik, garis, polkadot, pinstripe, kotak, bunga.
+  - Tanda pengenal bertali dengan nama tokoh.
+  - Rambut jabrik, topi satpam, helm proyek, dan rambut samping untuk tokoh botak.
+  - Baju bisa berganti per shot.
+- **Kantor, lobi, dan ruang rapat.** Tempat baru untuk Motion kartun 3D:
+  - kantor terbuka dengan kubikel, lift, jam, dan jendela kota;
+  - lobi dengan pintu kaca ke jalan, papan SELAMAT DATANG, dan meja resepsionis;
+  - ruang rapat dengan layar laporan, meja panjang, dan lampu gantung.
+  - Perabot kantor juga bisa dipakai di rencana adegan: meja, kubikel, kursi kantor, tanaman, layar, meja resepsionis,
+    dispenser, dan meja rapat. Tokoh bisa memegang HP, laptop, atau map.
+- **Tag emas di atas kepala.** Label bergaya `tag` menggantung di tali di atas kepala tokoh untuk gaji, harga, atau jabatan.
+  Ukurannya mengecil sesuai jarak dan muncul dengan efek pop tepat di katanya. Tag tetap ikut di shot berikutnya tanpa
+  diulang, dan close-up menyisakan ruang di atas kepala untuknya.
+- **Empat ekspresi baru: sedih, sombong, menangis, malu.** Pada gaya Keseharian, wajah juga diberi pipi merah saat senang atau
+  malu, tetes keringat saat gugup, dan air mata saat menangis.
+- **Efek suara ikut sinkron.** Tag berbunyi pop. Tawa memakai suara tawa kalau pustaka suaramu punya file untuknya.
+
+- **Tujuh gaya kamera cerita untuk Motion kartun 3D.** Ketujuhnya: misteri, cara kerja benda, sedih/haru, motivasi, aksi,
+  sejarah, dan horor. Masing-masing berupa urutan empat langkah kamera di sepanjang video. Gayanya dipilih di langkah Ide atau
+  dibaca otomatis dari kata cerita. Aturan emosi per kalimat juga ditambahkan: diremehkan memakai high angle, sedih memakai
+  close-up dengan dorongan pelan, berhasil memakai low angle, usaha memakai tracking, dan takut memakai dutch angle.
+- **Framing `high` dan `pov`, gerak `push` (dorongan pelan) dan `reveal`.**
+- **Tata bahasa film otomatis.** Dua shot berturut-turut dengan subjek, ukuran, dan sudut yang sama digeser 35°. Shot diam
+  ketiga yang sama berturut-turut didorong pelan.
+- **Properti baru:** gerobak dagang, lapak pasar, motor, sepeda, bangku, dan pohon kelapa.
+
+### Diperbaiki
+- **Tokoh tidak lagi berdiri di dalam properti** (misalnya penjual "di tengah" gerobak yang hanya tampak kepalanya). Pembaca
+  rencana memindahkannya ke sisi terdekat.
+- **Kamera mencari sudut yang tidak tertutup.** Kalau wajah subjek tertutup gerobak atau orang lain, atau ada orang lewat
+  tepat di depan lensa, kamera berputar sampai 70°. Penentuannya sekali per shot, jadi kamera tidak bergeser-geser.
+- **Kamera tidak lagi terangkat sampai tampak dari atas** hanya karena ada konter di bagian bawah frame.
+- **Over-the-shoulder:** tokoh di depan selalu membelakangi kamera, kepalanya lebih ke tepi frame, dan bagian belakang
+  kepalanya berambut, bukan wajah kosong.
+- **Gerobak tangan lebih rendah** (setinggi pinggang), jadi orang di belakangnya tetap terlihat.
+
 - **Semua gaya visual Hikmah hadis kini punya teknik 2D sendiri.** Papan kapur: garis kapur yang bergetar dan berbutir, isi coretan
   emas, tulisan kapur huruf demi huruf, dan gambar lama yang dihapus jadi bayangan. Garis neon: cahaya bertumpuk tanpa blur berat, kepala
   cahaya yang menyusuri garis, kedip saat menyala, lantai grid dengan pantulan, dan tulisan neon. Kertas lapis: tepi kertas dipotong

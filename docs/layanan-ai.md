@@ -128,7 +128,11 @@ Penyusun cerita yang aktif (termasuk Claude langsung, tidak diganti diam-diam) m
 tokoh, tempat, benda, dan shot dengan kata framing, bukan koordinat kamera dan bukan kode. `readCartoonPlan`
 (`shared/cartoon.ts`) membatasi semua nilainya, di main dan sekali lagi di jendela render. Tokoh proyek disimpan di
 `animations/cartoon-cast.json` supaya tampilannya sama antarklip. Rencana per klip ada di
-`animations/<hash>.cartoon.json`; suara baru meregangkan waktunya (`retimeCartoonPlan`), naskah baru menandainya usang. Tokoh bisa diberi `mode` kerja (`saw`, `hammer`, `point`), `tilt` (condong badan atas, derajat) dan `hold` (barang di tangan); semuanya digambar engine, bukan dibangun AI dari kotak. Proyek dengan `editor.cartoon.look = 'classic'` menambah `CARTOON_CLASSIC_RULES` ke prompt dan memaksa kulit semua tokoh menjadi `CLASSIC_SKIN` setelah rencana dibaca.
+`animations/<hash>.cartoon.json`; suara baru meregangkan waktunya (`retimeCartoonPlan`), naskah baru menandainya usang. Tokoh bisa diberi `mode` kerja (`saw`, `hammer`, `point`), `tilt` (condong badan atas, derajat) dan `hold` (barang di tangan); semuanya digambar engine, bukan dibangun AI dari kotak. Proyek dengan `editor.cartoon.look = 'classic'` menambah `CARTOON_CLASSIC_RULES` ke prompt dan memaksa kulit semua tokoh menjadi `CLASSIC_SKIN` setelah rencana dibaca. Tempat yang sudah dipakai disimpan di `animations/cartoon-world.json` (setting, `region`, `weather`, `dressing`, `variant`)
+dan dikirim sebagai `existingPlaces`. `variant` per set dan `face` per tokoh baru diisi proses utama dari hash proyek, bukan
+oleh model. Prompt juga membawa `storyPreset` (gaya kamera cerita dari `editor.cartoon.camera`, atau dibaca otomatis dari kata
+sinopsis dan narasi) dan `storyProgress` (bagian video yang diliput klip ini). Jawaban model dirapikan oleh `directPlan`
+(aturan 30° dan tidak ada tiga shot diam kembar). Detail: [keputusan-teknis.md](keputusan-teknis.md#motion-kartun-3d-dunia-per-cerita-gaya-kamera-cerita-dan-tata-bahasa-film).
 
 Mesinnya (`renderer/src/cartoon/`) memakai three.js dan postprocessing: tinta → blur lensa → bloom → tone map → grade.
 Pratinjau dan ekspor memakai kelas `CartoonEngine` yang sama. Ekspor (`services/cartoonRender.ts`) membuka

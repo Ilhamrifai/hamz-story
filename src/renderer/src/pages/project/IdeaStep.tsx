@@ -12,7 +12,7 @@ import { Select } from '../../components/Select'
 import { AffiliateBriefFields } from '../../components/AffiliateBriefFields'
 import { ProductPhotoPicker } from '../../components/ProductPhotoPicker'
 import { StylePicker } from '../../components/StylePicker'
-import { Button, Chip, Field, Segmented, confirmDialog, cx, inputCls, Switch } from '../../components/ui'
+import { Button, Chip, Field, Segmented, confirmDialog, cx, inputCls } from '../../components/ui'
 import { errorText } from '../../lib/format'
 import { useElapsed, useVisualsProgress } from '../../lib/progress'
 import { SavePresetButton } from './SavePresetButton'
@@ -26,11 +26,20 @@ import { VideoReferencePanel } from './VideoReferencePanel'
 import { ExplainerOptions } from './ExplainerOptions'
 import { HikmahOptions } from './HikmahOptions'
 import { CARTOON_SCENE_SEC } from '@shared/cartoon'
+import { STORY_PRESETS, STORY_PRESET_INFO } from '@shared/cinematic'
 import { COOKING_DURATIONS, COOKING_SCENES, cookingScene, cookingSegmentCount, cookingSegmentSec } from '@shared/cooking'
 import { GEO_DURATIONS } from '@shared/geo'
 import { EDITORIAL_MAX_SECONDS } from '@shared/editorial'
 import { explainerPlan } from '@shared/explainer'
+
 import { HIKMAH_DURATIONS, projectHadith, hadithReference } from '@shared/hadith'
+
+/** How the motion cartoon draws its people. Daily is the office-life look: big white round heads, real clothes, tags. */
+const CARTOON_LOOKS = [
+  { id: 'standard', label: 'Biasa', hint: 'Tokoh kartun berwarna kulit dengan baju polos.' },
+  { id: 'classic', label: 'Klasik', hint: 'Wajah putih bulat, kamera lebih dramatis, tokoh berpose dan membawa barang, spanduk slogan, dan caption satu kata. Tokohnya tetap ciptaan sendiri.' },
+  { id: 'daily', label: 'Keseharian', hint: 'Kepala bulat putih besar, baju sesuai peran (kemeja, batik, jas, seragam satpam, ojol, dokter), tanda pengenal, kantor, lobi, dan ruang rapat, tag emas di atas kepala untuk gaji atau harga, serta ekspresi tiap tokoh di setiap ketukan.' }
+] as const
 
 /** One sample plays at a time, from the list rows or the button beside the picker. */
 function usePreviewPlayer(): { playing: string | null; toggle: (id: string, url: string) => void } {
@@ -306,12 +315,26 @@ export function IdeaStep() {
               : cartoon
               ? <div className="flex flex-col gap-3 rounded-2xl border border-line bg-surface p-4 text-sm leading-relaxed text-ink-2">
                 <p><span className="font-semibold text-ink">Motion kartun 3D aktif.</span> Setelah naskah siap, buat adegannya di Storyboard. Gambarnya dirender di komputer ini, jadi tidak butuh pembuat gambar atau video AI.</p>
-                <div className="flex items-start justify-between gap-3 border-t border-line pt-3">
-                  <span><span className="font-semibold text-ink">Gaya kartun klasik</span><br />Wajah putih bulat, kamera lebih dramatis, tokoh berpose dan membawa barang, spanduk slogan, dan caption satu kata. Tokohnya tetap ciptaan sendiri.</span>
-                  <Switch label="Gaya kartun klasik" on={project.editor.cartoon?.look === 'classic'} onChange={(on) => updateEditor(on
-                    // One white word at a time, about two thirds down the frame: the caption look of the style.
-                    ? { cartoon: { look: 'classic' }, captionStyle: 'tebal', captionWords: 1, captionPlace: { x: 0.5, y: 0.68 } }
-                    : { cartoon: {} })} />
+                <div className="flex flex-col gap-2 border-t border-line pt-3">
+                  <span><span className="font-semibold text-ink">Gaya tokoh</span><br />{CARTOON_LOOKS.find((l) => l.id === (project.editor.cartoon?.look ?? 'standard'))?.hint}</span>
+                  <div className="flex flex-wrap gap-2">
+                    {CARTOON_LOOKS.map((l) => (
+                      <Chip key={l.id} on={(project.editor.cartoon?.look ?? 'standard') === l.id} className="h-9 px-3" onClick={() => updateEditor(l.id === 'standard'
+                        ? { cartoon: { ...project.editor.cartoon, look: undefined } }
+                        // Both looks put short white captions about two thirds down the frame, the way their reference shorts do.
+                        : { cartoon: { ...project.editor.cartoon, look: l.id }, captionStyle: 'tebal', captionWords: l.id === 'daily' ? 2 : 1, captionPlace: { x: 0.5, y: l.id === 'daily' ? 0.7 : 0.68 } })}>{l.label}</Chip>
+                    ))}
+                  </div>
+                </div>
+                <div className="flex flex-col gap-2 border-t border-line pt-3">
+                  <span><span className="font-semibold text-ink">Gaya kamera cerita</span><br />Urutan shot untuk seluruh video. Otomatis membaca kata-kata ceritamu, misalnya "sukses" dan "mimpi" jadi gaya inspirasi.</span>
+                  <div className="flex flex-wrap gap-2">
+                    <Chip on={(project.editor.cartoon?.camera ?? 'auto') === 'auto'} onClick={() => updateEditor({ cartoon: { ...project.editor.cartoon, camera: 'auto' } })} className="h-9 px-3">Otomatis</Chip>
+                    {STORY_PRESETS.map((id) => (
+                      <Chip key={id} on={project.editor.cartoon?.camera === id} onClick={() => updateEditor({ cartoon: { ...project.editor.cartoon, camera: id } })} className="h-9 px-3">{STORY_PRESET_INFO[id].label}</Chip>
+                    ))}
+                  </div>
+                  {project.editor.cartoon?.camera && project.editor.cartoon.camera !== 'auto' && <span className="text-[13px] text-muted">{STORY_PRESET_INFO[project.editor.cartoon.camera].hint}</span>}
                 </div>
               </div>
               : hikmah

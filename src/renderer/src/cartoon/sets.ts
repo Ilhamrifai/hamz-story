@@ -1,10 +1,12 @@
 import * as THREE from 'three'
-import type { CartoonPart, CartoonPattern, CartoonProp, CartoonPropKind, CartoonSet, CartoonSetting } from '@shared/cartoon'
+import { CARTOON_INDOOR, type CartoonPart, type CartoonPattern, type CartoonProp, type CartoonSet, type CartoonSetting } from '@shared/cartoon'
+import { officeInterior } from './office'
 import type { CameraPose } from './camera'
 import { Batch, V, addVeg, boxGeo, house, inTheWay, lam, setSight, vegRad, type Ray, type VegKind } from './vendor/build'
 import { twoTone } from './vendor/shade'
 import { NOINK } from './vendor/ink'
 import { cobbleHD, ctex, grassHD, planksHD, rep, rng, water } from './vendor/paint'
+import { REGION_GROUND, palm, regionHills, regionScenery, type KitAdder } from './world'
 
 export interface BuiltSet {
   root: THREE.Group
@@ -17,8 +19,6 @@ export interface BuiltSet {
   movers: Map<string, THREE.Group>
   /** Under the sea: no sky, clouds or sun disc, and a close blue fog instead of the day haze. */
   underwater: boolean
-  /** One bush or rock the engine stands near the lens in each shot, so every frame has a soft foreground layer. */
-  foreground: THREE.Group | null
   /**
    * Props a shot cuts open, pulls apart or turns to glass, one mesh per part with its own materials, so a part can move
    * and a clipping plane can cut it without touching every other prop that shares the colour.
@@ -44,11 +44,6 @@ export interface FeaturedPart {
   propSize: number
 }
 
-/** What stands near the lens per setting. Rooms, water and streets of a city have no natural foreground thing. */
-const FOREGROUND: Partial<Record<CartoonSetting, CartoonPropKind>> = {
-  town: 'bush', countryside: 'bush', forest: 'bush', railway: 'bush', station: 'bush', seaside: 'rock', desert: 'rock', snow: 'rock', space: 'rock'
-}
-
 const GROUND_SIZE = 1000
 const CLEAR = 9
 
@@ -70,6 +65,8 @@ function mottled(key: string, base: string, dark: string, light: string): THREE.
 
 const GROUNDS: Record<CartoonSetting, () => THREE.Texture> = {
   town: () => grassHD(),
+  village: () => grassHD(),
+  market: () => mottled('market', '#b9b1a3', '#9d9588', '#cfc8bb'),
   countryside: () => grassHD(),
   forest: () => grassHD(),
   seaside: () => mottled('sand', '#e8d29c', '#c9ae74', '#f5e6bd'),
@@ -83,11 +80,15 @@ const GROUNDS: Record<CartoonSetting, () => THREE.Texture> = {
   // Ocean and deck stand on open water; this ground is never drawn for them (see buildSet).
   ocean: () => water(),
   underwater: () => mottled('seabed', '#d9c48f', '#b9a26c', '#ecdcae'),
-  deck: () => water()
+  deck: () => water(),
+  // The workplaces lay their own floor inside their walls; outside them is only ever seen through a dropped wall.
+  office: () => mottled('officeOut', '#8c8f96', '#7a7d84', '#9da0a7'),
+  lobby: () => mottled('lobbyOut', '#8c8f96', '#7a7d84', '#9da0a7'),
+  meeting: () => mottled('meetingOut', '#8c8f96', '#7a7d84', '#9da0a7')
 }
 
 const HILLS: Partial<Record<CartoonSetting, string>> = {
-  town: '#6fa856', countryside: '#6fa856', forest: '#4f8f45', seaside: '#7fa860', desert: '#d6a264', snow: '#e6ecf5', space: '#8d8b93', railway: '#6fa856', station: '#6fa856'
+  town: '#6fa856', village: '#6fa856', market: '#6fa856', countryside: '#6fa856', forest: '#4f8f45', seaside: '#7fa860', desert: '#d6a264', snow: '#e6ecf5', space: '#8d8b93', railway: '#6fa856', station: '#6fa856'
 }
 
 function color(hex: string): THREE.Material {
@@ -172,10 +173,85 @@ const KITS: Partial<Record<CartoonProp['kind'], (tint: string) => CartoonPart[]>
     part('box', 0, 1.16, -0.2, 1.55, 0.55, 2, '#bcd4e6'),
     ...[[-0.9, -1.3], [0.9, -1.3], [-0.9, 1.3], [0.9, 1.3]].map(([x, z]) => part('sphere', x, 0.34, z, 0.28, 0.68, 0.68, '#26262c'))
   ],
+  // A low hand cart along z, the handle toward +z: waist high, so whoever pushes or sells from it stays in view.
   cart: (c) => [
-    part('box', 0, 1, 0, 1.6, 0.7, 2.6, c || '#a8724a'),
-    part('box', 0, 0.62, 1.9, 0.08, 0.08, 1.8, '#7a4f33'),
-    ...[-0.9, 0.9].map((x) => part('sphere', x, 0.55, -0.3, 0.14, 1.1, 1.1, '#6e4b33'))
+    part('box', 0, 0.76, 0, 1.4, 0.44, 2.1, c || '#a8724a'),
+    part('box', 0, 0.99, 0, 1.5, 0.06, 2.2, '#7a4f33'),
+    ...[-0.4, 0.4].map((x) => part('box', x, 0.66, 1.75, 0.07, 0.07, 1.5, '#7a4f33')),
+    ...[-0.76, 0.76].map((x) => part('sphere', x, 0.45, -0.2, 0.12, 0.9, 0.9, '#4a3426'))
+  ],
+  // A street food cart (gerobak) along x: a counter at 0.95 m with a pot and a small glass case on it, a roof on four
+  // thin poles and a blank sign board. The seller stands behind it (-z) and shows from the chest up.
+  foodcart: (c) => [
+    part('box', 0, 0.68, 0, 1.9, 0.55, 0.8, c || '#2f7fb5'),
+    part('box', 0, 0.97, 0, 2, 0.05, 0.9, '#efe8d8'),
+    part('box', 0.45, 1.17, 0.05, 0.85, 0.36, 0.6, '#cfe9f2'), part('box', 0.45, 1.37, 0.05, 0.9, 0.04, 0.64, '#efe8d8'),
+    part('cylinder', -0.5, 1.15, 0, 0.46, 0.34, 0.46, '#b8bec6'), part('cylinder', -0.5, 1.34, 0, 0.36, 0.05, 0.36, '#8d949c'),
+    ...[[-0.93, 0.4], [0.93, 0.4], [-0.93, -0.4], [0.93, -0.4]].map(([x, z]) => part('cylinder', x, 1.6, z, 0.05, 1.3, 0.05, '#e8e2d4')),
+    part('box', 0, 2.27, 0, 2.25, 0.08, 1.1, '#e8b13a'),
+    part('box', 0, 1.98, 0.44, 1.3, 0.3, 0.03, '#fff4d6'),
+    ...[-0.3, 0.3].map((z) => part('box', -1.25, 0.86, z, 0.6, 0.05, 0.05, '#7a4f33')),
+    ...[-0.42, 0.42].map((z) => part('sphere', -0.35, 0.36, z, 0.72, 0.72, 0.06, '#2b2b30'))
+  ],
+  // A market stall along x, open toward +z: a goods counter, fruit and baskets on it, four poles and a striped awning.
+  stall: (c) => [
+    part('box', 0, 0.43, 0.15, 2.4, 0.86, 0.75, '#a8724a'), part('box', 0, 0.45, 0.53, 2.4, 0.7, 0.03, c || '#2f8f6f'),
+    ...[-0.85, -0.4, 0.05, 0.5, 0.9].map((x, i) => part('sphere', x, 0.98, 0.15, 0.3, 0.26, 0.3, ['#f28c28', '#7fbf3f', '#d9362b', '#f2c230', '#7fbf3f'][i])),
+    ...[-0.62, 0.7].map((x) => part('cylinder', x, 0.95, -0.12, 0.42, 0.18, 0.42, '#c9a877')),
+    ...[[-1.25, 0.5], [1.25, 0.5], [-1.25, -0.6], [1.25, -0.6]].map(([x, z]) => part('cylinder', x, 1.2, z, 0.07, 2.4, 0.07, '#6e4b33')),
+    ...[0, 1, 2, 3, 4, 5].map((k) => part('box', -1.17 + k * 0.47, 2.44, 0, 0.47, 0.06, 1.7, k % 2 ? '#f4f1ea' : c || '#2f8f6f'))
+  ],
+  // Along x, front toward +x; the wheels are flat discs facing the sides, which is how they read in profile.
+  motorbike: (c) => [
+    ...[-0.62, 0.62].map((x) => part('sphere', x, 0.31, 0, 0.62, 0.62, 0.12, '#2b2b30')),
+    part('box', 0, 0.6, 0, 0.9, 0.3, 0.3, c || '#c0353a'), part('box', -0.15, 0.82, 0, 0.62, 0.1, 0.3, '#2b2b30'),
+    { ...part('box', 0.52, 0.68, 0, 0.08, 0.75, 0.08, '#8d949c'), tilt: -18 }, part('box', 0.62, 1.04, 0, 0.06, 0.06, 0.7, '#2b2b30'),
+    part('sphere', 0.72, 0.9, 0, 0.16, 0.16, 0.16, '#f2e6b0')
+  ],
+  bicycle: (c) => [
+    ...[-0.52, 0.52].map((x) => part('sphere', x, 0.33, 0, 0.66, 0.66, 0.04, '#2b2b30')),
+    part('box', 0, 0.62, 0, 0.9, 0.05, 0.05, c || '#2f8f6f'), { ...part('box', -0.18, 0.5, 0, 0.05, 0.6, 0.05, c || '#2f8f6f'), tilt: 18 },
+    part('box', -0.25, 0.84, 0, 0.26, 0.06, 0.12, '#2b2b30'), part('box', 0.45, 0.88, 0, 0.05, 0.05, 0.5, '#2b2b30')
+  ],
+  bench: (c) => [
+    part('box', 0, 0.45, 0, 1.8, 0.08, 0.45, c || '#a8724a'), part('box', 0, 0.78, -0.22, 1.8, 0.3, 0.06, c || '#a8724a'),
+    ...[-0.8, 0.8].map((x) => part('box', x, 0.22, 0, 0.08, 0.44, 0.42, '#3a3f48'))
+  ],
+  // Office furniture for the everyday look: desks face +z (the worker sits at -z behind them), cubicles carry a blue
+  // partition with sticky notes, a meeting table runs along x.
+  desk: (c) => [
+    part('box', 0, 0.74, 0, 1.4, 0.05, 0.72, c || '#d9c39a'), ...[[-0.66, -0.3], [0.66, -0.3], [-0.66, 0.3], [0.66, 0.3]].map(([x, z]) => part('box', x, 0.37, z, 0.05, 0.74, 0.05, '#3a3f48')),
+    part('box', 0, 1.06, -0.2, 0.62, 0.38, 0.04, '#1d1f26'), part('box', 0, 1.06, -0.18, 0.56, 0.32, 0.01, '#9fc4e8'), part('box', 0, 0.84, -0.22, 0.06, 0.16, 0.06, '#3a3f48'),
+    part('box', 0, 0.78, 0.08, 0.44, 0.02, 0.14, '#2a2c33'), part('cylinder', 0.48, 0.81, 0.12, 0.08, 0.1, 0.08, '#d9483b')
+  ],
+  cubicle: (c) => [
+    part('box', 0, 0.74, 0, 1.6, 0.05, 0.8, '#e6dcc4'), ...[[-0.74, 0.34], [0.74, 0.34]].map(([x, z]) => part('box', x, 0.37, z, 0.05, 0.74, 0.05, '#3a3f48')),
+    part('box', 0, 0.68, -0.42, 1.8, 1.36, 0.06, c || '#2f4f8f'), part('box', -0.9, 0.62, 0, 0.06, 1.24, 0.84, c || '#2f4f8f'),
+    ...[[-0.5, 1.12, '#f2d35a'], [-0.32, 1.05, '#f28fa8'], [0.42, 1.14, '#8fd36a'], [0.6, 1.02, '#7fc4f2'], [-0.6, 0.95, '#f2b26a']].map(([x, y, col]) => part('box', x as number, y as number, -0.385, 0.14, 0.14, 0.01, col as string)),
+    part('box', 0.1, 1.04, -0.2, 0.58, 0.36, 0.04, '#1d1f26'), part('box', 0.1, 1.04, -0.18, 0.52, 0.3, 0.01, '#bcd8f0'), part('box', 0.1, 0.83, -0.22, 0.06, 0.16, 0.06, '#3a3f48'),
+    part('box', 0.1, 0.78, 0.1, 0.42, 0.02, 0.14, '#2a2c33')
+  ],
+  officechair: (c) => [
+    part('cylinder', 0, 0.05, 0, 0.6, 0.05, 0.6, '#2a2c33'), part('cylinder', 0, 0.28, 0, 0.06, 0.45, 0.06, '#5a5f6a'),
+    part('box', 0, 0.52, 0, 0.55, 0.09, 0.52, c || '#1d1f26'), part('box', 0, 0.86, -0.24, 0.52, 0.6, 0.08, c || '#1d1f26')
+  ],
+  plant: (c) => [
+    part('cylinder', 0, 0.22, 0, 0.42, 0.44, 0.42, c || '#f2ede2'),
+    part('sphere', 0, 0.78, 0, 0.7, 0.75, 0.7, '#4f9a45'), part('sphere', 0.18, 1.05, 0.08, 0.45, 0.5, 0.45, '#5fae4f'), part('sphere', -0.16, 0.98, -0.1, 0.42, 0.45, 0.42, '#468a3d')
+  ],
+  screen: (c) => [
+    part('box', 0, 1.25, 0, 1.6, 0.95, 0.06, c || '#16171c'), part('box', 0, 1.25, 0.032, 1.48, 0.83, 0.01, '#3a5f9a'),
+    part('box', 0, 0.4, 0, 0.08, 0.8, 0.08, '#3a3f48'), part('box', 0, 0.02, 0, 0.7, 0.04, 0.4, '#3a3f48')
+  ],
+  reception: (c) => [
+    part('box', 0, 0.55, 0, 2.6, 1.1, 0.8, c || '#e9e2d2'), part('box', 0, 1.13, 0, 2.7, 0.06, 0.9, '#3a3f48'), part('box', 0, 0.55, 0.41, 2.2, 0.6, 0.02, '#a8724a')
+  ],
+  dispenser: (c) => [
+    part('box', 0, 0.5, 0, 0.36, 1, 0.36, c || '#f2f2ee'), part('cylinder', 0, 1.18, 0, 0.3, 0.36, 0.3, '#7fc4f2'), part('box', 0, 0.72, 0.19, 0.12, 0.06, 0.02, '#d9483b')
+  ],
+  meetingtable: (c) => [
+    part('box', 0, 0.75, 0, 4.3, 0.08, 1.5, c || '#5a3b26'), ...[-1.5, 1.5].map((x) => part('box', x, 0.37, 0, 0.3, 0.74, 0.8, '#2a2c33')),
+    ...[[-1.2, 0.2], [0.4, -0.3], [1.5, 0.3]].map(([x, z]) => part('box', x, 0.8, z, 0.3, 0.01, 0.4, '#fbfaf6'))
   ],
   // Ships float with the waterline at y = 0 (ocean, deck and the seaside water), bow toward +z, about 26 m long. The
   // hull runs below 0 so the water hides its bottom. Built here once, so the model never stacks boxes into a grey wall.
@@ -399,6 +475,10 @@ function addProp(b: Batch, out: BuiltSet, prop: CartoonProp, siIndex: number): v
     house(b, prop.x, prop.z, yaw, 8 * prop.scale, 7 * prop.scale, 7 + (siIndex % 3) * 1.4, siIndex)
     return
   }
+  if (prop.kind === 'palm') {
+    palm(b, prop.x, prop.z, 7.2 * prop.scale, prop.x * 92.7 + prop.z * 31.3 + prop.yaw * 1000)
+    return
+  }
   const veg = VEG_KIND[prop.kind]
   if (veg) {
     addVeg(b, veg[0], prop.x, 0, prop.z, veg[1] * prop.scale, prop.x * 92.7 + prop.z * 31.3 + prop.yaw * 1000)
@@ -443,8 +523,9 @@ function veg(b: Batch, r: () => number, kind: VegKind, count: number, minR: numb
   }
 }
 
-function street(b: Batch, r: () => number, depth: number, gap: number): void {
-  let si = 0
+function street(b: Batch, r: () => number, depth: number, gap: number, variant = 0): void {
+  // The variant shifts which house styles come first, so two stories' streets do not repeat the same row of facades.
+  let si = variant % 8
   for (const side of [-1, 1]) {
     for (let z = -depth; z <= depth; z += 9 + r() * 3) {
       house(b, side * (gap + 4 + r() * 1.5), z, side < 0 ? Math.PI / 2 : -Math.PI / 2, 8.4, 7, 7 + (si % 3) * 1.4, si)
@@ -480,9 +561,9 @@ function hills(b: Batch, r: () => number, tint: string): void {
   }
 }
 
-const SCENERY: Partial<Record<CartoonSetting, (b: Batch, r: () => number) => void>> = {
-  town: (b, r) => {
-    street(b, r, 60, CLEAR)
+const SCENERY: Partial<Record<CartoonSetting, (b: Batch, r: () => number, variant: number) => void>> = {
+  town: (b, r, variant) => {
+    street(b, r, 60, CLEAR, variant)
     veg(b, r, 'round', 22, 45, 130, 6, 9)
   },
   countryside: (b, r) => {
@@ -674,12 +755,15 @@ function raysOf(paths: CameraPose[], aspect: number): Ray[] {
 
 export function buildSet(set: CartoonSet, paths: CameraPose[], aspect: number, seed: number, moving: ReadonlySet<string> = new Set(), featured: ReadonlySet<string> = new Set()): BuiltSet {
   setSight(raysOf(paths, aspect))
-  const built: BuiltSet = { root: new THREE.Group(), nightOnly: [], water: null, indoor: set.setting === 'room', movers: new Map(), underwater: set.setting === 'underwater', foreground: null, parts: new Map(), sea: null, deep: null }
+  const built: BuiltSet = { root: new THREE.Group(), nightOnly: [], water: null, indoor: CARTOON_INDOOR.includes(set.setting), movers: new Map(), underwater: set.setting === 'underwater', parts: new Map(), sea: null, deep: null }
   const b = new Batch()
   const r = rng(seed + 11)
-  const ground = GROUNDS[set.setting]()
+  const region = set.region ?? 'european'
+  const tint = REGION_GROUND[region]
+  // A town, village or market outside Europe stands on its own earth, not on the source's lawn.
+  const ground = tint.land && ['town', 'village', 'market'].includes(set.setting) ? mottled(`land_${region}`, tint.land, tint.landDark, tint.landLight) : GROUNDS[set.setting]()
   const tile = set.setting === 'room' ? 8 : GROUND_SIZE / 6
-  const groundMat = lam(`ground${set.setting}`, () => ({ map: rep(ground, tile, tile) }))
+  const groundMat = lam(`ground${set.setting}${tint.land && ['town', 'village', 'market'].includes(set.setting) ? region : ''}`, () => ({ map: rep(ground, tile, tile) }))
   const shore = set.setting === 'seaside'
   // Seaside land stops at x = 6; the plan's rules tell the model so actors stay on the sand.
   const landWidth = shore ? GROUND_SIZE / 2 + 6 : GROUND_SIZE
@@ -719,24 +803,35 @@ export function buildSet(set: CartoonSet, paths: CameraPose[], aspect: number, s
     built.root.add(sea)
     built.water = texture
   }
-  if (set.setting === 'town') {
+  if ((set.setting === 'town' || set.setting === 'market') && !tint.lane) {
     // Cobbles only on the street: paved all the way to the horizon it looks like a desert.
     const paving = lam('townPaving', () => ({ map: rep(cobbleHD(), 8, 60) }))
     b.add(boxGeo(V(-12, 0, -80), V(12, 0.02, 80)), paving)
+  } else if (tint.lane && ['town', 'village', 'market'].includes(set.setting)) {
+    // The lane through the middle: asphalt, packed earth or stone by region, narrower in a village.
+    const half = set.setting === 'village' ? 3.2 : 5.5
+    const lane = set.setting === 'village' ? mottled(`lane_${region}`, tint.landDark, shadeOf(tint.landDark, 0.85), tint.land) : mottled(`road_${region}`, tint.lane, shadeOf(tint.lane, 0.88), shadeOf(tint.lane, 1.1))
+    b.add(boxGeo(V(-half, 0, -90), V(half, 0.02, 90)), lam(`lane_${set.setting}_${region}`, () => ({ map: rep(lane, 2, 30) })))
   }
   if (set.setting === 'railway' || set.setting === 'station') track(b)
   if (set.setting === 'station') station(b)
+  // Scenery kits (stalls, motorbikes) are added like props, so they share the props' shapes and colours.
+  const kit: KitAdder = (kind, x, z, yaw, scale = 1, tintColor = '') =>
+    addProp(b, built, { id: 'scenery', kind, x, z, yaw: (yaw * 180) / Math.PI, scale, color: tintColor, text: '', parts: [], y: 0, pattern: 'none' }, 0)
+  const workplace = set.scenery && officeInterior(b, built.root, set.setting, set.variant ?? 0, (kind, x, z, yaw, scale, tint) => kit(kind, x, z, (yaw * Math.PI) / 180, scale, tint))
   if (set.setting === 'room') room(b)
+  else if (built.indoor) { /* a workplace has its own walls */ }
   else {
-    const hill = HILLS[set.setting]
+    const hill = REGION_HILL[region] && ['town', 'village', 'market', 'countryside'].includes(set.setting) ? REGION_HILL[region] : HILLS[set.setting]
     if (hill) {
       // No cast shadow: under a low sun a far hill would put the whole action in shade.
       const far = new Batch()
       hills(far, r, hill)
+      if (['town', 'village', 'market', 'countryside'].includes(set.setting)) regionHills(far, r, region)
       far.build(built.root, false)
     }
   }
-  if (set.scenery) SCENERY[set.setting]?.(b, r)
+  if (set.scenery && !workplace && !built.indoor && !regionScenery(b, r, set.setting, region, set.dressing ?? [], set.variant ?? 0, CLEAR, kit)) SCENERY[set.setting]?.(b, r, set.variant ?? 0)
   set.props.forEach((prop, i) => {
     const list = featured.has(prop.id) && !built.parts.has(prop.id) ? partsOf(prop) : null
     if (list) {
@@ -764,19 +859,14 @@ export function buildSet(set: CartoonSet, paths: CameraPose[], aspect: number, s
   })
   b.build(built.root)
   setSight([])
-  const near = FOREGROUND[set.setting]
-  if (near) {
-    // Built after the sight lines are cleared, since it is meant to stand in front of the lens. No cast shadow: a blurred
-    // bush by the camera must not throw a dark patch over the actors.
-    const group = new THREE.Group()
-    const own = new Batch()
-    addProp(own, { ...built, root: group }, { id: 'foreground', kind: near, x: 0, y: 0, z: 0, yaw: 0, scale: 1, color: '', text: '', parts: [], pattern: 'none' }, 997)
-    own.build(group, false)
-    group.visible = false
-    built.root.add(group)
-    built.foreground = group
-  }
   return built
+}
+
+/** Distant hills per region, where it differs from the setting's own: sand-coloured in the desert lands. */
+const REGION_HILL: Partial<Record<string, string>> = { nusantara: '#5f9a52', middleeast: '#d9b47a', eastasia: '#5f8f5a', modern: '#7fae5f' }
+
+function shadeOf(hex: string, k: number): string {
+  return `#${new THREE.Color(hex).multiplyScalar(k).getHexString()}`
 }
 
 /** Far-off stars for night and space, on a sphere that follows the camera. */

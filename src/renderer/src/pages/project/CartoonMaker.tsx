@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Box, Film, Pause, Play, RefreshCw, Sparkles, Square } from 'lucide-react'
 import { llmName } from '@shared/models'
 import { CARTOON_FRAMINGS, CARTOON_MAX_SECONDS, CARTOON_MOVES, CARTOON_VIEWS, type CartoonDraft, type CartoonPlan, type CartoonShotCamera } from '@shared/cartoon'
-import { FRAMING_LABELS, MOVE_LABELS, VIEW_LABELS } from '@shared/cinematic'
+import { FRAMING_LABELS, MOVE_LABELS, STORY_PRESET_INFO, VIEW_LABELS, type StoryPreset } from '@shared/cinematic'
 import { cartoonSoundCues } from '@shared/motionSound'
 import type { AspectRatio, Clip, LlmProvider } from '@shared/types'
 import type { CartoonEngine } from '../../cartoon/engine'
@@ -196,6 +196,7 @@ export function CartoonMaker({ clipId, shotId = null, open, onClose }: { clipId:
             <CartoonPreview plan={draft.plan} aspect={project?.aspectRatio ?? '9:16'} />
             <div aria-label="Daftar shot" className="rounded-xl border border-line p-3 text-xs leading-relaxed">
               <p className="mb-1 text-sm font-semibold">{draft.plan.title} · {draft.plan.shots.length} shot · {draft.plan.cast.length} tokoh · {cartoonSoundCues(draft.plan).length} efek suara</p>
+              {draft.preset && STORY_PRESET_INFO[draft.preset as StoryPreset] && <p className="mb-2 text-muted"><span className="font-semibold text-ink">Gaya kamera: {STORY_PRESET_INFO[draft.preset as StoryPreset].label}.</span> {STORY_PRESET_INFO[draft.preset as StoryPreset].hint} {draft.presetReason}</p>}
               {draft.timing !== 'caption-words' && <p className="mb-2 text-muted">Waktu shot masih perkiraan karena suara narasi belum ada atau belum sinkron. Buat suaranya dulu, lalu susun ulang supaya kamera pindah tepat pada katanya.</p>}
               {draft.plan.shots.map((s, i) => {
                 const camera = { framing: s.framing, move: s.move, view: s.view }

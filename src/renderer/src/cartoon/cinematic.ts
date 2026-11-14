@@ -333,16 +333,87 @@ export function arrowPlacements(arrow: Pick<CartoonArrow, 'dir' | 'size'>, box: 
   return [one('right', 0.65, low), one('left', 0.65, low), { ...one('up', 0.65), tip: side(0, box.min.y) }]
 }
 
+/**
+ * The gold tags over people's heads in this shot: its own, plus any tag a person got in an earlier shot and keeps (a
+ * salary stays on its owner for the rest of the story). Carried tags are there from the shot's first frame, without the pop.
+ */
+export function shotTags(plan: CartoonPlan, index: number): { target: string; text: string; at: number; carried: boolean }[] {
+  const shot = plan.shots[index]
+  const own = (shot.labels ?? []).filter((l) => l.style === 'tag').map((l) => ({ target: l.target, text: l.text, at: l.at, carried: false }))
+  const here = new Set(shot.actors.map((a) => a.id)), taken = new Set(own.map((l) => l.target))
+  const carried: { target: string; text: string; at: number; carried: boolean }[] = []
+  for (let i = index - 1; i >= 0; i--) for (const l of [...(plan.shots[i].labels ?? [])].reverse())
+    if (l.style === 'tag' && here.has(l.target) && !taken.has(l.target)) { taken.add(l.target); carried.push({ target: l.target, text: l.text, at: shot.start, carried: true }) }
+  return [...carried, ...own]
+}
+
+/** How high the top of a person's head stands, for the string of their tag. */
+function headTop(plan: CartoonPlan, id: string): number {
+  const c = plan.cast.find((x) => x.id === id)
+  const round = c?.figure === 'round'
+  return c?.build === 'kid' ? (round ? 1.3 : 1.2) : c?.build === 'tall' ? (round ? 1.98 : 1.9) : round ? 1.8 : 1.72
+}
+
+/**
+ * A gold tag on a string over a person's head, sized like a thing in the scene (smaller with distance) and popping in on
+ * its word: the salary-tag look of office-life shorts.
+ */
+function drawTag(context: CanvasRenderingContext2D, text: string, top: [number, number], anchor: [number, number], unit: number, k: number, width: number, height: number): void {
+  const h = Math.max(height * 0.012, Math.min(height * 0.07, unit)), font = h * 0.6
+  context.save()
+  context.font = `900 ${font}px sans-serif`
+  const w = context.measureText(text).width + h * 0.9
+  const s = pop(k), x = anchor[0], y = anchor[1]
+  if (x + w < 0 || x - w > width || y + h < 0 || y - h > height) { context.restore(); return }
+  context.globalAlpha = Math.min(1, k * 2)
+  // The string from the tag down to the crown.
+  context.strokeStyle = '#3a2610'
+  context.lineWidth = Math.max(1, h * 0.05)
+  context.beginPath(); context.moveTo(x, y + (h / 2) * s); context.lineTo(top[0], top[1]); context.stroke()
+  context.translate(x, y)
+  context.scale(s, s)
+  const r = h * 0.28
+  context.shadowColor = 'rgba(40,25,5,0.35)'; context.shadowBlur = h * 0.25; context.shadowOffsetY = h * 0.08
+  context.fillStyle = '#5a3b10'
+  context.beginPath(); context.roundRect(-w / 2 - h * 0.06, -h / 2 - h * 0.06, w + h * 0.12, h + h * 0.12, r * 1.15); context.fill()
+  context.shadowColor = 'transparent'
+  const gold = context.createLinearGradient(0, -h / 2, 0, h / 2)
+  gold.addColorStop(0, '#fff1a8'); gold.addColorStop(0.45, '#f7cc4a'); gold.addColorStop(1, '#d9962a')
+  context.fillStyle = gold
+  context.beginPath(); context.roundRect(-w / 2, -h / 2, w, h, r); context.fill()
+  context.fillStyle = 'rgba(255,255,255,0.45)'
+  context.beginPath(); context.roundRect(-w / 2 + h * 0.12, -h / 2 + h * 0.08, w - h * 0.24, h * 0.22, h * 0.1); context.fill()
+  context.fillStyle = '#3a2610'
+  context.textAlign = 'center'; context.textBaseline = 'middle'
+  context.fillText(text, 0, h * 0.04)
+  context.restore()
+}
+
 /** Callouts and arrow names drawn over the finished frame, in plain sans-serif so the preview and the export match. */
 export function drawCallouts(context: CanvasRenderingContext2D, plan: CartoonPlan, index: number, t: number, camera: THREE.Camera, width: number, height: number, aspect: number): void {
   const shot = plan.shots[index]
-  const labels = (shot.labels ?? []).filter((l) => t >= l.at)
+  const labels = (shot.labels ?? []).filter((l) => t >= l.at && l.style !== 'tag')
   const named = (shot.arrows ?? []).filter((a) => a.label && t >= a.at + ARROW_GROW_SEC * 0.6)
-  if (!labels.length && !named.length) return
+  const tags = shotTags(plan, index).filter((l) => t >= l.at - 0.02)
+  if (!labels.length && !named.length && !tags.length) return
   const project = (p: THREE.Vector3): [number, number] | null => {
     const v = p.clone().project(camera)
     return v.z > 1 || v.z < -1 ? null : [(v.x * 0.5 + 0.5) * width, (-v.y * 0.5 + 0.5) * height]
   }
+  // Tags first, farthest first, so a near person's tag covers a far one's.
+  const eye = new THREE.Vector3().setFromMatrixPosition(camera.matrixWorld)
+  tags.map((tag) => {
+    const actor = shot.actors.find((a) => a.id === tag.target)
+    if (!actor) return null
+    const p = actorAt(actor, t), top = headTop(plan, tag.target)
+    // Someone the lens is practically touching is not drawn (see actors.ts), and neither is their tag.
+    if (Math.hypot(p.x - eye.x, p.z - eye.z) < 0.75 || (shot.framing === 'pov' && shot.over === tag.target)) return null
+    return { tag, p, top, d: Math.hypot(p.x - eye.x, p.z - eye.z) }
+  }).filter((x): x is NonNullable<typeof x> => !!x).sort((a, b) => b.d - a.d).forEach(({ tag, p, top }) => {
+    const crown = project(new THREE.Vector3(p.x, top, p.z)), anchor = project(new THREE.Vector3(p.x, top + 0.34, p.z)), up = project(new THREE.Vector3(p.x, top + 0.56, p.z))
+    if (!crown || !anchor || !up) return
+    drawTag(context, tag.text, crown, anchor, Math.abs(anchor[1] - up[1]), tag.carried ? 1 : (t - tag.at) / 0.32, width, height)
+  })
   const font = Math.round(Math.min(width, height) * 0.05)
   const taken: [number, number, number, number][] = []
   const pill = (text: string, cx: number, cy: number, fill: string, ink: string, alpha: number, align: 'center' | 'left' | 'right' = 'center'): [number, number, number, number] => {

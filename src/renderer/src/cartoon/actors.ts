@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import type { CartoonActor, CartoonCharacter, CartoonCrowd, CartoonExpression, CartoonFx, CartoonLight, CartoonPlan, CartoonShot } from '@shared/cartoon'
+import type { CartoonActor, CartoonCharacter, CartoonCrowd, CartoonExpression, CartoonFx, CartoonLight, CartoonPlan, CartoonRegion, CartoonSetting, CartoonShot } from '@shared/cartoon'
 import { propChangeAt } from '@shared/cartoon'
 import { cartoonActing, crowdBreath, hammerStrike, sawStroke } from '@shared/cartoonActing'
 import { CARTOON_FPS, actorAt } from './camera'
@@ -192,14 +192,75 @@ function lidAt(t: number, i: number, swaps: number[]): number {
   return 0
 }
 
+/**
+ * Background people dressed for the place: a market in Java full of top hats and bonnets was the clearest sign that
+ * the world was not made for the story. European keeps the source's townsfolk.
+ */
+const FOLK: Partial<Record<CartoonRegion, { hats: string[]; coats: string[]; skins: string[]; hair: string[]; scarves: string[] }>> = {
+  nusantara: { hats: ['hair', 'hijab', 'peci', 'hair', 'caping', 'hijab', 'cap', 'bun'], coats: ['#2f6a8f', '#a0522d', '#3d7a4f', '#c9a23a', '#7a3b55', '#e6e2d6', '#4a5d8c', '#8f6a3a'], skins: ['#e0b48c', '#c99067', '#d9a77f', '#b9825c'], hair: ['#1f1a17', '#2b211c', '#3a2a20'], scarves: ['#d9a3a0', '#6f8fb3', '#e8d5a8', '#7a9a6a', '#b86b77', '#3f4f6f'] },
+  middleeast: { hats: ['hair', 'hijab', 'cap', 'hijab', 'bald', 'hair'], coats: ['#e8e2d4', '#8a7a5c', '#5a6b7a', '#b8865b', '#3d4f3a', '#d9cfb8'], skins: ['#e5bf98', '#d2a07a', '#c08a62'], hair: ['#1f1a17', '#3a2a20', '#6b5a4a'], scarves: ['#2f3b4f', '#6b4f3a', '#e8e2d4', '#7a5c6b'] },
+  eastasia: { hats: ['hair', 'bun', 'cap', 'caping', 'hair', 'longhair'], coats: ['#3a5f8a', '#8c3b3b', '#4f6b4f', '#d9c7a0', '#2f2f3a', '#b85c3a'], skins: ['#f2d3b3', '#e8c49e', '#f0caa5'], hair: ['#151313', '#221c1a'], scarves: ['#8c3b3b'] },
+  modern: { hats: ['hair', 'cap', 'longhair', 'bun', 'bald', 'hair', 'hijab'], coats: ['#3f6fb5', '#e07a5f', '#81b29a', '#f2cc8f', '#3d405b', '#9a8c98', '#2a9d8f'], skins: ['#f5c9a0', '#ecd0b6', '#c99067', '#8d5a3c', '#e0b48c'], hair: ['#2b211c', '#6b4a2f', '#c9a25a', '#151313'], scarves: ['#3d405b', '#e07a5f', '#81b29a'] }
+}
+
+function folk(seed: number, region: CartoonRegion): Outfit {
+  const look = FOLK[region]
+  if (!look) return townsfolk(seed)
+  const at = <T,>(list: T[], k: number): T => list[Math.floor(hash(seed, k) * list.length) % list.length]
+  const hat = at(look.hats, 21), hair = at(look.hair, 22)
+  const woman = hat === 'hijab' || hat === 'bun' || hat === 'longhair'
+  return {
+    jacket: at(look.coats, 23), pants: woman ? at(look.coats, 24) : '#3b3f52', boots: '#4a3426', skin: at(look.skins, 25), hat,
+    ...(hat === 'hijab' ? { hijab: at(look.scarves, 26) } : hat === 'cap' ? { cap: at(look.coats, 27) } : { hair }),
+    ...(woman ? { dress: at(look.coats, 28) } : {}),
+    ...(hash(seed, 29) < 0.2 ? { build: 'stout' as const } : hash(seed, 29) > 0.85 ? { build: 'slim' as const } : {}),
+    shape: (seed % 97) + 1
+  }
+}
+
+/**
+ * Office crowds for the everyday look: shirts, batik and polka dots, lanyards, a guard now and then, all on round
+ * white heads like the cast.
+ */
+const OFFICE_FOLK = {
+  wear: ['shirt', 'batik', 'shirt', 'tshirt', 'shirt', 'batik', 'suit'], cloth: ['none', 'batik', 'stripes', 'none', 'dots', 'batik', 'pinstripe'],
+  coats: ['#e8e2d4', '#c9a23a', '#3f6fb5', '#2f8f6f', '#d9e4f2', '#b5653f', '#2b2f45'], prints: ['#7a3b2b', '#3d2a1a', '#ffffff', '#f4f1ea', '#2f5fc9', '#f2c230', '#9aa4b4'],
+  hats: ['hair', 'spiky', 'hijab', 'bald', 'bun', 'hair', 'longhair'], hair: ['#1d1a1a', '#2b211c', '#151313'], scarves: ['#d23a35', '#2f6fb5', '#e8d5a8', '#7a9a6a', '#b86b77']
+}
+
+function officeFolk(seed: number, skin: string): Outfit {
+  const at = <T,>(list: T[], k: number): T => list[Math.floor(hash(seed, k) * list.length) % list.length]
+  const i = Math.floor(hash(seed, 31) * OFFICE_FOLK.wear.length), hat = at(OFFICE_FOLK.hats, 32)
+  const woman = hat === 'hijab' || hat === 'bun' || hat === 'longhair'
+  return {
+    jacket: OFFICE_FOLK.coats[i], pants: woman ? '#3b3f52' : '#2a2c33', boots: '#2a2c33', skin, hat, figure: 'round',
+    wear: OFFICE_FOLK.wear[i], cloth: OFFICE_FOLK.cloth[i], clothColor: OFFICE_FOLK.prints[i],
+    ...(hat === 'hijab' ? { hijab: at(OFFICE_FOLK.scarves, 33) } : { hair: at(OFFICE_FOLK.hair, 34) }),
+    ...(hash(seed, 35) < 0.5 ? { badge: ' ' } : {}),
+    shape: (seed % 97) + 1
+  }
+}
+
 export function outfitOf(c: CartoonCharacter): Outfit {
   const hat = c.hat === 'none' ? null : c.hat
   return {
+    ...(c.figure === 'round' ? { figure: 'round' as const } : {}),
+    ...(c.outfit && c.outfit !== 'plain' ? { wear: c.outfit } : {}),
+    ...(c.cloth && c.cloth !== 'none' ? { cloth: c.cloth } : {}),
+    ...(c.clothColor ? { clothColor: c.clothColor } : {}),
+    ...(c.lanyard ? { badge: c.name.split(/\s+/).filter((w) => !/^(pak|bu|bapak|ibu|mas|mbak|kak)$/i.test(w))[0] ?? c.name } : {}),
+    // A long dress for the robe-like outfits, so a gamis or a daster reaches the ankles.
+    ...((c.outfit === 'gamis' || c.outfit === 'daster') && !c.dress ? { dress: c.jacket } : {}),
+    ...(c.outfit === 'daster' && (!c.cloth || c.cloth === 'none') ? { cloth: 'floral' } : {}),
     jacket: c.jacket, pants: c.pants, boots: c.boots, skin: c.skin, build: c.build, hat,
-    ...(c.hat === 'hair' ? { hair: c.hatColor } : {}),
+    ...(['hair', 'spiky', 'longhair', 'bun', 'bald'].includes(c.hat) ? { hair: c.hatColor } : {}),
     ...(c.hat === 'cap' ? { cap: c.hatColor } : {}),
+    ...(c.hat === 'hijab' ? { hijab: c.hatColor } : {}),
     ...(c.dress ? { dress: c.dress } : {}),
-    ...(c.moustache ? { moustache: c.moustache } : {})
+    ...(c.moustache ? { moustache: c.moustache } : {}),
+    ...(c.beard ? { beard: c.beard } : {}),
+    ...(c.glasses ? { glasses: true } : {}),
+    ...(c.face ? { shape: c.face } : {})
   }
 }
 
@@ -295,8 +356,12 @@ export class Stage {
   private figures(shot: CartoonShot, t: number): Figure[] {
     const out: Figure[] = []
     shot.actors.forEach((a) => {
-      const outfit = this.outfits.get(a.id)
-      if (!outfit) return
+      const own = this.outfits.get(a.id)
+      // Through someone's eyes the lens is inside their head: they are not drawn in that shot.
+      if (!own || (shot.framing === 'pov' && a.id === shot.over)) return
+      // Clothes for this shot only: the same person in a T-shirt at home and in uniform at work.
+      const change = a.outfit && a.outfit !== 'same' ? a.outfit : ''
+      const outfit: Outfit = change ? { ...own, wear: change === 'plain' ? undefined : change, ...(change === 'gamis' || change === 'daster' ? { dress: own.dress ?? own.jacket } : {}) } : own
       const index = this.plan.cast.findIndex((c) => c.id === a.id)
       const at = actorAt(a, t)
       const moving = (a.toX !== a.x || a.toZ !== a.z) && t >= a.moveStart && t <= a.moveEnd
@@ -305,24 +370,28 @@ export class Stage {
       const dz = a.toX !== a.x || a.toZ !== a.z ? a.toZ - a.z : Math.cos(heading)
       const swaps = a.faces.slice(1).map((f) => f.at)
       out.push({
-        index, outfit, outfitKey: a.id, x: at.x, z: at.z, dx, dz, moving: moving || a.mode === 'march', mode: a.mode,
+        index, outfit, outfitKey: change ? `${a.id}~${change}` : a.id, x: at.x, z: at.z, dx, dz, moving: moving || a.mode === 'march', mode: a.mode,
         expr: faceAt(a, t), lid: lidAt(t, index, swaps), phase: ((t * 0.9) % 1 + 1) % 1,
         tool: a.mode === 'saw' ? sawStroke(t, shot.start) : a.mode === 'hammer' ? hammerStrike(t, shot.start) : 0,
         tilt: a.tilt ?? 0, hold: a.hold ?? 'none', back: !!shot.over && a.id === shot.over,
         ...cartoonActing(a, shot, t, hash(index + 7, 5))
       })
     })
-    shot.crowds.forEach((crowd, n) => out.push(...this.crowd(crowd, n, t)))
+    const set = this.plan.sets.find((s) => s.id === shot.set)
+    const region = set?.region ?? 'european'
+    // Everyone in the street of an everyday-look story is drawn the same way as the cast.
+    const round = this.plan.cast.some((c) => c.figure === 'round') ? (this.plan.cast.find((c) => c.figure === 'round')?.skin ?? '#fbf8f2') : ''
+    shot.crowds.forEach((crowd, n) => out.push(...this.crowd(crowd, n, t, region, set?.setting, round)))
     return out
   }
 
-  private crowd(crowd: CartoonCrowd, n: number, t: number): Figure[] {
+  private crowd(crowd: CartoonCrowd, n: number, t: number, region: CartoonRegion, setting?: CartoonSetting, roundSkin = ''): Figure[] {
     return Array.from({ length: crowd.count }, (_, i) => {
       const seed = n * 100 + i + 40
       const a = hash(seed, 1) * Math.PI * 2, d = Math.sqrt(hash(seed, 2)) * crowd.radius
-      const outfit = townsfolk(seed)
+      const outfit = roundSkin ? (['office', 'lobby', 'meeting'].includes(setting ?? '') ? officeFolk(seed, roundSkin) : { ...folk(seed, region), figure: 'round' as const, skin: roundSkin }) : folk(seed, region)
       return {
-        index: seed, outfit, outfitKey: `folk${seed % 12}`,
+        index: seed, outfit, outfitKey: roundSkin ? `rfolk${setting}${seed}` : region === 'european' ? `folk${seed % 12}` : `folk${region}${seed}`,
         x: crowd.x + Math.cos(a) * d, z: crowd.z + Math.sin(a) * d, dx: 0, dz: 1, moving: crowd.mode === 'march' || crowd.mode === 'walk', mode: crowd.mode,
         expr: crowd.expr, lid: lidAt(t, seed, []), phase: ((t * 0.9 + hash(seed, 3)) % 1 + 1) % 1,
         tool: 0, tilt: 0, hold: 'none', stretch: crowdBreath(t, hash(seed, 4)), lean: 0, back: false
@@ -416,7 +485,9 @@ export class Stage {
   pose(shot: CartoonShot, t: number, cam: THREE.PerspectiveCamera, sun: THREE.Vector3, castShadow: boolean): void {
     this.sun.copy(sun)
     const right = new THREE.Vector3().setFromMatrixColumn(cam.matrixWorld, 0)
-    const figures = this.figures(shot, t)
+    // Someone the lens is practically touching is behind or beside the camera in any real shoot: drawn, they fill the
+    // frame with a blurred face. The over-the-shoulder actor stands 2 m or more away, so it is never caught by this.
+    const figures = this.figures(shot, t).filter((f) => Math.hypot(f.x - cam.position.x, f.z - cam.position.z) > 0.75)
     let used = 0
     let fxUsed = this.trails(shot, t, cam, this.fx(shot, t, cam))
     for (const figure of figures) {

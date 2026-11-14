@@ -1,14 +1,27 @@
 // A cartoon scene is data: the model never writes code for this engine, and every value is clamped here before it
 // reaches the renderer, so a bad answer costs a weak shot rather than a broken render.
 
-export const CARTOON_SETTINGS = ['town', 'countryside', 'forest', 'seaside', 'desert', 'snow', 'city', 'room', 'space', 'railway', 'station', 'ocean', 'underwater', 'deck'] as const
+export const CARTOON_SETTINGS = ['town', 'village', 'market', 'countryside', 'forest', 'seaside', 'desert', 'snow', 'city', 'room', 'space', 'railway', 'station', 'ocean', 'underwater', 'deck', 'office', 'lobby', 'meeting'] as const
+/** Indoor workplaces: an open-plan floor of cubicles, the ground-floor lobby, a glass meeting room high over the city. */
+export const CARTOON_INDOOR: readonly CartoonSetting[] = ['room', 'office', 'lobby', 'meeting']
+/**
+ * Where in the world a set is: the architecture, plants and street furniture the engine fills around the action. The
+ * same street in every story was the most visible repetition, so the model picks it from the story's place and culture.
+ * european is the look every plan had before regions existed.
+ */
+export const CARTOON_REGIONS = ['european', 'nusantara', 'middleeast', 'eastasia', 'modern'] as const
+export const CARTOON_WEATHERS = ['clear', 'cloudy', 'mist', 'rain'] as const
+/** Extra things scattered along the edges of a set, on top of what its region always has. */
+export const CARTOON_DRESSING = ['stalls', 'palms', 'banana', 'poles', 'motorbikes', 'bicycles', 'lanterns', 'flags', 'benches', 'pots', 'carts'] as const
 export const CARTOON_LIGHTS = ['day', 'golden', 'night'] as const
-export const CARTOON_FRAMINGS = ['wide', 'full', 'medium', 'closeup', 'low', 'aerial', 'insert', 'extreme', 'macro', 'top'] as const
+/** high looks down at a person (small, under pressure); pov is through a character's eyes. */
+export const CARTOON_FRAMINGS = ['wide', 'full', 'medium', 'closeup', 'low', 'high', 'pov', 'aerial', 'insert', 'extreme', 'macro', 'top'] as const
 /**
  * How the lens travels during a shot. hold is the slow creep every shot had before moves existed, so old plans keep
- * their look; the others are full moves eased over the whole shot.
+ * their look; the others are full moves eased over the whole shot. push is a slow push in for emotion; reveal starts
+ * aimed beside the subject and swings onto it.
  */
-export const CARTOON_MOVES = ['hold', 'dollyIn', 'dollyOut', 'orbit', 'track', 'crane'] as const
+export const CARTOON_MOVES = ['hold', 'push', 'dollyIn', 'dollyOut', 'orbit', 'track', 'crane', 'reveal'] as const
 /** How the subject prop is shown: whole, cut open toward the camera, pulled apart into its parts, or as glass. */
 export const CARTOON_VIEWS = ['normal', 'cutaway', 'exploded', 'xray'] as const
 /** Diagram arrows: inward is pressure pressing on the target from both sides and below. */
@@ -22,17 +35,30 @@ export const CARTOON_EASES = ['smooth', 'out', 'in', 'pop'] as const
 export const CARTOON_MODES = ['stand', 'walk', 'march', 'sit', 'fall', 'wave', 'saw', 'hammer', 'point'] as const
 export const CARTOON_MAX_TILT = 15
 /** Something a character carries; the engine draws it in their hand. */
-export const CARTOON_HOLDS = ['none', 'cane', 'moneybag', 'suitcase', 'lantern', 'paper', 'cup'] as const
-export const CARTOON_EXPRESSIONS = ['neutral', 'stern', 'grin', 'laugh', 'whistle', 'nervous', 'shock', 'relief', 'relief_open', 'dazed', 'pained', 'smile', 'smile_closed', 'lick'] as const
-export const CARTOON_HATS = ['none', 'hair', 'cap', 'tophat', 'bonnet', 'shako'] as const
-export const CARTOON_BUILDS = ['adult', 'stout', 'kid'] as const
+export const CARTOON_HOLDS = ['none', 'cane', 'moneybag', 'suitcase', 'lantern', 'paper', 'cup', 'phone', 'laptop', 'folder'] as const
+export const CARTOON_EXPRESSIONS = ['neutral', 'stern', 'grin', 'laugh', 'whistle', 'nervous', 'shock', 'relief', 'relief_open', 'dazed', 'pained', 'smile', 'smile_closed', 'lick', 'sad', 'smug', 'cry', 'shy'] as const
+/** Head wear and hair. hijab covers the hair and neck; peci is the black cap; caping the farmer's conical hat. */
+export const CARTOON_HATS = ['none', 'hair', 'spiky', 'longhair', 'bun', 'bald', 'hijab', 'peci', 'caping', 'cap', 'security', 'helmet', 'tophat', 'bonnet', 'shako'] as const
+/**
+ * What a character wears on the body, picked from their role in the story: the office worker's shirt, the guard's
+ * uniform, the boss's suit. plain is the single-colour coat every cast had before outfits existed.
+ */
+export const CARTOON_OUTFITS = ['plain', 'shirt', 'batik', 'tshirt', 'hoodie', 'suit', 'security', 'school', 'ojol', 'doctor', 'apron', 'vest', 'koko', 'gamis', 'daster'] as const
+/** Print on the clothes, in the outfit's second colour. */
+export const CARTOON_CLOTHS = ['none', 'batik', 'stripes', 'dots', 'pinstripe', 'plaid', 'floral'] as const
+/** The body drawing: bean is the classic figure; round is the big white round head on a small body and stick legs. */
+export const CARTOON_FIGURES = ['bean', 'round'] as const
+export const CARTOON_BUILDS = ['adult', 'stout', 'slim', 'tall', 'kid'] as const
 export const CARTOON_FX = ['burst', 'splash', 'puff', 'stars', 'ring', 'notes', 'creak'] as const
-export const CARTOON_PROPS = ['house', 'tree', 'pine', 'bush', 'hedge', 'rock', 'lamp', 'fence', 'crate', 'barrel', 'table', 'chair', 'sign', 'tower', 'boat', 'car', 'cart', 'banner', 'warship', 'cargoship', 'submarine', 'periscope', 'torpedo', 'buoy', 'anchor', 'custom'] as const
+export const CARTOON_PROPS = ['house', 'tree', 'pine', 'palm', 'bush', 'hedge', 'rock', 'lamp', 'fence', 'crate', 'barrel', 'table', 'chair', 'bench', 'sign', 'tower', 'boat', 'car', 'cart', 'foodcart', 'stall', 'motorbike', 'bicycle', 'banner', 'warship', 'cargoship', 'submarine', 'periscope', 'torpedo', 'buoy', 'anchor', 'desk', 'cubicle', 'officechair', 'plant', 'screen', 'reception', 'dispenser', 'meetingtable', 'custom'] as const
 /** Paint over a prop's body colour: dazzle is the zig-zag camouflage of First World War ships. */
 export const CARTOON_PATTERNS = ['none', 'dazzle', 'stripes', 'dots'] as const
 export const CARTOON_SHAPES = ['box', 'cylinder', 'cone', 'sphere'] as const
 
 export type CartoonSetting = (typeof CARTOON_SETTINGS)[number]
+export type CartoonRegion = (typeof CARTOON_REGIONS)[number]
+export type CartoonWeather = (typeof CARTOON_WEATHERS)[number]
+export type CartoonDressing = (typeof CARTOON_DRESSING)[number]
 export type CartoonLight = (typeof CARTOON_LIGHTS)[number]
 export type CartoonFraming = (typeof CARTOON_FRAMINGS)[number]
 export type CartoonMove = (typeof CARTOON_MOVES)[number]
@@ -49,6 +75,11 @@ export type CartoonPropKind = (typeof CARTOON_PROPS)[number]
 export type CartoonShape = (typeof CARTOON_SHAPES)[number]
 export type CartoonEase = (typeof CARTOON_EASES)[number]
 export type CartoonPattern = (typeof CARTOON_PATTERNS)[number]
+export type CartoonOutfit = (typeof CARTOON_OUTFITS)[number]
+export type CartoonCloth = (typeof CARTOON_CLOTHS)[number]
+export type CartoonFigure = (typeof CARTOON_FIGURES)[number]
+export const CARTOON_LABEL_STYLES = ['callout', 'tag'] as const
+export type CartoonLabelStyle = (typeof CARTOON_LABEL_STYLES)[number]
 
 export interface CartoonCharacter {
   id: string
@@ -65,6 +96,23 @@ export interface CartoonCharacter {
   dress: string
   /** Moustache colour; empty for none. */
   moustache: string
+  /** Beard colour; empty for none. */
+  beard: string
+  glasses: boolean
+  /**
+   * Seed of the head shape and proportions, set by the app per project so two stories never share the same faces. 0 in
+   * casts saved before it existed, which keep the old per-actor shapes.
+   */
+  face: number
+  /** Clothes for the role; absent in casts made before outfits existed, which read as plain. */
+  outfit?: CartoonOutfit
+  cloth?: CartoonCloth
+  /** Second colour of the outfit: the print, the guard's shirt under the vest, the tie. */
+  clothColor?: string
+  /** An ID card on a lanyard, with the character's name on it. */
+  lanyard?: boolean
+  /** Set by the app from the project's look, never by the model. */
+  figure?: CartoonFigure
 }
 
 export interface CartoonPart {
@@ -110,6 +158,14 @@ export interface CartoonSet {
   /** Filled in around the action by the engine; false leaves only the props below. */
   scenery: boolean
   props: CartoonProp[]
+  region: CartoonRegion
+  weather: CartoonWeather
+  dressing: CartoonDressing[]
+  /**
+   * Seed of the scenery (which houses, colours, where the trees stand), set by the app per project and place, so the
+   * same place looks the same in every clip of one story and different in the next story. 0 in plans made before it.
+   */
+  variant: number
 }
 
 export interface CartoonFaceCue {
@@ -134,6 +190,8 @@ export interface CartoonActor {
   tilt: number
   hold: CartoonHold
   faces: CartoonFaceCue[]
+  /** Clothes for this shot only (a T-shirt at home, the uniform at work); 'same' keeps the cast's. */
+  outfit?: CartoonOutfit | 'same'
 }
 
 export interface CartoonCrowd {
@@ -209,6 +267,11 @@ export interface CartoonLabel {
   at: number
   /** Where on the target the pointer lands, as a share of its height: 0 bottom, 0.5 middle, 1 top. */
   y: number
+  /**
+   * callout is a dark pill with a leader line; tag is a gold tag hanging on a string over a person's head (a salary, a
+   * price, a role), sized with distance like a thing in the scene. Absent in plans made before tags: callout.
+   */
+  style?: CartoonLabelStyle
 }
 
 export interface CartoonShot {
@@ -267,6 +330,9 @@ export interface CartoonDraft {
   stale?: boolean
   /** How the narration lines were timed: measured from the voice, or estimated until a voice exists. Never saved. */
   timing?: string
+  /** The storytelling camera preset the scene was directed with, and why it was chosen. */
+  preset?: string
+  presetReason?: string
 }
 
 /** A hand-picked camera for one shot, from the shot list. */
@@ -299,6 +365,9 @@ const items = (v: unknown, max: number): Record<string, unknown>[] =>
 
 function readCharacter(raw: Record<string, unknown>, i: number): CartoonCharacter {
   return {
+    beard: optionalColor(raw.beard),
+    glasses: raw.glasses === true,
+    face: Math.round(num(raw.face, 0, 9999, 0)),
     id: id(raw.id) || `tokoh${i + 1}`,
     name: text(raw.name, 60),
     build: pick(raw.build, CARTOON_BUILDS, 'adult'),
@@ -309,7 +378,12 @@ function readCharacter(raw: Record<string, unknown>, i: number): CartoonCharacte
     hat: pick(raw.hat, CARTOON_HATS, 'hair'),
     hatColor: color(raw.hatColor, '#3a2a20'),
     dress: optionalColor(raw.dress),
-    moustache: optionalColor(raw.moustache)
+    moustache: optionalColor(raw.moustache),
+    outfit: pick(raw.outfit, CARTOON_OUTFITS, 'plain'),
+    cloth: pick(raw.cloth, CARTOON_CLOTHS, 'none'),
+    clothColor: color(raw.clothColor, '#f4f1ea'),
+    lanyard: raw.lanyard === true,
+    figure: pick(raw.figure, CARTOON_FIGURES, 'bean')
   }
 }
 
@@ -360,7 +434,8 @@ function readActor(raw: Record<string, unknown>, start: number, end: number): Ca
     hold: pick(raw.hold, CARTOON_HOLDS, 'none'),
     faces: items(raw.faces, 12)
       .map((f) => ({ at: num(f.at, start, end, start), expr: pick(f.expr, CARTOON_EXPRESSIONS, 'neutral') }))
-      .sort((a, b) => a.at - b.at)
+      .sort((a, b) => a.at - b.at),
+    outfit: pick(raw.outfit, [...CARTOON_OUTFITS, 'same'] as const, 'same')
   }
 }
 
@@ -385,6 +460,9 @@ function readShots(raw: unknown, duration: number, sets: CartoonSet[], cast: Car
     const viewProp = set.props.some((p) => p.id === subject)
     // An arrow or callout on someone not in the shot would point at empty space, so it falls back to the subject.
     const targetOf = (v: unknown): string => { const t = id(v); return t && named.has(t) ? t : '' }
+    standClear(actors, set.props)
+    const lookedPast = over && over !== subject ? actors.find((a) => a.id === over) : undefined
+    if (lookedPast) faceSubject(lookedPast, subject, actors, set.props)
     return {
       start,
       end,
@@ -425,13 +503,96 @@ function readShots(raw: unknown, duration: number, sets: CartoonSet[], cast: Car
         const dir = pick(a.dir, CARTOON_ARROW_DIRS, 'up')
         return { target: targetOf(a.target), dir, label: text(a.label, 28), color: color(a.color, ARROW_COLOR[dir]), at: num(a.at, start, end, start), size: num(a.size, 0.3, 3, 1) }
       }),
-      labels: items(s.labels, 4).flatMap((l) => {
-        const words = text(l.text, 32)
-        return words ? [{ target: targetOf(l.target), text: words, at: num(l.at, start, end, start), y: num(l.y, 0, 1, 0.5) }] : []
-      }),
+      labels: items(s.labels, 10).flatMap((l) => {
+        const words = text(l.text, 32), target = targetOf(l.target)
+        // A tag hangs over a person; on a prop or on nothing it reads better as an ordinary callout.
+        const style = pick(l.style, CARTOON_LABEL_STYLES, 'callout') === 'tag' && actors.some((a) => a.id === target) ? 'tag' as const : 'callout' as const
+        return words ? [{ target, text: words, at: num(l.at, start, end, start), y: num(l.y, 0, 1, 0.5), style }] : []
+      }).filter((l, k, all) => l.style === 'tag' ? all.findIndex((o) => o.style === 'tag' && o.target === l.target) === k : all.filter((o, j) => o.style !== 'tag' && j < k).length < 4),
       reason: text(s.reason, 200)
     }
   })
+}
+
+/**
+ * Footprint of each built-in prop at scale 1 around its own base: half width (x), half depth (z), bottom and top. The
+ * engine frames and clears the lens with it; the plan reader keeps people out of it.
+ */
+export const CARTOON_PROP_BOX: Record<string, [number, number, number, number]> = {
+  house: [4.2, 3.8, 0, 9], tree: [2, 2, 0, 7], pine: [1.6, 1.6, 0, 8], palm: [1.8, 1.8, 0, 7.6], bush: [0.9, 0.9, 0, 1.4], hedge: [1.6, 0.6, 0, 1.4], rock: [1, 0.8, 0, 1.4],
+  lamp: [0.32, 0.32, 0, 4.8], fence: [3.1, 0.1, 0, 1.1], crate: [0.5, 0.5, 0, 0.95], barrel: [0.4, 0.4, 0, 1], table: [0.9, 0.5, 0, 0.92], chair: [0.3, 0.3, 0, 1.2],
+  bench: [0.95, 0.3, 0, 0.9], sign: [1, 0.1, 0, 2.3], tower: [3.1, 3.1, 0, 18.2], boat: [0.9, 3.2, 0, 4.5], car: [0.9, 2, 0, 1.6], cart: [0.78, 1.15, 0, 1.05],
+  foodcart: [1, 0.45, 0, 2.3], stall: [1.4, 0.85, 0, 2.5], motorbike: [0.95, 0.3, 0, 1.15], bicycle: [0.85, 0.15, 0, 1], banner: [2.1, 0.1, 0, 3.3],
+  warship: [2.3, 14, -1.2, 9.8], cargoship: [2.8, 16, -1.2, 10.3], submarine: [11.6, 1.2, 0, 6.3], periscope: [0.35, 0.36, 0, 3.6], torpedo: [3.6, 0.3, 0.7, 1.3],
+  buoy: [0.6, 0.6, 0, 2.5], anchor: [1.2, 0.2, 0, 3.9],
+  desk: [0.75, 0.4, 0, 1.3], cubicle: [0.95, 0.5, 0, 1.4], officechair: [0.32, 0.32, 0, 1.1], plant: [0.35, 0.35, 0, 1.3], screen: [0.85, 0.25, 0, 1.75],
+  reception: [1.35, 0.45, 0, 1.15], dispenser: [0.2, 0.2, 0, 1.35], meetingtable: [2.15, 0.75, 0, 0.8]
+}
+
+/** A prop's box in its own frame (before yaw and scale), from its kind or its parts. */
+export function cartoonPropBox(prop: Pick<CartoonProp, 'kind' | 'parts'>): { cx: number; cz: number; hx: number; hz: number; y0: number; y1: number } {
+  if (prop.kind === 'custom' && prop.parts.length) {
+    const x0 = Math.min(...prop.parts.map((p) => p.x - p.w / 2)), x1 = Math.max(...prop.parts.map((p) => p.x + p.w / 2))
+    const z0 = Math.min(...prop.parts.map((p) => p.z - p.d / 2)), z1 = Math.max(...prop.parts.map((p) => p.z + p.d / 2))
+    return { cx: (x0 + x1) / 2, cz: (z0 + z1) / 2, hx: (x1 - x0) / 2, hz: (z1 - z0) / 2, y0: Math.min(...prop.parts.map((p) => p.y - p.h / 2)), y1: Math.max(...prop.parts.map((p) => p.y + p.h / 2)) }
+  }
+  const [hx, hz, y0, y1] = CARTOON_PROP_BOX[prop.kind] ?? [0.75, 0.75, 0, 1.5]
+  return { cx: 0, cz: 0, hx, hz, y0, y1 }
+}
+
+/** Only a trunk or a post is in the way of someone standing under a tree, a lamp or a sign; not the canopy. */
+const STAND_BOX: Partial<Record<CartoonPropKind, number>> = { tree: 0.45, pine: 0.4, palm: 0.35, lamp: 0.25, sign: 0.25 }
+/** Room kept between a person and the prop they stand by, so the flat figure never cuts into it. */
+const STAND_GAP = 0.35
+
+/**
+ * Moves anyone standing inside a prop to its nearest side. A model often puts a seller "at" the cart's middle, which
+ * drew a head floating over a box: the body was inside it. Walks keep their line; only the two ends move.
+ */
+function standClear(actors: CartoonActor[], props: CartoonProp[]): void {
+  const solid = props.filter((p) => {
+    const b = cartoonPropBox(p), bottom = (p.y ?? 0) + b.y0 * p.scale, top = (p.y ?? 0) + b.y1 * p.scale
+    // Something floating overhead or lying flat on the ground is no obstacle to stand on or under.
+    return bottom < 1.6 && top > 0.25 && !['warship', 'cargoship', 'submarine'].includes(p.kind)
+  })
+  const clear = (x: number, z: number): [number, number] => {
+    for (const p of solid) {
+      const b = cartoonPropBox(p), trunk = STAND_BOX[p.kind]
+      const hx = (trunk ?? b.hx) * p.scale + STAND_GAP, hz = (trunk ?? b.hz) * p.scale + STAND_GAP
+      const yaw = (p.yaw * Math.PI) / 180, c = Math.cos(yaw), s = Math.sin(yaw)
+      const ox = trunk ? 0 : b.cx * p.scale, oz = trunk ? 0 : b.cz * p.scale
+      // Into the prop's own frame (yaw turns +z toward +x).
+      const dx = x - p.x, dz = z - p.z, lx = dx * c - dz * s - ox, lz = dx * s + dz * c - oz
+      if (Math.abs(lx) >= hx || Math.abs(lz) >= hz) continue
+      // Out through the nearest side. Someone in the middle of a food cart or a stall is its seller and goes behind the
+      // counter (-z); anywhere else they step toward the camera side (+z).
+      const outX = hx - Math.abs(lx), outZ = hz - Math.abs(lz)
+      const back = lz < 0 || (lz === 0 && (p.kind === 'foodcart' || p.kind === 'stall'))
+      const nx = outX < outZ ? (lx < 0 ? -hx : hx) : lx, nz = outX < outZ ? lz : (back ? -hz : hz)
+      const wx = nx + ox, wz = nz + oz
+      x = p.x + wx * c + wz * s
+      z = p.z - wx * s + wz * c
+    }
+    return [x, z]
+  }
+  for (const a of actors) {
+    const moves = a.toX !== a.x || a.toZ !== a.z
+    ;[a.x, a.z] = clear(a.x, a.z)
+    if (moves) [a.toX, a.toZ] = clear(a.toX, a.toZ)
+    else { a.toX = a.x; a.toZ = a.z }
+  }
+}
+
+/**
+ * Over the shoulder needs the near actor's back to the lens. A model often left them facing the camera, which put a
+ * huge face in the corner of the frame instead of a soft shoulder.
+ */
+function faceSubject(near: CartoonActor, subject: string, actors: CartoonActor[], props: CartoonProp[]): void {
+  const target = actors.find((a) => a.id === subject) ?? props.find((p) => p.id === subject)
+  const tx = target ? target.x : actors.filter((a) => a !== near).reduce((n, a, _i, all) => n + a.x / all.length, 0)
+  const tz = target ? target.z : actors.filter((a) => a !== near).reduce((n, a, _i, all) => n + a.z / all.length, 0)
+  if (Math.hypot(tx - near.x, tz - near.z) < 0.5) return
+  near.facing = Math.round((Math.atan2(tx - near.x, tz - near.z) * 180) / Math.PI)
 }
 
 /** Up reads as lift or buoyancy, down as weight: the colours people already know from physics diagrams. */
@@ -490,7 +651,11 @@ export function readCartoonPlan(value: unknown, duration: number): CartoonPlan {
     id: id(s.id) || `tempat${i + 1}`,
     setting: pick(s.setting, CARTOON_SETTINGS, 'town'),
     scenery: s.scenery !== false,
-    props: items(s.props, MAX_PROPS).map(readProp)
+    props: items(s.props, MAX_PROPS).map(readProp),
+    region: pick(s.region, CARTOON_REGIONS, 'european'),
+    weather: pick(s.weather, CARTOON_WEATHERS, 'clear'),
+    dressing: (Array.isArray(s.dressing) ? s.dressing : []).filter((d, k, all): d is CartoonDressing => CARTOON_DRESSING.includes(d as CartoonDressing) && all.indexOf(d) === k).slice(0, 5),
+    variant: Math.round(num(s.variant, 0, 9999, 0))
   }))
   if (!sets.length) throw new Error('AI belum menyusun tempat untuk adegan ini. Coba lagi.')
   const shots = readShots(raw.shots, seconds, sets, cast)
@@ -528,7 +693,8 @@ const arrayOf = (of: object): object => ({ type: 'array', items: of })
 
 const CHARACTER_SCHEMA = object({
   id: STRING, name: STRING, build: enumOf(CARTOON_BUILDS), jacket: STRING, pants: STRING, boots: STRING, skin: STRING,
-  hat: enumOf(CARTOON_HATS), hatColor: STRING, dress: STRING, moustache: STRING
+  hat: enumOf(CARTOON_HATS), hatColor: STRING, dress: STRING, moustache: STRING, beard: STRING, glasses: { type: 'boolean' },
+  outfit: enumOf(CARTOON_OUTFITS), cloth: enumOf(CARTOON_CLOTHS), clothColor: STRING, lanyard: { type: 'boolean' }
 })
 
 const PROP_SCHEMA = object({
@@ -542,7 +708,8 @@ const SHOT_SCHEMA = object({
   actors: arrayOf(object({
     id: STRING, x: NUMBER, z: NUMBER, toX: NUMBER, toZ: NUMBER, moveStart: NUMBER, moveEnd: NUMBER, facing: NUMBER, mode: enumOf(CARTOON_MODES),
     tilt: NUMBER, hold: enumOf(CARTOON_HOLDS),
-    faces: arrayOf(object({ at: NUMBER, expr: enumOf(CARTOON_EXPRESSIONS) }))
+    faces: arrayOf(object({ at: NUMBER, expr: enumOf(CARTOON_EXPRESSIONS) })),
+    outfit: enumOf([...CARTOON_OUTFITS, 'same'])
   })),
   crowds: arrayOf(object({ count: NUMBER, x: NUMBER, z: NUMBER, radius: NUMBER, mode: enumOf(CARTOON_MODES), expr: enumOf(CARTOON_EXPRESSIONS) })),
   fx: arrayOf(object({ kind: enumOf(CARTOON_FX), at: NUMBER, target: STRING, x: NUMBER, y: NUMBER, z: NUMBER, size: NUMBER })),
@@ -554,14 +721,17 @@ const SHOT_SCHEMA = object({
   })),
   move: enumOf(CARTOON_MOVES), view: enumOf(CARTOON_VIEWS), viewAt: NUMBER,
   arrows: arrayOf(object({ target: STRING, dir: enumOf(CARTOON_ARROW_DIRS), label: STRING, color: STRING, at: NUMBER, size: NUMBER })),
-  labels: arrayOf(object({ target: STRING, text: STRING, at: NUMBER, y: NUMBER })),
+  labels: arrayOf(object({ target: STRING, text: STRING, at: NUMBER, y: NUMBER, style: enumOf(CARTOON_LABEL_STYLES) })),
   reason: STRING
 })
 
 export const CARTOON_PLAN_SCHEMA = object({
   title: STRING,
   cast: arrayOf(CHARACTER_SCHEMA),
-  sets: arrayOf(object({ id: STRING, setting: enumOf(CARTOON_SETTINGS), scenery: { type: 'boolean' }, props: arrayOf(PROP_SCHEMA) })),
+  sets: arrayOf(object({
+    id: STRING, setting: enumOf(CARTOON_SETTINGS), region: enumOf(CARTOON_REGIONS), weather: enumOf(CARTOON_WEATHERS), dressing: arrayOf(enumOf(CARTOON_DRESSING)),
+    scenery: { type: 'boolean' }, props: arrayOf(PROP_SCHEMA)
+  })),
   shots: arrayOf(SHOT_SCHEMA)
 })
 
@@ -570,6 +740,18 @@ export const CLASSIC_SKIN = '#fbf8f2'
 
 /** Extra direction for the classic look: punchier camera, attitude and period props. */
 export const CARTOON_CLASSIC_RULES = 'Classic look: the app paints every face white, so ignore skin. Direct like a punchy history cartoon: mostly closeup, medium and low framings, a dutch roll of 4 to 8 degrees on drama, punch true on jokes, a hat or distinct hair on almost every character, one character leaning with attitude on the beat that is about them (tilt 8 to 15; everyone else 0) and carrying period props (cane, moneybag, suitcase, paper), golden light for warm or greedy moments, and a banner or sign whenever the story has a slogan, a price or a rule.'
+
+/**
+ * Extra direction for the everyday look (round white heads, real clothes, Indonesian workplaces): the camera, acting and
+ * tags of the office-life shorts it is modelled on.
+ */
+export const CARTOON_DAILY_RULES = [
+  'Everyday look: the app draws every character with a big white round head on a small body with stick legs, so ignore skin. Give each person an outfit for their role (outfit, cloth, clothColor, lanyard) and a distinct hair or hat: spiky or hair for young men, bald with side hair for older men, hijab, bun or longhair for women, security cap for a guard, helmet on a site.',
+  'Offices: setting office for the work floor (cubicles, monitors), lobby for arriving and leaving, meeting for meetings with the boss. Put a desk or table prop near anyone who works, and give them a hold: phone, laptop, folder, paper or cup.',
+  'Camera: like office-life shorts. Mostly closeup and medium at eye level, facing the person (angle -25 to 25), each with move push or hold; a wide or high establishing shot whenever the story enters a new place; over the shoulder for two people talking; a 3 to 4 shot cut rhythm of 1.2 to 2.5 seconds.',
+  'Acting: every person in frame gets their own faces track that changes on the beat that concerns them (2 to 4 changes per shot): smile or grin when proud, smug when bragging, nervous or shy when caught, shock on a reveal, sad or cry when hurt, laugh at a joke. The listener reacts too, not only the speaker.',
+  'Tags: whenever the narration names an amount, a salary, a price or a role for a person, add a label with style tag on that person, at the word, with the short text exactly as people write it ("8,5 JT", "Rp 3 M", "UANG MAKAN", "BOS"). Keep the same tag on the same person in every later shot they appear in, from the shot start.'
+].join(' ')
 
 /** The storytelling formula of this format, measured on short animated stories. Facts still come from the research step. */
 export const CARTOON_SCRIPT_RULES = [
