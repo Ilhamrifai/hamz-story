@@ -389,7 +389,7 @@ export class Stage {
     return Array.from({ length: crowd.count }, (_, i) => {
       const seed = n * 100 + i + 40
       const a = hash(seed, 1) * Math.PI * 2, d = Math.sqrt(hash(seed, 2)) * crowd.radius
-      const outfit = roundSkin ? (['office', 'lobby', 'meeting'].includes(setting ?? '') ? officeFolk(seed, roundSkin) : { ...folk(seed, region), figure: 'round' as const, skin: roundSkin }) : folk(seed, region)
+      const outfit = roundSkin ? (['office', 'lobby', 'meeting', 'bossroom', 'pantry', 'parking'].includes(setting ?? '') ? officeFolk(seed, roundSkin) : { ...folk(seed, region), figure: 'round' as const, skin: roundSkin }) : folk(seed, region)
       return {
         index: seed, outfit, outfitKey: roundSkin ? `rfolk${setting}${seed}` : region === 'european' ? `folk${seed % 12}` : `folk${region}${seed}`,
         x: crowd.x + Math.cos(a) * d, z: crowd.z + Math.sin(a) * d, dx: 0, dz: 1, moving: crowd.mode === 'march' || crowd.mode === 'walk', mode: crowd.mode,

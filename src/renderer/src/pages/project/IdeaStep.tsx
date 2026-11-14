@@ -25,6 +25,7 @@ import { ResearchPanel } from './ResearchPanel'
 import { VideoReferencePanel } from './VideoReferencePanel'
 import { ExplainerOptions } from './ExplainerOptions'
 import { HikmahOptions } from './HikmahOptions'
+import { CartoonRosterPanel } from './CartoonRosterPanel'
 import { CARTOON_SCENE_SEC } from '@shared/cartoon'
 import { STORY_PRESETS, STORY_PRESET_INFO } from '@shared/cinematic'
 import { COOKING_DURATIONS, COOKING_SCENES, cookingScene, cookingSegmentCount, cookingSegmentSec } from '@shared/cooking'
@@ -38,7 +39,7 @@ import { HIKMAH_DURATIONS, projectHadith, hadithReference } from '@shared/hadith
 const CARTOON_LOOKS = [
   { id: 'standard', label: 'Biasa', hint: 'Tokoh kartun berwarna kulit dengan baju polos.' },
   { id: 'classic', label: 'Klasik', hint: 'Wajah putih bulat, kamera lebih dramatis, tokoh berpose dan membawa barang, spanduk slogan, dan caption satu kata. Tokohnya tetap ciptaan sendiri.' },
-  { id: 'daily', label: 'Keseharian', hint: 'Kepala bulat putih besar, baju sesuai peran (kemeja, batik, jas, seragam satpam, ojol, dokter), tanda pengenal, kantor, lobi, dan ruang rapat, tag emas di atas kepala untuk gaji atau harga, serta ekspresi tiap tokoh di setiap ketukan.' }
+  { id: 'daily', label: 'Keseharian', hint: 'Kepala bulat putih besar, baju sesuai peran (kemeja, batik, jas, seragam satpam, ojol, dokter), tanda pengenal, kantor, lobi, dan ruang rapat, ruang bos, pantry, kamar kos, parkiran, tag emas di atas kepala untuk gaji atau harga, serta ekspresi tiap tokoh di setiap ketukan.' }
 ] as const
 
 /** One sample plays at a time, from the list rows or the button beside the picker. */
@@ -336,6 +337,7 @@ export function IdeaStep() {
                   </div>
                   {project.editor.cartoon?.camera && project.editor.cartoon.camera !== 'auto' && <span className="text-[13px] text-muted">{STORY_PRESET_INFO[project.editor.cartoon.camera].hint}</span>}
                 </div>
+                <CartoonRosterPanel look={project.editor.cartoon?.look ?? 'standard'} disabled={busy} />
               </div>
               : hikmah
               ? <div className="flex flex-col gap-3 rounded-2xl border border-line bg-surface p-4 text-sm leading-relaxed text-ink-2">

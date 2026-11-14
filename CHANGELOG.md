@@ -8,6 +8,28 @@ Cara menaikkan versi ada di [docs/pengembangan.md](docs/pengembangan.md#versi-da
 
 ## [Belum dirilis]
 
+### Ditambahkan
+- **Pemeran & tempat untuk Motion kartun 3D.** Panel baru di langkah Ide, di bawah gaya kamera.
+  - Pilih tempat yang boleh dipakai, maksimal 8. Kalau kosong, AI tetap memilih sendiri.
+  - Rancang tokoh sendiri:
+    - nama dan perannya di cerita;
+    - baju, motif, rambut atau topi, dan badan;
+    - warna baju, motif, rambut, dan celana atau rok;
+    - tanda pengenal, kacamata, kumis, dan jenggot.
+  - Pratinjau tiap tokoh tampil dalam gaya tokoh proyek.
+  - AI menyusun setiap adegan sesuai narasi memakai tokoh dan tempat itu. Tempat di luar pilihan dipindah ke tempat pertama
+    yang dipilih.
+  - Bisa disimpan ke **Pustaka** untuk video berikutnya, atau diekspor dan diimpor sebagai file JSON.
+- **Empat tempat baru:**
+  - **ruang bos**: meja besar, kursi kulit, jendela kota, rak buku, sofa, papan DIREKTUR;
+  - **pantry**: meja dapur dengan mesin kopi, kulkas, dispenser, meja kopi, catatan "cuci gelasmu";
+  - **kamar kos / rumah**: kasur, lemari, kipas angin, jendela atap tetangga, kalender gajian;
+  - **parkiran kantor**: gedung kantor, deretan motor, pos satpam dengan palang.
+  - Perabot barunya juga bisa dipakai di rencana adegan.
+
+### Diperbaiki
+- Langit-langit ruangan di Motion kartun 3D tidak lagi hitam, juga saat kamera lebar berdiri di luar dinding keempat.
+
 ### Diubah
 - **Motion kartun 3D tidak lagi selalu di jalan kota Eropa yang sama.** AI memilih wilayah tiap tempat dari cerita
   (Nusantara, Timur Tengah, Asia Timur, modern, Eropa), cuacanya (cerah, mendung, berkabut, hujan), dan isi pinggir jalannya.

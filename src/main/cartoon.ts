@@ -6,8 +6,8 @@ import {
   CARTOON_CLASSIC_RULES,
   CARTOON_DAILY_RULES,
   CLASSIC_SKIN,
-  CARTOON_FRAMINGS, CARTOON_FX, CARTOON_MAX_SECONDS, CARTOON_MOVES, CARTOON_PLAN_SCHEMA, CARTOON_SETTINGS, CARTOON_VIEWS, readCartoonPlan, retimeCartoonPlan,
-  type CartoonCharacter, type CartoonDraft, type CartoonPlan, type CartoonSet, type CartoonShotCamera
+  CARTOON_FRAMINGS, CARTOON_FX, CARTOON_MAX_SECONDS, CARTOON_MOVES, CARTOON_PLAN_SCHEMA, CARTOON_SETTINGS, CARTOON_VIEWS, readCartoonPlan, readCartoonRoster, retimeCartoonPlan,
+  type CartoonCharacter, type CartoonRoster, type CartoonRosterPerson, type CartoonDraft, type CartoonPlan, type CartoonSet, type CartoonShotCamera
 } from '@shared/cartoon'
 import { STORY_PRESET_INFO, autoCamera, cameraHints, directPlan, presetReason, type StorySpan } from '@shared/cinematic'
 import { LANGUAGES } from '@shared/models'
@@ -106,6 +106,33 @@ function saveCast(projectId: string, plan: CartoonPlan): void {
   if (added.length) writeAtomic(assetAbsPath(projectId, CAST_FILE), [...known, ...added])
 }
 
+/** The drawable part of a person the user designed; their role only goes to the model as words. */
+function characterOf(person: CartoonRosterPerson): CartoonCharacter {
+  const { role, ...character } = person
+  void role
+  return character
+}
+
+/** What a roster file holds: a marker so a random JSON is refused, the name it was saved under, places and people. */
+export function cartoonRosterFile(name: string, roster: unknown): string {
+  const clean = readCartoonRoster(roster)
+  return JSON.stringify({ kind: 'bang-story-cartoon-roster', version: 1, name: String(name ?? '').trim().slice(0, 60), ...clean }, null, 2)
+}
+
+export function readCartoonRosterFile(text: string): { name: string; roster: CartoonRoster } {
+  let raw: unknown
+  try {
+    raw = JSON.parse(text)
+  } catch {
+    throw new Error('File ini bukan file pemeran & tempat yang valid.')
+  }
+  const value = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>
+  if (value.kind !== 'bang-story-cartoon-roster') throw new Error('File ini bukan file pemeran & tempat dari Bang Story.')
+  const roster = readCartoonRoster(value)
+  if (!roster.places.length && !roster.cast.length) throw new Error('File ini tidak berisi tempat atau tokoh.')
+  return { name: typeof value.name === 'string' ? value.name.trim().slice(0, 60) : '', roster }
+}
+
 /** Shot timing and actor marks are kept apart from the words, so a new voice take can reuse the plan. */
 export function getCartoonDraft(clipId: string, shotId: string | null = null): CartoonDraft | null {
   const clip = getClip(clipId), project = getProject(clip.projectId)
@@ -127,12 +154,12 @@ export function getCartoonDraft(clipId: string, shotId: string | null = null): C
 
 const PLAN_RULES = [
   'You direct a short animated story scene. Flat 2D cartoon characters stand in a colourful 3D world with black ink outlines. Return the plan as JSON; you write no code.',
-  `Settings: ${CARTOON_SETTINGS.join(', ')}. In "seaside" the land stops at x = 6, so keep actors at x below 5. "room" is 16 m wide with walls at x and z = plus or minus 8. "office" is an open-plan office floor (walls at x = plus or minus 9, z = -10 and 7; a lift and a clock on the back wall, rows of cubicles behind the action, windows on the right), "lobby" a ground-floor lobby (a glass front to the street with SELAMAT DATANG over it at z = -11, a round rug at the middle, a reception desk at the left), "meeting" a meeting room high over the city (walls at x = plus or minus 6, a report on a big screen at z = -7, a long table at z = -3.6 with chairs behind it, glass and the city on the right); keep people between x -5 and 5 and z -2 and 4 in these. "town" is a street of houses, "village" houses spread among yards and trees along a lane, "market" a lane lined with stalls and shops.`,
+  `Settings: ${CARTOON_SETTINGS.join(', ')}. In "seaside" the land stops at x = 6, so keep actors at x below 5. "room" is 16 m wide with walls at x and z = plus or minus 8. "office" is an open-plan office floor (walls at x = plus or minus 9, z = -10 and 7; a lift and a clock on the back wall, rows of cubicles behind the action, windows on the right), "lobby" a ground-floor lobby (a glass front to the street with SELAMAT DATANG over it at z = -11, a round rug at the middle, a reception desk at the left), "meeting" a meeting room high over the city (walls at x = plus or minus 6, a report on a big screen at z = -7, a long table at z = -3.6 with chairs behind it, glass and the city on the right), "bossroom" the boss's own office (walls at x = plus or minus 7, z = -8 and 5; the city through a window on the back wall, a big desk at z = -4.2 with a leather chair behind it, so a boss at the desk sits at x 0, z -5.1; bookshelves on the left, a sofa on the right), "pantry" the office pantry (walls at x = plus or minus 6, z = -6 and 5; a counter with a coffee machine, a fridge and a dispenser along the back wall, a small table at x 3.6, z 2.4), "bedroom" a small rented room, a kamar kos or a room at home (walls at x = plus or minus 4.5, z = -5 and 4; a bed against the back wall on the left, a wardrobe, a fan, a window to the neighbours' roofs, a payday calendar); keep people between x -5 and 5 and z -2 and 4 in these (x -3 to 3 in bedroom). "parking" is the car park in front of the office tower, open to the sky: the tower far back, rows of motorbikes at z = -9.4, a guard post at x -5.5, z -4.5. "town" is a street of houses, "village" houses spread among yards and trees along a lane, "market" a lane lined with stalls and shops.`,
   'World: every set chooses region from where the story happens and its culture, never by habit: nusantara for Indonesian or Malay places and names (kampung houses with tile roofs and verandas, shophouses, warung, coconut palms, banana plants, power poles, motorbikes), middleeast for Arab lands and desert towns (flat-roof houses with arches, date palms), eastasia for China, Japan or Korea (curved dark roofs, red lanterns), modern for present-day suburbs and offices, european only for European towns. weather: clear by default, cloudy for sad, worried or uncertain stretches, mist for mystery or early morning, rain for sorrow or a storm the story names; keep it within a beat. dressing adds up to 5 things along the edges of the set that this place would really have (stalls, palms, banana, poles, motorbikes, bicycles, lanterns, flags, benches, pots, carts). existingPlaces lists places earlier clips of this story used: when the story returns to one, reuse its setting, region and dressing so it reads as the same place.',
   'Space: the action happens in x and z from -8 to 8 (metres). The engine fills the surroundings when scenery is true and keeps them out of the camera\'s way. A person is about 1.7 m tall.',
   'railway: a straight track runs along z through x = 0 with rails at x = -0.72 and 0.72; stand beside it at x beyond 1.2, or walk along it. station: the same track with a stone platform from x = 2 to 14 under an arched iron roof; people wait on the platform, trains are custom props on the track.',
   'ocean: open sea to the horizon; the water is the ground at y = 0, so ships float there and nobody stands on it. underwater: a sandy seabed with coral, weed and fish, the sea surface 22 m above; divers stand on the sand, a ship floating overhead is a warship or cargoship with y about 20, and a torpedo or submarine swims with y 2 to 12. deck: the deck of a big ship, 14 m wide along z, its top at y = 0 with rails at x = -6.8 and 6.8 and the sea 3 m below; people stand and walk on it.',
-  'Place props only where the story needs them. Ships and sea gear are built in, so never build them from parts: warship (grey, guns, funnels) and cargoship (stacked containers) are about 26 m long with the bow toward +z and the waterline at y = 0; submarine (about 20 m) and torpedo (about 6 m) lie along x with the nose toward +x, so turn them with yaw; periscope, buoy and anchor stand upright. Frame a ship wide or full, or aim insert at a small prop next to it: closer than full shows only a wall of hull. y lifts a prop off the ground. pattern paints the body colour: dazzle is the zig-zag camouflage of First World War ships, stripes and dots are simple repeats; on a custom prop it paints the parts whose colour equals the prop colour. Use kind "custom" with a few simple parts (box, cylinder, cone, sphere; x, y and z are the part centre relative to the prop base; w, h and d are its size) only for what is not in the list: a rocket, a bell, a bridge deck, a machine. Also built in, never built from parts: foodcart (a street food cart, 2 m wide along x, a low counter 0.95 m high with a small glass case and a roof on poles; the seller stands about 0.9 m behind it on its -z side facing +z, customers on its +z side), stall (a market stall with a striped awning, 2.6 m wide along x, open toward +z, the seller on its -z side), cart (a low hand cart along z, the handle toward +z), motorbike and bicycle (along x), bench (along x), palm (a coconut palm), and office furniture: desk (a desk with a monitor; the worker stands or sits about 0.8 m behind it on its -z side), cubicle (a desk inside a blue partition with sticky notes, the worker on its +z side), officechair, plant (a potted plant), screen (a TV on a stand), reception (a reception counter), dispenser (a water dispenser), meetingtable (a long meeting table along x).',
+  'Place props only where the story needs them. Ships and sea gear are built in, so never build them from parts: warship (grey, guns, funnels) and cargoship (stacked containers) are about 26 m long with the bow toward +z and the waterline at y = 0; submarine (about 20 m) and torpedo (about 6 m) lie along x with the nose toward +x, so turn them with yaw; periscope, buoy and anchor stand upright. Frame a ship wide or full, or aim insert at a small prop next to it: closer than full shows only a wall of hull. y lifts a prop off the ground. pattern paints the body colour: dazzle is the zig-zag camouflage of First World War ships, stripes and dots are simple repeats; on a custom prop it paints the parts whose colour equals the prop colour. Use kind "custom" with a few simple parts (box, cylinder, cone, sphere; x, y and z are the part centre relative to the prop base; w, h and d are its size) only for what is not in the list: a rocket, a bell, a bridge deck, a machine. Also built in, never built from parts: foodcart (a street food cart, 2 m wide along x, a low counter 0.95 m high with a small glass case and a roof on poles; the seller stands about 0.9 m behind it on its -z side facing +z, customers on its +z side), stall (a market stall with a striped awning, 2.6 m wide along x, open toward +z, the seller on its -z side), cart (a low hand cart along z, the handle toward +z), motorbike and bicycle (along x), bench (along x), palm (a coconut palm), and office furniture: desk (a desk with a monitor; the worker stands or sits about 0.8 m behind it on its -z side), cubicle (a desk inside a blue partition with sticky notes, the worker on its +z side), officechair, plant (a potted plant), screen (a TV on a stand), reception (a reception counter), dispenser (a water dispenser), meetingtable (a long meeting table along x), bossdesk (a wide dark desk with a gold name plate; the boss sits about 0.9 m behind it on its -z side), bookshelf, sofa (along x, its back at -z), counter (a kitchen counter with a coffee machine), fridge, bed (along z, the head at -z), wardrobe, fan (a standing fan), guardpost (a guard post with a barrier).',
   'Staging: nobody stands inside a prop; keep people at least 0.4 m outside its footprint. Leave a clear line from the camera to the subject\'s face: nobody else stands between them on the camera side unless they are the over actor, and a prop taller than the waist never stands between the camera and a face. Spread people in depth (z) as well as across (x), so a wide frame has a near, a middle and a far layer.',
   'Every sentence of narration is illustrated literally: the props carry the joke. When the narration stresses a number, year, name or place, show it once on a sign or banner in the world rather than nowhere. Never show text except on a "sign" prop (a small label, at most 4 words) or a "banner" prop (a big poster on two poles for a slogan, advert, price or rule, at most 8 words, placed at least 4 m behind the action so it reads as background), in the narration language.',
   'Shots: cover the whole duration. Roughly one shot per 2 to 5 seconds, each starting 0 to 3 frames before the word it illustrates, using narrationCues. Reuse the same set between shots unless the story changes place.',
@@ -181,7 +208,11 @@ export async function planCartoon(clipId: string, direction: string, shotId: str
   if (planning.has(key)) throw new Error('Adegan ini masih disusun. Tunggu sampai selesai.')
   planning.add(key)
   try {
-    const cast = savedCast(project.id)
+    // The people and places the user set in the Idea step come first: their look wins over anything saved before, and
+    // the model may not move the story to a place the user left out.
+    const roster = readCartoonRoster(project.editor?.cartoon?.roster)
+    const designed = roster.cast.map((p) => ({ ...characterOf(p), face: p.face || seedFrom(`${project.id}|${p.id}`) }))
+    const cast = [...designed, ...savedCast(project.id).filter((c) => !designed.some((d) => d.id === c.id))]
     const language = LANGUAGES.find((l) => l.code === project.language)?.english ?? 'Indonesian'
     const classic = project.editor?.cartoon?.look === 'classic'
     // The everyday look: round white heads, real clothes, office settings, tags over heads.
@@ -214,10 +245,19 @@ export async function planCartoon(clipId: string, direction: string, shotId: str
         signLanguage: language,
         direction,
         existingCharacters: cast,
-        castRule: cast.length ? 'Reuse existingCharacters with exactly the same id and colours whenever the same person appears. Add new ones only for new people.' : 'Design the characters; later scenes will reuse them.'
+        ...(roster.cast.length ? { userPeople: roster.cast.map(({ id, name, role }) => ({ id, name, role })) } : {}),
+        ...(roster.places.length ? { userPlaces: roster.places } : {}),
+        castRule: roster.cast.length
+          ? 'The user designed the people in userPeople for this video, and their looks are in existingCharacters. Cast them by their role with exactly the same id, name, outfit and colours. Add someone new only when the narration clearly needs a person none of them can be, and keep that one minor.'
+          : cast.length ? 'Reuse existingCharacters with exactly the same id and colours whenever the same person appears. Add new ones only for new people.' : 'Design the characters; later scenes will reuse them.',
+        ...(roster.places.length ? { placeRule: `Use only these settings: ${roster.places.join(', ')}. Pick the one that fits each moment of the narration.` } : {})
       })
     })
-    const plan = directPlan(placeSets(project.id, readCartoonPlan(answer, source.durationMs / 1000)))
+    const read = readCartoonPlan(answer, source.durationMs / 1000)
+    // A set the model put somewhere the user did not allow moves to the first allowed place.
+    const allowed = roster.places
+    const placed = allowed.length ? { ...read, sets: read.sets.map((s) => (allowed.includes(s.setting) ? s : { ...s, setting: allowed[0] })) } : read
+    const plan = directPlan(placeSets(project.id, placed))
     // A character the model reused by id keeps the saved look even if it drifted on the colours. A new one gets a head
     // shape of its own from the project, so the same id in another story is a different face.
     const kept = plan.cast.map((c) => cast.find((k) => k.id === c.id) ?? { ...c, face: c.face || seedFrom(`${project.id}|${c.id}`) })

@@ -848,6 +848,36 @@ Keputusannya:
   sampai 12 m dan memotret tutup gerobak dari atas.
 - **Semak latar depan dihapus.** Semak itu meniru referensi, tetapi di frame vertikal jadi gumpalan hijau di tengah gambar.
 
+## Motion kartun 3D: pemeran & tempat dari pengguna
+
+**Kenapa:** pengguna ingin menentukan sendiri tokoh dan ruangannya, misalnya kantor, ruang bos, dan kamar kos. Setelah itu
+AI tinggal menyusun adegan sesuai narasi.
+
+**Keputusan:**
+- **Disimpan per proyek** di `editor.cartoon.roster` (`CartoonRoster` di `shared/cartoon.ts`).
+  - Isinya tempat yang boleh dipakai dan tokoh. Tokoh berupa `CartoonCharacter` ditambah `role`.
+  - Semua sumber dibaca lewat `readCartoonRoster`, dengan batas yang sama seperti rencana adegan: proyek, pustaka, dan
+    file impor.
+- **Panel menyimpan draf mentah,** termasuk tokoh yang belum bernama, supaya mengetik tidak menghapus kartu. Saat
+  menyusun adegan, main hanya memakai tokoh yang bernama.
+- **Tokoh rancangan pengguna menang:**
+  - Di `planCartoon`, tokoh pengguna ditaruh di depan `existingCharacters` dan menimpa versi tersimpan dengan id yang sama.
+  - Wajahnya diberi seed dari proyek.
+  - Model mendapat `userPeople` (id, nama, peran) dan aturan untuk memerankan mereka sesuai peran.
+- **Tempat dibatasi dua kali.** Model diberi `placeRule`. Set yang tetap ditaruh di luar pilihan dipindah ke tempat
+  pertama yang dipilih sebelum `placeSets`, jadi render tidak pernah keluar dari pilihan pengguna.
+- **Pustaka ada di pengaturan aplikasi** (`cartoonRosters`), terpisah dari preset channel.
+  - Preset channel membawa `editor` ke proyek baru.
+  - `createProject` menimpa `cartoon` dengan format yang dipilih, jadi roster di preset channel akan hilang atau malah
+    mengubah format proyek.
+- **File impor punya penanda** `kind: 'bang-story-cartoon-roster'`. File di atas 512 KB ditolak sebelum dibaca.
+- **Tempat baru** ada di `cartoon/office.ts` dengan cara yang sama seperti kantor:
+  - `bossroom`, `pantry`, dan `bedroom` masuk `CARTOON_INDOOR`.
+  - `parking` di luar ruangan, dengan langit dan muka gedung bercat, tanpa bukit dan pemandangan wilayah.
+  - Meja dan kursi bos hanya dibuang kalau menutupi garis tengah kamera, karena bos memang duduk di belakangnya.
+- **Langit-langit memakai `MeshBasic`.** Matahari datang dari atas, jadi langit-langit yang diberi cahaya menghadap ke
+  arah lain dan jadi hitam. Bidangnya juga diperpanjang melewati dinding keempat untuk kamera lebar di luar ruangan.
+
 ## Motion kartun 3D: gaya Keseharian (kepala bulat, baju per peran, kantor, tag)
 
 **Kenapa:** pengguna ingin video seperti short tentang kehidupan kantor. Tokohnya berkepala bulat putih dengan baju yang

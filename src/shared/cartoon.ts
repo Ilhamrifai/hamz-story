@@ -1,9 +1,12 @@
 // A cartoon scene is data: the model never writes code for this engine, and every value is clamped here before it
 // reaches the renderer, so a bad answer costs a weak shot rather than a broken render.
 
-export const CARTOON_SETTINGS = ['town', 'village', 'market', 'countryside', 'forest', 'seaside', 'desert', 'snow', 'city', 'room', 'space', 'railway', 'station', 'ocean', 'underwater', 'deck', 'office', 'lobby', 'meeting'] as const
-/** Indoor workplaces: an open-plan floor of cubicles, the ground-floor lobby, a glass meeting room high over the city. */
-export const CARTOON_INDOOR: readonly CartoonSetting[] = ['room', 'office', 'lobby', 'meeting']
+export const CARTOON_SETTINGS = ['town', 'village', 'market', 'countryside', 'forest', 'seaside', 'desert', 'snow', 'city', 'room', 'space', 'railway', 'station', 'ocean', 'underwater', 'deck', 'office', 'lobby', 'meeting', 'bossroom', 'pantry', 'bedroom', 'parking'] as const
+/**
+ * Rooms with walls and a ceiling (no sky, sun or far hills): an open-plan floor of cubicles, the ground-floor lobby, a
+ * glass meeting room high over the city, the boss's office, the office pantry and a rented bedroom (kamar kos).
+ */
+export const CARTOON_INDOOR: readonly CartoonSetting[] = ['room', 'office', 'lobby', 'meeting', 'bossroom', 'pantry', 'bedroom']
 /**
  * Where in the world a set is: the architecture, plants and street furniture the engine fills around the action. The
  * same street in every story was the most visible repetition, so the model picks it from the story's place and culture.
@@ -50,7 +53,7 @@ export const CARTOON_CLOTHS = ['none', 'batik', 'stripes', 'dots', 'pinstripe', 
 export const CARTOON_FIGURES = ['bean', 'round'] as const
 export const CARTOON_BUILDS = ['adult', 'stout', 'slim', 'tall', 'kid'] as const
 export const CARTOON_FX = ['burst', 'splash', 'puff', 'stars', 'ring', 'notes', 'creak'] as const
-export const CARTOON_PROPS = ['house', 'tree', 'pine', 'palm', 'bush', 'hedge', 'rock', 'lamp', 'fence', 'crate', 'barrel', 'table', 'chair', 'bench', 'sign', 'tower', 'boat', 'car', 'cart', 'foodcart', 'stall', 'motorbike', 'bicycle', 'banner', 'warship', 'cargoship', 'submarine', 'periscope', 'torpedo', 'buoy', 'anchor', 'desk', 'cubicle', 'officechair', 'plant', 'screen', 'reception', 'dispenser', 'meetingtable', 'custom'] as const
+export const CARTOON_PROPS = ['house', 'tree', 'pine', 'palm', 'bush', 'hedge', 'rock', 'lamp', 'fence', 'crate', 'barrel', 'table', 'chair', 'bench', 'sign', 'tower', 'boat', 'car', 'cart', 'foodcart', 'stall', 'motorbike', 'bicycle', 'banner', 'warship', 'cargoship', 'submarine', 'periscope', 'torpedo', 'buoy', 'anchor', 'desk', 'cubicle', 'officechair', 'plant', 'screen', 'reception', 'dispenser', 'meetingtable', 'bossdesk', 'bookshelf', 'sofa', 'counter', 'fridge', 'bed', 'wardrobe', 'fan', 'guardpost', 'custom'] as const
 /** Paint over a prop's body colour: dazzle is the zig-zag camouflage of First World War ships. */
 export const CARTOON_PATTERNS = ['none', 'dazzle', 'stripes', 'dots'] as const
 export const CARTOON_SHAPES = ['box', 'cylinder', 'cone', 'sphere'] as const
@@ -526,7 +529,35 @@ export const CARTOON_PROP_BOX: Record<string, [number, number, number, number]> 
   warship: [2.3, 14, -1.2, 9.8], cargoship: [2.8, 16, -1.2, 10.3], submarine: [11.6, 1.2, 0, 6.3], periscope: [0.35, 0.36, 0, 3.6], torpedo: [3.6, 0.3, 0.7, 1.3],
   buoy: [0.6, 0.6, 0, 2.5], anchor: [1.2, 0.2, 0, 3.9],
   desk: [0.75, 0.4, 0, 1.3], cubicle: [0.95, 0.5, 0, 1.4], officechair: [0.32, 0.32, 0, 1.1], plant: [0.35, 0.35, 0, 1.3], screen: [0.85, 0.25, 0, 1.75],
-  reception: [1.35, 0.45, 0, 1.15], dispenser: [0.2, 0.2, 0, 1.35], meetingtable: [2.15, 0.75, 0, 0.8]
+  reception: [1.35, 0.45, 0, 1.15], dispenser: [0.2, 0.2, 0, 1.35], meetingtable: [2.15, 0.75, 0, 0.8],
+  bossdesk: [1.1, 0.5, 0, 1.2], bookshelf: [0.9, 0.22, 0, 2.1], sofa: [1.05, 0.45, 0, 0.9], counter: [1.3, 0.35, 0, 1.4], fridge: [0.38, 0.35, 0, 1.8],
+  bed: [0.9, 1.05, 0, 0.75], wardrobe: [0.65, 0.3, 0, 2], fan: [0.25, 0.25, 0, 1.3], guardpost: [0.95, 0.95, 0, 2.6]
+}
+
+/** A person the user designs in the Idea step: the look the engine draws, and who they are in the story for the model. */
+export interface CartoonRosterPerson extends CartoonCharacter {
+  role: string
+}
+
+/**
+ * What the user decides before any scene is composed: the places the story may use (empty lets the model choose) and
+ * the people in it. Kept in the project's editor settings and in the app's roster library, and read with the plan's
+ * own clamps, so an imported file can never reach the renderer unchecked.
+ */
+export interface CartoonRoster {
+  places: CartoonSetting[]
+  cast: CartoonRosterPerson[]
+}
+
+export const CARTOON_ROSTER_MAX_PLACES = 8
+
+export function readCartoonRoster(value: unknown): CartoonRoster {
+  const raw = (value && typeof value === 'object' ? value : {}) as Record<string, unknown>
+  const places = (Array.isArray(raw.places) ? raw.places : []).filter((p, k, all): p is CartoonSetting => CARTOON_SETTINGS.includes(p as CartoonSetting) && all.indexOf(p) === k).slice(0, CARTOON_ROSTER_MAX_PLACES)
+  const cast = items(raw.cast, MAX_CAST)
+    .map((c, i) => ({ ...readCharacter(c, i), role: text(c.role, 80) }))
+    .filter((c, i, all) => c.name && all.findIndex((o) => o.id === c.id) === i)
+  return { places, cast }
 }
 
 /** A prop's box in its own frame (before yaw and scale), from its kind or its parts. */
@@ -747,7 +778,7 @@ export const CARTOON_CLASSIC_RULES = 'Classic look: the app paints every face wh
  */
 export const CARTOON_DAILY_RULES = [
   'Everyday look: the app draws every character with a big white round head on a small body with stick legs, so ignore skin. Give each person an outfit for their role (outfit, cloth, clothColor, lanyard) and a distinct hair or hat: spiky or hair for young men, bald with side hair for older men, hijab, bun or longhair for women, security cap for a guard, helmet on a site.',
-  'Offices: setting office for the work floor (cubicles, monitors), lobby for arriving and leaving, meeting for meetings with the boss. Put a desk or table prop near anyone who works, and give them a hold: phone, laptop, folder, paper or cup.',
+  'Places: office for the work floor (cubicles, monitors), lobby for arriving and leaving, meeting for meetings, bossroom when someone is called to the boss or the boss is alone, pantry for coffee breaks and gossip, bedroom for life at home or in a kos (payday, the end of the month, getting ready), parking for arriving by motorbike, the guard and going home. Put a desk or table prop near anyone who works, and give them a hold: phone, laptop, folder, paper or cup.',
   'Camera: like office-life shorts. Mostly closeup and medium at eye level, facing the person (angle -25 to 25), each with move push or hold; a wide or high establishing shot whenever the story enters a new place; over the shoulder for two people talking; a 3 to 4 shot cut rhythm of 1.2 to 2.5 seconds.',
   'Acting: every person in frame gets their own faces track that changes on the beat that concerns them (2 to 4 changes per shot): smile or grin when proud, smug when bragging, nervous or shy when caught, shock on a reveal, sad or cry when hurt, laugh at a joke. The listener reacts too, not only the speaker.',
   'Tags: whenever the narration names an amount, a salary, a price or a role for a person, add a label with style tag on that person, at the word, with the short text exactly as people write it ("8,5 JT", "Rp 3 M", "UANG MAKAN", "BOS"). Keep the same tag on the same person in every later shot they appear in, from the shot start.'

@@ -64,6 +64,8 @@ const api: StudioApi = {
     animationPlan: call('story:animationPlan'),
     cartoonPlan: call('story:cartoonPlan'),
     cartoonShotCamera: call('story:cartoonShotCamera'),
+    exportCartoonRoster: call('story:exportCartoonRoster'),
+    importCartoonRoster: call('story:importCartoonRoster'),
     motionAdvice: call('story:motionAdvice'),
     musicPrompt: call('story:musicPrompt'),
     thumbnailIdeas: call('story:thumbnailIdeas'),

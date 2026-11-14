@@ -4,6 +4,7 @@ import type { Hadith } from './hadith'
 import type { VoiceFxId } from './voiceFx'
 import type { VoiceStyleId } from './speech'
 import type { StoryPreset } from './cinematic'
+import type { CartoonRoster } from './cartoon'
 
 export type ProjectStatus = 'draft' | 'script' | 'storyboard' | 'editing' | 'exported'
 export type AspectRatio = '16:9' | '9:16'
@@ -138,6 +139,8 @@ export interface EditorSettings {
     look?: 'classic' | 'daily'
     /** Storytelling camera preset (see shared/cinematic.ts); absent or auto reads it from the story's words. */
     camera?: StoryPreset | 'auto'
+    /** Places and people the user set in the Idea step; the model composes every scene with them. */
+    roster?: CartoonRoster
   }
   /** Present only for Masak Anime projects: no narrator, and each clip is one generation continuing the last. */
   cooking?: Record<string, never>
@@ -754,6 +757,15 @@ export interface AppSettings {
   whisperAuto: boolean
   /** Channel presets (Home › new project). */
   channelPresets: ChannelPreset[]
+  /** Saved Motion kartun 3D rosters (places and people), reused across projects from the Idea step. */
+  cartoonRosters: CartoonRosterEntry[]
+}
+
+/** A named roster in the library. */
+export interface CartoonRosterEntry extends CartoonRoster {
+  id: string
+  name: string
+  savedAt: number
 }
 
 /** Local Google Flow backend, including an exclusive browser operation already in progress. */

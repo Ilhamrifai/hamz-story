@@ -27,7 +27,8 @@ export const DEFAULT_SETTINGS: AppSettings = {
   gflowResolution: '720p',
   gflowMaxCredits: 20,
   whisperAuto: true,
-  channelPresets: []
+  channelPresets: [],
+  cartoonRosters: []
 }
 
 export function getSettings(): AppSettings {

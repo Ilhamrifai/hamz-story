@@ -4,7 +4,7 @@ import type { GeoIdea } from './geo'
 import type { MusicMood } from './musicMoods'
 import type { MotionDraft } from './motionScene'
 import type { AnimationIdeaOptions } from './animationIdeas'
-import type { CartoonDraft, CartoonShotCamera } from './cartoon'
+import type { CartoonDraft, CartoonRoster, CartoonShotCamera } from './cartoon'
 import type { Critique } from './critic'
 import type { VisualLayout } from './layouts'
 import type { VideoCreativeMode } from './videoCreative'
@@ -140,6 +140,10 @@ export interface StudioApi {
     cartoonPlan(clipId: string, direction: string, shotId?: string | null): Promise<CartoonDraft>
     /** Sets one shot's camera by hand, or back to the narration's recommendation with 'auto'. Uses no AI. */
     cartoonShotCamera(clipId: string, shotId: string | null, index: number, choice: 'auto' | CartoonShotCamera): Promise<CartoonDraft>
+    /** Saves places and people as a JSON file the user picks; null when the dialog is canceled. */
+    exportCartoonRoster(name: string, roster: CartoonRoster): Promise<string | null>
+    /** Reads a roster file the user picks, checked like a plan; null when the dialog is canceled. */
+    importCartoonRoster(): Promise<{ name: string; roster: CartoonRoster } | null>
     motionAdvice(clipId: string, shotId?: string | null): Promise<MotionAdvice>
     /** A background-music prompt that fits the finished script, for use in Suno or another music AI. */
     musicPrompt(projectId: string): Promise<MusicPrompt>

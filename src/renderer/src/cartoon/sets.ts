@@ -84,7 +84,12 @@ const GROUNDS: Record<CartoonSetting, () => THREE.Texture> = {
   // The workplaces lay their own floor inside their walls; outside them is only ever seen through a dropped wall.
   office: () => mottled('officeOut', '#8c8f96', '#7a7d84', '#9da0a7'),
   lobby: () => mottled('lobbyOut', '#8c8f96', '#7a7d84', '#9da0a7'),
-  meeting: () => mottled('meetingOut', '#8c8f96', '#7a7d84', '#9da0a7')
+  meeting: () => mottled('meetingOut', '#8c8f96', '#7a7d84', '#9da0a7'),
+  bossroom: () => mottled('bossOut', '#8c8f96', '#7a7d84', '#9da0a7'),
+  pantry: () => mottled('pantryOut', '#8c8f96', '#7a7d84', '#9da0a7'),
+  bedroom: () => mottled('bedroomOut', '#8c8f96', '#7a7d84', '#9da0a7'),
+  // The car park in front of the office is open to the sky: asphalt all the way, the bay lines are painted on top.
+  parking: () => mottled('parkingAsphalt', '#5d6068', '#4f525a', '#6f727a')
 }
 
 const HILLS: Partial<Record<CartoonSetting, string>> = {
@@ -252,6 +257,63 @@ const KITS: Partial<Record<CartoonProp['kind'], (tint: string) => CartoonPart[]>
   meetingtable: (c) => [
     part('box', 0, 0.75, 0, 4.3, 0.08, 1.5, c || '#5a3b26'), ...[-1.5, 1.5].map((x) => part('box', x, 0.37, 0, 0.3, 0.74, 0.8, '#2a2c33')),
     ...[[-1.2, 0.2], [0.4, -0.3], [1.5, 0.3]].map(([x, z]) => part('box', x, 0.8, z, 0.3, 0.01, 0.4, '#fbfaf6'))
+  ],
+  // The boss's desk faces +z like the others, wide and dark, with a gold name plate toward the visitor; the boss sits on
+  // its -z side.
+  bossdesk: (c) => [
+    part('box', 0, 0.74, 0, 2.2, 0.07, 1, c || '#6b3f22'),
+    ...[-0.95, 0.95].map((x) => part('box', x, 0.36, 0, 0.3, 0.72, 0.9, '#5a341c')), part('box', 0, 0.42, 0.42, 1.6, 0.6, 0.05, '#5a341c'),
+    part('box', 0, 0.82, 0.32, 0.5, 0.09, 0.06, '#e8c45a'),
+    part('box', -0.5, 0.79, -0.08, 0.5, 0.03, 0.36, '#2a2c33'), part('box', -0.5, 0.94, -0.26, 0.5, 0.3, 0.03, '#2a2c33'), part('box', -0.5, 0.94, -0.245, 0.44, 0.25, 0.01, '#9fc4e8'),
+    part('box', 0.5, 0.785, 0.02, 0.32, 0.02, 0.42, '#fbfaf6'), part('cylinder', 0.86, 0.83, -0.22, 0.1, 0.13, 0.1, '#fbfaf6')
+  ],
+  // Shelves along x against a wall behind them (-z), full of books in a few colours.
+  bookshelf: (c) => [
+    part('box', 0, 1, -0.18, 1.8, 2, 0.04, c || '#6b3f22'), ...[-0.88, 0.88].map((x) => part('box', x, 1, 0, 0.05, 2, 0.4, c || '#6b3f22')),
+    ...[0.04, 0.53, 1.02, 1.51, 1.98].map((y) => part('box', 0, y, 0, 1.8, 0.04, 0.4, c || '#6b3f22')),
+    ...[0.06, 0.55, 1.04, 1.53].flatMap((y, row) => Array.from({ length: 9 }, (_, k) => part('box', -0.74 + k * 0.165 + (row % 2) * 0.04, y + 0.2, 0.02, 0.12, 0.3 + ((k * 7 + row * 3) % 5) * 0.025, 0.3,
+      ['#c0353a', '#2f5fc9', '#e8b13a', '#2f8f6f', '#f4f1ea', '#5a3b8a'][(k + row * 2) % 6])))
+  ],
+  // A sofa along x, its back at -z.
+  sofa: (c) => [
+    part('box', 0, 0.22, 0.03, 2, 0.44, 0.84, c || '#3f5f8f'), part('box', 0, 0.62, -0.33, 2, 0.56, 0.2, c || '#3f5f8f'),
+    ...[-0.95, 0.95].map((x) => part('box', x, 0.34, 0.03, 0.2, 0.6, 0.86, c || '#3f5f8f')),
+    ...[-0.45, 0.45].map((x) => part('box', x, 0.47, 0.05, 0.86, 0.1, 0.7, '#f4f1ea'))
+  ],
+  // A pantry counter along x against the wall (-z): cupboards, a dark top, a coffee machine, a microwave and a kettle.
+  counter: (c) => [
+    part('box', 0, 0.45, 0, 2.6, 0.9, 0.6, c || '#f2ede2'), part('box', 0, 0.92, 0, 2.7, 0.05, 0.66, '#3a3f48'),
+    ...[-0.65, 0, 0.65].map((x) => part('box', x, 0.45, 0.305, 0.02, 0.8, 0.01, '#b9b2a2')), ...[-0.95, -0.35, 0.3, 0.95].map((x) => part('box', x, 0.72, 0.31, 0.12, 0.03, 0.02, '#5a5f6a')),
+    part('box', -0.8, 1.15, -0.05, 0.32, 0.42, 0.32, '#2a2c33'), part('box', -0.8, 1.02, 0.11, 0.14, 0.04, 0.02, '#d9483b'), part('cylinder', -0.8, 1.0, 0.06, 0.09, 0.1, 0.09, '#fbfaf6'),
+    part('box', 0.65, 1.11, -0.03, 0.52, 0.32, 0.38, '#e8e8e4'), part('box', 0.6, 1.11, 0.165, 0.34, 0.22, 0.01, '#2a2c33'),
+    part('cylinder', 1.15, 1.04, 0, 0.18, 0.2, 0.18, '#c0353a')
+  ],
+  fridge: (c) => [
+    part('box', 0, 0.9, 0, 0.72, 1.8, 0.66, c || '#e9ecef'), part('box', 0, 1.22, 0.335, 0.72, 0.02, 0.01, '#9aa0a8'),
+    ...[1.45, 0.85].map((y) => part('box', 0.28, y, 0.35, 0.04, 0.3, 0.03, '#9aa0a8')),
+    part('box', -0.12, 1.5, 0.335, 0.12, 0.12, 0.01, '#f2d35a'), part('box', 0.05, 1.42, 0.335, 0.1, 0.1, 0.01, '#f28fa8')
+  ],
+  // A single bed along z, the headboard at -z against the wall: a blanket over the foot, a pillow at the head.
+  bed: (c) => [
+    part('box', 0, 0.15, 0, 1.6, 0.3, 2.1, '#8a5a3a'), part('box', 0, 0.41, 0, 1.5, 0.22, 2, '#f4f1ea'),
+    part('box', 0, 0.44, 0.35, 1.54, 0.24, 1.3, c || '#5f8fd0'), part('box', 0, 0.58, -0.72, 0.9, 0.14, 0.4, '#ffffff'),
+    part('box', 0, 0.45, -1.06, 1.7, 0.9, 0.08, '#7a4a2e')
+  ],
+  wardrobe: (c) => [
+    part('box', 0, 1, 0, 1.3, 2, 0.6, c || '#c99a6a'), part('box', 0, 1, 0.305, 0.02, 1.9, 0.01, '#7a5a3a'),
+    ...[-0.08, 0.08].map((x) => part('box', x, 1.05, 0.31, 0.03, 0.22, 0.02, '#5a3b26'))
+  ],
+  // A standing fan facing +z: the round cage reads as a flat disc.
+  fan: (c) => [
+    part('cylinder', 0, 0.03, 0, 0.5, 0.05, 0.5, '#2a2c33'), part('cylinder', 0, 0.55, 0, 0.05, 1, 0.05, '#dfe6ee'),
+    part('sphere', 0, 1.12, -0.12, 0.2, 0.2, 0.26, '#dfe6ee'), part('sphere', 0, 1.12, 0.04, 0.52, 0.52, 0.08, c || '#9fc4e8'), part('sphere', 0, 1.12, 0.09, 0.12, 0.12, 0.04, '#3a5f9a')
+  ],
+  // The guard post at a car park gate, the door toward +z and a striped barrier arm off its +x side.
+  guardpost: (c) => [
+    part('box', 0, 1.1, 0, 1.6, 2.2, 1.6, c || '#e9e2d2'), part('box', 0, 1.45, 0, 1.63, 0.6, 1.63, '#bcd8f0'), part('box', 0, 2.3, 0, 1.9, 0.15, 1.9, '#2b3561'),
+    part('box', -0.35, 0.8, 0.81, 0.6, 1.6, 0.02, '#8a5a3a'), part('box', 0.25, 2.02, 0.82, 0.9, 0.22, 0.02, '#2b3561'),
+    part('box', 1.1, 0.5, 0.6, 0.15, 1, 0.15, '#d9483b'),
+    ...[0, 1, 2, 3, 4].map((k) => part('box', 1.33 + k * 0.3, 0.95, 0.6, 0.3, 0.08, 0.08, k % 2 ? '#f4f1ea' : '#d9483b'))
   ],
   // Ships float with the waterline at y = 0 (ocean, deck and the seaside water), bow toward +z, about 26 m long. The
   // hull runs below 0 so the water hides its bottom. Built here once, so the model never stacks boxes into a grey wall.

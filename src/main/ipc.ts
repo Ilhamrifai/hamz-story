@@ -1,5 +1,5 @@
 import { randomInt, randomUUID } from 'node:crypto'
-import { copyFileSync, existsSync, mkdirSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { basename, dirname, extname, join } from 'node:path'
 import { app, BrowserWindow, clipboard, dialog, ipcMain, shell } from 'electron'
 import { VISUAL_LAYOUTS, type VisualLayout } from '@shared/layouts'
@@ -88,7 +88,7 @@ import { assetDataUrl, importThumbnailBackground, saveThumbnail } from './thumbn
 import { removeThumbnailBackground } from './thumbnailCutout'
 import { removeMediaVersion } from './mediaVersions'
 import { isIsolatedRenderer } from './isolatedRenderer'
-import { generateCartoon, getCartoonDraft, planCartoon, setCartoonShotCamera } from './cartoon'
+import { cartoonRosterFile, generateCartoon, getCartoonDraft, planCartoon, readCartoonRosterFile, setCartoonShotCamera } from './cartoon'
 import { makeCookingVideos } from './cooking'
 import { suggestGeoIdeas } from './geo'
 import { prepareMotionSounds } from './motionSounds'
@@ -251,6 +251,29 @@ export function registerIpc(): void {
   handle('story:animationPlan', planAnimationScene)
   handle('story:cartoonPlan', planCartoon)
   handle('story:cartoonShotCamera', setCartoonShotCamera)
+  handle('story:exportCartoonRoster', async (name: string, roster: unknown) => {
+    // Only a plain name from the renderer; the folder comes from the save dialog.
+    const file = (String(name ?? '').replace(/[<>:"/\\|?*]+/g, '-').trim() || 'pemeran-dan-tempat') + '.json'
+    const res = await dialog.showSaveDialog(BrowserWindow.getFocusedWindow()!, {
+      title: 'Ekspor pemeran & tempat',
+      defaultPath: join(app.getPath('documents'), file),
+      filters: [{ name: 'Pemeran & tempat', extensions: ['json'] }]
+    })
+    if (res.canceled || !res.filePath) return null
+    writeFileSync(res.filePath, cartoonRosterFile(String(name ?? ''), roster), 'utf8')
+    return res.filePath
+  })
+  handle('story:importCartoonRoster', async () => {
+    const res = await dialog.showOpenDialog(BrowserWindow.getFocusedWindow()!, {
+      title: 'Impor pemeran & tempat',
+      filters: [{ name: 'Pemeran & tempat', extensions: ['json'] }],
+      properties: ['openFile']
+    })
+    if (res.canceled || !res.filePaths[0]) return null
+    // A roster is a few kilobytes; anything far bigger is not one, and is not read into memory.
+    if (statSync(res.filePaths[0]).size > 512 * 1024) throw new Error('File ini terlalu besar untuk file pemeran & tempat.')
+    return readCartoonRosterFile(readFileSync(res.filePaths[0], 'utf8'))
+  })
   handle('clips:cartoonDraft', getCartoonDraft)
   handle('clips:animationDraft', getAnimationDraft)
   handle('clips:saveAnimationDraft', saveAnimationDraft)
