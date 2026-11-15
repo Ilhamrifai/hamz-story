@@ -382,14 +382,30 @@ export class Stage {
     const region = set?.region ?? 'european'
     // Everyone in the street of an everyday-look story is drawn the same way as the cast.
     const round = this.plan.cast.some((c) => c.figure === 'round') ? (this.plan.cast.find((c) => c.figure === 'round')?.skin ?? '#fbf8f2') : ''
-    shot.crowds.forEach((crowd, n) => out.push(...this.crowd(crowd, n, t, region, set?.setting, round)))
+    shot.crowds.forEach((crowd, n) => out.push(...this.crowd(crowd, n, t, region, set?.setting, round, shot)))
     return out
   }
 
-  private crowd(crowd: CartoonCrowd, n: number, t: number, region: CartoonRegion, setting?: CartoonSetting, roundSkin = ''): Figure[] {
+  private crowd(crowd: CartoonCrowd, n: number, t: number, region: CartoonRegion, setting: CartoonSetting | undefined, roundSkin: string, shot: CartoonShot): Figure[] {
+    // Everyday-look walkers pass across the picture behind the lead, as people do in an office, instead of stepping in
+    // place; they go both ways and wrap round well outside the frame.
+    const across = roundSkin && crowd.mode === 'walk'
+    const rad = (shot.angle * Math.PI) / 180, ax = Math.cos(rad), az = -Math.sin(rad)
     return Array.from({ length: crowd.count }, (_, i) => {
       const seed = n * 100 + i + 40
       const a = hash(seed, 1) * Math.PI * 2, d = Math.sqrt(hash(seed, 2)) * crowd.radius
+      if (across) {
+        const way = i % 2 ? 1 : -1, span = crowd.radius * 2 + 8
+        const s = ((hash(seed, 5) * span + way * 1.1 * t) % span + span) % span - span / 2
+        const lane = (hash(seed, 6) - 0.5) * 1.6
+        const x = crowd.x + ax * s - az * lane, z = crowd.z + az * s + ax * lane
+        const outfit = officeFolk(seed, roundSkin)
+        return {
+          index: seed, outfit, outfitKey: `rfolk${setting}${seed}`, x, z, dx: ax * way, dz: az * way, moving: true, mode: crowd.mode,
+          expr: crowd.expr, lid: lidAt(t, seed, []), phase: ((t * 0.9 + hash(seed, 3)) % 1 + 1) % 1,
+          tool: 0, tilt: 0, hold: 'none' as const, stretch: crowdBreath(t, hash(seed, 4)), lean: 0, back: false
+        }
+      }
       const outfit = roundSkin ? (['office', 'lobby', 'meeting', 'bossroom', 'pantry', 'parking'].includes(setting ?? '') ? officeFolk(seed, roundSkin) : { ...folk(seed, region), figure: 'round' as const, skin: roundSkin }) : folk(seed, region)
       return {
         index: seed, outfit, outfitKey: roundSkin ? `rfolk${setting}${seed}` : region === 'european' ? `folk${seed % 12}` : `folk${region}${seed}`,

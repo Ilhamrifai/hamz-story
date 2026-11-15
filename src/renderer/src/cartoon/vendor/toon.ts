@@ -255,7 +255,7 @@ const DEF_LIGHT = rad(-120);
 
 // ---------------- faces ----------------
 export type Expr = "neutral" | "stern" | "grin" | "laugh" | "whistle" | "nervous" | "shock" | "relief" | "relief_open" | "dazed"
-  | "pained" | "smile" | "smile_closed" | "lick" | "sad" | "smug" | "cry" | "shy";
+  | "pained" | "smile" | "smile_closed" | "lick" | "sad" | "smug" | "cry" | "shy" | "calm" | "oh" | "worried" | "tired";
 type EyeK = "dot" | "small" | "lid" | "slit" | "happy" | "dash" | "squeeze" | "shock" | "shockHalf" | "spiral";
 type MouthK = "dash" | "frown" | "smirk" | "smile" | "smileWide" | "grin" | "laugh" | "o" | "O" | "wave" | "teeth" | "lick";
 /** eyes [back, front], brows [inner, outer] offsets in u (+ = down), mouth kind */
@@ -279,6 +279,12 @@ const FACE: Record<Expr, { eye: [EyeK, EyeK]; brow: [number, number]; mouth: Mou
   smug: { eye: ["slit", "slit"], brow: [2, -3], mouth: "smirk" },
   cry: { eye: ["squeeze", "squeeze"], brow: [-6, 3], mouth: "wave" },
   shy: { eye: ["happy", "happy"], brow: [-3, 2], mouth: "smile" },
+  // Bang Story: the quiet faces the office-life shorts live on: open round eyes and a small mouth, a little "o" for
+  // mild surprise, worried brows, heavy lids for boredom.
+  calm: { eye: ["dot", "dot"], brow: [0, -1], mouth: "dash" },
+  oh: { eye: ["dot", "dot"], brow: [-3, -3], mouth: "o" },
+  worried: { eye: ["dot", "dot"], brow: [-5, 3], mouth: "wave" },
+  tired: { eye: ["lid", "lid"], brow: [1, 0], mouth: "dash" },
 };
 /** Bang Story: the everyday look's cartoon extras: pink cheeks, a sweat drop, tears. */
 const BLUSH = new Set<Expr>(["grin", "laugh", "relief_open", "shy", "lick"]);

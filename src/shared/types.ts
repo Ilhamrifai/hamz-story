@@ -795,7 +795,7 @@ export interface WhisperStatus {
 export interface TaskProgress {
   projectId: string
   /** Batched script/visual plans and local thumbnail cutout progress. */
-  task: 'script' | 'visuals' | 'pictures' | 'thumbnailCutout' | 'research' | 'videoReference' | 'animationPlan'
+  task: 'script' | 'visuals' | 'pictures' | 'thumbnailCutout' | 'research' | 'videoReference' | 'animationPlan' | 'cartoonRefine'
   clipId?: string
   shotId?: string | null
   message?: string

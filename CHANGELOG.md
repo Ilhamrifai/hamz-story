@@ -9,6 +9,41 @@ Cara menaikkan versi ada di [docs/pengembangan.md](docs/pengembangan.md#versi-da
 ## [Belum dirilis]
 
 ### Ditambahkan
+- **Saran AI untuk ide, sudut pandang hadis, serta pemeran & tempat.**
+  - Tombol "Saran ide dari AI" di bawah kotak ide (Cerita / edukasi dan Motion kartun 3D), di halaman depan dan di
+    langkah Ide. Ada enam ide, masing-masing dengan judul, sudut unik, dan alasan penonton mau menonton sampai habis.
+    Klik satu ide untuk mengisi kotak ide.
+  - Ide Motion kartun 3D mengikuti gayanya: gaya Keseharian mendapat cerita POV kantor, gaya lain mendapat kisah nyata
+    yang mengejutkan.
+  - "Minta saran lain" tidak mengulang judul yang sudah tampil, dan tiap permintaan memakai tiga sudut acak supaya
+    hasilnya selalu baru. Kalau kotak ide sudah berisi, semua saran dibangun dari tema itu.
+  - Hikmah hadis mendapat "Saran sudut pandang dari AI" untuk hadis yang dipilih: untuk siapa videonya dan kenapa mereka
+    butuh. AI hanya menerima ringkasan dan tema hadis, tidak pernah menulis atau mengubah teks hadis.
+  - Panel Pemeran & tempat mendapat tombol "Saran AI". Tombol ini merancang tempat beserta isinya, lalu tokoh dengan
+    peran, baju, warna, aksesori (kacamata, kumis, jenggot, tanda pengenal), dan barang bawaan masing-masing. Hasilnya
+    ditinjau dulu sebelum menggantikan pilihan yang ada.
+  - Kolom baru "Isi tempat" per tempat, misalnya "meja bos dengan piala, kalender GAJIAN". AI menata benda di set
+    sesuai catatan itu, supaya kantor di cerita yang satu berbeda dari cerita lain.
+- **Ekspresi tenang dan kantor yang hidup untuk gaya Keseharian.**
+  - Empat wajah baru yang tenang: calm (mata bulat, mulut kecil), oh (kaget kecil), worried (ragu), dan tired (bosan).
+  - AI diminta berakting wajar dan mengikuti narasi kalimat demi kalimat.
+  - Kaget, tertawa, menangis, gugup, dan kesakitan hanya sekali per tokoh per adegan. Kalau lebih, sisanya otomatis
+    diredam, misalnya kaget kedua menjadi "oh" dan tawa kedua menjadi senyum lebar.
+  - Tiap shot di kantor, lobi, pantry, ruang rapat, dan parkiran berisi rekan kerja di belakang tokoh utama: beberapa
+    berdiri dan beberapa berjalan lewat. Kalau AI lupa, aplikasi menambahkannya.
+  - Tokoh utama tetap paling dekat dan paling besar.
+  - Rekan yang berjalan di latar tidak menambah bunyi langkah.
+  - Adegan lama ikut berubah saat dirender ulang, tanpa perlu disusun ulang.
+- **Sempurnakan otomatis untuk Motion kartun 3D.** Tombol baru di panel Motion kartun 3D.
+  - Video sekarang dinilai kritikus AI.
+  - Lalu sampai 3 putaran: susun ulang dari catatan kritikus, render, dan nilai lagi. Berhenti begitu lulus.
+  - Versi dengan nilai terbaik yang dipasang ke klip. Versi lain tetap ada di riwayat.
+- **Penyusun adegan memakai rubrik kritikus sejak awal.** Ini termasuk:
+  - wajah tidak tertutup;
+  - subjek tetap di dalam bingkai;
+  - tiap kalimat narasi tampil saat diucapkan.
+- **Susun ulang dengan catatan kritikus memperbaiki, bukan mengulang dari nol.** AI menerima rencana yang dirender beserta
+  nilai, kalimat yang belum tampil, dan perbaikan dari kritikus. Shot yang sudah bagus tetap dipertahankan.
 - **Pemeran & tempat untuk Motion kartun 3D.** Panel baru di langkah Ide, di bawah gaya kamera.
   - Pilih tempat yang boleh dipakai, maksimal 8. Kalau kosong, AI tetap memilih sendiri.
   - Rancang tokoh sendiri:

@@ -26,6 +26,7 @@ import { VideoReferencePanel } from './VideoReferencePanel'
 import { ExplainerOptions } from './ExplainerOptions'
 import { HikmahOptions } from './HikmahOptions'
 import { CartoonRosterPanel } from './CartoonRosterPanel'
+import { IdeaSuggestions } from '../../components/IdeaSuggestions'
 import { CARTOON_SCENE_SEC } from '@shared/cartoon'
 import { STORY_PRESETS, STORY_PRESET_INFO } from '@shared/cinematic'
 import { COOKING_DURATIONS, COOKING_SCENES, cookingScene, cookingSegmentCount, cookingSegmentSec } from '@shared/cooking'
@@ -281,6 +282,16 @@ export function IdeaStep() {
                 <span className="font-mono">{project.synopsis.length.toLocaleString('id-ID')} / 4.000</span>
               </div>
             </div>
+
+            {!project.editor.affiliate && !chain && (
+              <IdeaSuggestions
+                key={hikmah ? `h${project.editor.hikmah?.hadithId}` : cartoon ? `c${project.editor.cartoon?.look ?? ''}` : 's'}
+                request={{ kind: hikmah ? 'hikmah' : cartoon ? 'cartoon' : 'story', language: project.language, theme: project.synopsis, projectId: project.id,
+                  ...(cartoon ? { look: project.editor.cartoon?.look ?? 'standard' } : {}), ...(hikmah ? { hadithId: project.editor.hikmah?.hadithId } : {}) }}
+                disabled={busy}
+                onPick={(synopsis) => updateProject({ synopsis })}
+              />
+            )}
 
             {/* The hadith is the only religious source, so web research would only add claims the script must not use. */}
             {!cooking && !hikmah && <ResearchPanel />}

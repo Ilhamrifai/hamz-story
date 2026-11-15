@@ -42,7 +42,7 @@ export const CARTOON_HOLDS = ['none', 'cane', 'moneybag', 'suitcase', 'lantern',
 /** Frames of glasses and shapes of moustache; round and thick are what every cast had before the styles existed. */
 export const CARTOON_GLASSES = ['round', 'square', 'sun', 'thick'] as const
 export const CARTOON_MOUSTACHES = ['thick', 'thin', 'curl', 'walrus'] as const
-export const CARTOON_EXPRESSIONS = ['neutral', 'stern', 'grin', 'laugh', 'whistle', 'nervous', 'shock', 'relief', 'relief_open', 'dazed', 'pained', 'smile', 'smile_closed', 'lick', 'sad', 'smug', 'cry', 'shy'] as const
+export const CARTOON_EXPRESSIONS = ['neutral', 'stern', 'grin', 'laugh', 'whistle', 'nervous', 'shock', 'relief', 'relief_open', 'dazed', 'pained', 'smile', 'smile_closed', 'lick', 'sad', 'smug', 'cry', 'shy', 'calm', 'oh', 'worried', 'tired'] as const
 /** Head wear and hair. hijab covers the hair and neck; peci is the black cap; caping the farmer's conical hat. */
 export const CARTOON_HATS = ['none', 'hair', 'spiky', 'longhair', 'bun', 'bald', 'hijab', 'peci', 'caping', 'cap', 'security', 'helmet', 'tophat', 'bonnet', 'shako'] as const
 /**
@@ -560,9 +560,12 @@ export interface CartoonRosterPerson extends CartoonCharacter {
 export interface CartoonRoster {
   places: CartoonSetting[]
   cast: CartoonRosterPerson[]
+  /** What stands around in each chosen place (things and atmosphere), so two offices in two stories look different. */
+  notes?: Partial<Record<CartoonSetting, string>>
 }
 
 export const CARTOON_ROSTER_MAX_PLACES = 8
+export const CARTOON_PLACE_NOTE_MAX = 200
 
 export function readCartoonRoster(value: unknown): CartoonRoster {
   const raw = (value && typeof value === 'object' ? value : {}) as Record<string, unknown>
@@ -570,8 +573,32 @@ export function readCartoonRoster(value: unknown): CartoonRoster {
   const cast = items(raw.cast, MAX_CAST)
     .map((c, i) => ({ ...readCharacter(c, i), role: text(c.role, 80) }))
     .filter((c, i, all) => c.name && all.findIndex((o) => o.id === c.id) === i)
-  return { places, cast }
+  const rawNotes = (raw.notes && typeof raw.notes === 'object' ? raw.notes : {}) as Record<string, unknown>
+  const notes = Object.fromEntries(places.map((p) => [p, text(rawNotes[p], CARTOON_PLACE_NOTE_MAX)]).filter(([, n]) => n))
+  return { places, cast, ...(Object.keys(notes).length ? { notes } : {}) }
 }
+
+/**
+ * Turns the model's roster into a roster the panel can show. Facial hair is a yes/no for the model and takes the hair
+ * colour here, as it does when the user picks it; ids are fresh so a suggestion never collides with saved people.
+ */
+export function readSuggestedRoster(value: unknown, salt: string): CartoonRoster {
+  const raw = (value && typeof value === 'object' ? value : {}) as Record<string, unknown>
+  const spots = items(raw.places, CARTOON_ROSTER_MAX_PLACES).filter((p) => CARTOON_SETTINGS.includes(p.setting as CartoonSetting))
+  const hairlike = ['hair', 'spiky', 'longhair', 'bun']
+  const cast = items(raw.cast, MAX_CAST).map((c, i) => {
+    const person = readCharacter({ ...c, moustache: '', beard: '', id: `ai${salt}${i}` }, i)
+    const hair = hairlike.includes(person.hat) ? person.hatColor : '#2b211c'
+    return { ...person, role: text(c.role, 80), ...(c.moustache === true ? { moustache: hair } : {}), ...(c.beard === true ? { beard: hair } : {}) }
+  })
+  return readCartoonRoster({
+    places: spots.map((p) => p.setting),
+    notes: Object.fromEntries(spots.map((p) => [p.setting, p.around])),
+    cast
+  })
+}
+
+
 
 /** A prop's box in its own frame (before yaw and scale), from its kind or its parts. */
 export function cartoonPropBox(prop: Pick<CartoonProp, 'kind' | 'parts'>): { cx: number; cz: number; hx: number; hz: number; y0: number; y1: number } {
@@ -780,11 +807,85 @@ export const CARTOON_PLAN_SCHEMA = object({
   shots: arrayOf(SHOT_SCHEMA)
 })
 
+/** The model's answer for "Saran AI" in the roster panel: places with what is around them, and the people. */
+export const CARTOON_ROSTER_SCHEMA = object({
+  places: arrayOf(object({ setting: enumOf(CARTOON_SETTINGS), around: STRING })),
+  cast: arrayOf(object({
+    name: STRING, role: STRING, build: enumOf(CARTOON_BUILDS), outfit: enumOf(CARTOON_OUTFITS), cloth: enumOf(CARTOON_CLOTHS), clothColor: STRING,
+    jacket: STRING, pants: STRING, dress: STRING, skin: STRING, hat: enumOf(CARTOON_HATS), hatColor: STRING, glasses: { type: 'boolean' }, glassesStyle: enumOf(CARTOON_GLASSES),
+    moustache: { type: 'boolean' }, moustacheStyle: enumOf(CARTOON_MOUSTACHES), beard: { type: 'boolean' }, lanyard: { type: 'boolean' }, carry: enumOf(CARTOON_HOLDS)
+  }))
+})
+
+/** Direction for "Saran AI": a cast and places designed for this one story, not the same office every time. */
+export const CARTOON_ROSTER_RULES = [
+  'You are the production designer of a short narrated 3D cartoon. From the story, design its places and its people before any scene is directed.',
+  'places: 2 to 5 settings the story really needs, in story order. around is one sentence in the target language naming 3 to 5 concrete things and the atmosphere of that place for THIS story (for example a boss\'s desk with a trophy, a "GAJIAN" calendar, blinds half closed), so this place looks different from the same place in another story.',
+  'cast: 2 to 5 people. The first is the lead the story follows. Give each a short Indonesian-style name, role (one phrase: who they are in this story and their trait), and a look that tells them apart at a glance: different outfit, hair or hat, build and colours (hex like #2f6fb5).',
+  'Pick accessories with a reason: glasses for the careful one, sunglasses for the show-off, a moustache or beard for an older boss, lanyard true for office staff.',
+  'carry is the one object each person keeps in hand because of their role or the story (an envelope for the one who holds the secret, documents for the busy one, a tumbler, a lunchbox, a laptop); none when nothing fits.',
+  'dress is a colour for a skirt or empty for trousers. moustache and beard are true or false.',
+  'Never two people with the same outfit and colours. No real, famous or living people.'
+].join(' ')
+
 /** White round faces, the defining look of the classic history-cartoon style; applied to every character so a cast stays consistent. */
 export const CLASSIC_SKIN = '#fbf8f2'
 
 /** Extra direction for the classic look: punchier camera, attitude and period props. */
 export const CARTOON_CLASSIC_RULES = 'Classic look: the app paints every face white, so ignore skin. Direct like a punchy history cartoon: mostly closeup, medium and low framings, a dutch roll of 4 to 8 degrees on drama, punch true on jokes, a hat or distinct hair on almost every character, one character leaning with attitude on the beat that is about them (tilt 8 to 15; everyone else 0) and carrying period props (cane, moneybag, suitcase, paper), golden light for warm or greedy moments, and a banner or sign whenever the story has a slogan, a price or a rule.'
+
+/** The big faces: the everyday look keeps each person to one of them per scene, on its peak. */
+const STRONG_FACES: Partial<Record<CartoonExpression, CartoonExpression>> = { shock: 'oh', laugh: 'grin', cry: 'sad', nervous: 'worried', pained: 'worried', dazed: 'worried' }
+/** Places where coworkers belong in the background; a boss's office and a bedroom are private. */
+const BUSY_PLACES: Partial<Record<CartoonSetting, [number, number, number, number]>> = {
+  office: [-7, 7, -8, 5], lobby: [-8, 8, -9, 5], meeting: [-4.5, 4.5, -5.5, 4], pantry: [-4.5, 4.5, -4.5, 4], parking: [-10, 10, -12, 6]
+}
+
+/**
+ * The everyday look's direction after the model: faces stay as quiet as the shorts it is modelled on, and every shot in
+ * a workplace has people behind the lead. Models over-act when asked for expressions, and a bare office reads as a set,
+ * so both are enforced here instead of hoped for. Only the shot data changes; the cast and the camera stay as planned.
+ */
+export function everydayDirection(plan: CartoonPlan): CartoonPlan {
+  const used = new Set<string>()
+  const shots = plan.shots.map((shot, index) => {
+    const actors = shot.actors.map((a) => ({
+      ...a,
+      faces: a.faces.map((f) => {
+        // The source's neutral has heavy lids, which reads as grumpy on a round face; the calm face is the resting one.
+        if (f.expr === 'neutral') return { ...f, expr: 'calm' as const }
+        const milder = STRONG_FACES[f.expr]
+        if (!milder) return f
+        if (used.has(a.id)) return { ...f, expr: milder }
+        used.add(a.id)
+        return f
+      })
+    }))
+    const crowds = shot.crowds.map((c) => (c.expr === 'neutral' || STRONG_FACES[c.expr] ? { ...c, expr: 'calm' as const } : c))
+    const setting = plan.sets.find((s) => s.id === shot.set)?.setting
+    const room = setting ? BUSY_PLACES[setting] : undefined
+    const close = shot.framing === 'pov' || shot.framing === 'insert' || shot.framing === 'macro'
+    if (!room || close || crowds.some((c) => c.count > 0)) return { ...shot, actors, crowds }
+    // Behind the subject as the camera sees it: the camera stands on the `angle` side of the subject.
+    const lead = actors.find((a) => a.id === shot.subject) ?? actors[0]
+    const sx = lead?.x ?? 0, sz = lead?.z ?? 0, rad = (shot.angle * Math.PI) / 180
+    const clamp = (v: number, lo: number, hi: number): number => Math.max(lo, Math.min(hi, v))
+    const [x0, x1, z0, z1] = room
+    const at = (back: number, side: number) => ({
+      x: Math.round(clamp(sx - Math.sin(rad) * back + Math.cos(rad) * side, x0, x1) * 10) / 10,
+      z: Math.round(clamp(sz - Math.cos(rad) * back - Math.sin(rad) * side, z0, z1) * 10) / 10
+    })
+    const turn = index % 2 ? 1 : -1
+    return {
+      ...shot, actors,
+      crowds: [
+        { count: 3, ...at(4.5, turn * 1.5), radius: 2.2, mode: 'stand' as const, expr: 'calm' as const },
+        { count: 2, ...at(6.5, 0), radius: 3, mode: 'walk' as const, expr: 'calm' as const }
+      ]
+    }
+  })
+  return { ...plan, shots }
+}
 
 /**
  * Extra direction for the everyday look (round white heads, real clothes, Indonesian workplaces): the camera, acting and
@@ -794,7 +895,8 @@ export const CARTOON_DAILY_RULES = [
   'Everyday look: the app draws every character with a big white round head on a small body with stick legs, so ignore skin. Give each person an outfit for their role (outfit, cloth, clothColor, lanyard) and a distinct hair or hat: spiky or hair for young men, bald with side hair for older men, hijab, bun or longhair for women, security cap for a guard, helmet on a site.',
   'Places: office for the work floor (cubicles, monitors), lobby for arriving and leaving, meeting for meetings, bossroom when someone is called to the boss or the boss is alone, pantry for coffee breaks and gossip, bedroom for life at home or in a kos (payday, the end of the month, getting ready), parking for arriving by motorbike, the guard and going home. Put a desk or table prop near anyone who works, and give them a hold: phone, laptop, folder, paper or cup.',
   'Camera: like office-life shorts. Mostly closeup and medium at eye level, facing the person (angle -25 to 25), each with move push or hold; a wide or high establishing shot whenever the story enters a new place; over the shoulder for two people talking; a 3 to 4 shot cut rhythm of 1.2 to 2.5 seconds.',
-  'Acting: every person in frame gets their own faces track that changes on the beat that concerns them (2 to 4 changes per shot): smile or grin when proud, smug when bragging, nervous or shy when caught, shock on a reveal, sad or cry when hurt, laugh at a joke. The listener reacts too, not only the speaker.',
+  'Acting is quiet, like real people at work, and follows the narration line by line. The resting face is calm (round eyes, small mouth). Mild feelings carry the story: oh for a small surprise or noticing something, smile_closed or smile when pleased, worried when unsure, tired when bored or worn out, sad when let down, smug when showing off, shy when caught. Change a face only on the word that gives the reason, 1 to 2 changes per person per shot, and hold it. shock, laugh, cry, nervous and pained are for the one peak of the scene: each person uses at most one of them per scene, on the climax word, and goes back to a mild face after it. Listeners react mildly (calm, oh, smile_closed).',
+  'Real office life around the lead: the first person in userPeople (or the narrator\'s hero) is the lead. The lead is the subject of most shots, nearest the camera and biggest in frame. Around them the place is alive: in office, lobby, pantry, meeting and parking shots add a crowd of 2 to 5 coworkers behind the lead (stand or sit, calm) and, in most shots, 1 or 2 coworkers walking past in the background (a crowd with mode walk, or a named coworker with toX and toZ crossing behind). Coworkers never stand between the camera and the lead and never take the middle of the frame. A named coworker the narration mentions can have their own tag.',
   'Tags: whenever the narration names an amount, a salary, a price or a role for a person, add a label with style tag on that person, at the word, with the short text exactly as people write it ("8,5 JT", "Rp 3 M", "UANG MAKAN", "BOS"). Keep the same tag on the same person in every later shot they appear in, from the shot start.'
 ].join(' ')
 

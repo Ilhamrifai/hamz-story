@@ -177,7 +177,17 @@ export function readCritique(value: unknown, kind: CritiqueKind, duration: numbe
 }
 
 
-const CRITIC_HEADING = 'Perbaiki sesuai penilaian kritikus:'
+export const CRITIC_HEADING = 'Perbaiki sesuai penilaian kritikus:'
+/** A critique made short for the planner of the next attempt: what lost points and where, never the praise. */
+export function critiqueForPlanner(c: Critique) {
+  return {
+    mean: c.mean, pass: c.pass,
+    weak: c.scores.filter((s) => s.score < 9).map((s) => ({ criterion: s.id, score: s.score, evidence: s.evidence })),
+    missedLines: (c.beats ?? []).filter((b) => !b.seen).map((b) => ({ at: b.at, text: b.text, evidence: b.evidence })),
+    fixes: c.fixes
+  }
+}
+
 /** The direction field holds at most this many characters. */
 const DIRECTION_MAX = 2000
 

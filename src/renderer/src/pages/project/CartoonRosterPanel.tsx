@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { BookOpen, Download, Plus, Trash2, Upload } from 'lucide-react'
+import { BookOpen, Download, Plus, Sparkles, Trash2, Upload } from 'lucide-react'
 import {
-  CARTOON_BUILDS, CARTOON_CLOTHS, CARTOON_GLASSES, CARTOON_HATS, CARTOON_MOUSTACHES, CARTOON_OUTFITS, CARTOON_ROSTER_MAX_PLACES, CLASSIC_SKIN, readCartoonRoster,
+  CARTOON_BUILDS, CARTOON_CLOTHS, CARTOON_GLASSES, CARTOON_HATS, CARTOON_MOUSTACHES, CARTOON_OUTFITS, CARTOON_PLACE_NOTE_MAX, CARTOON_ROSTER_MAX_PLACES, CLASSIC_SKIN, readCartoonRoster,
   type CartoonBuild, type CartoonCloth, type CartoonGlasses, type CartoonHat, type CartoonHold, type CartoonMoustache, type CartoonOutfit, type CartoonRoster, type CartoonRosterPerson, type CartoonSetting
 } from '@shared/cartoon'
 import type { CartoonRosterEntry } from '@shared/types'
@@ -10,6 +10,7 @@ import { Button, Chip, IconButton, Menu, Modal, confirmDialog, cx, inputCls } fr
 import { outfitOf } from '../../cartoon/actors'
 import { Pen, bodyFront } from '../../cartoon/vendor/toon'
 import { errorText } from '../../lib/format'
+import { useElapsed } from '../../lib/progress'
 import { useApp } from '../../store/app'
 import { useProject } from '../../store/project'
 
@@ -21,6 +22,14 @@ const PLACE_GROUPS: { title: string; places: [CartoonSetting, string][] }[] = [
   { title: 'Lainnya', places: [['ocean', 'Laut lepas'], ['deck', 'Dek kapal'], ['underwater', 'Bawah laut'], ['space', 'Luar angkasa']] }
 ]
 const PLACE_LABEL = new Map(PLACE_GROUPS.flatMap((g) => g.places))
+/** Example notes, so each place's box shows what kind of detail makes that place this story's own. */
+const PLACE_HINT: Partial<Record<CartoonSetting, string>> = {
+  office: 'mis. kubikel rapat, tumpukan berkas, poster target bulanan', bossroom: 'mis. meja bos dengan piala, kalender GAJIAN, tirai setengah tertutup',
+  meeting: 'mis. layar presentasi grafik turun, gelas kopi di meja panjang', pantry: 'mis. dispenser, kulkas penuh bekal, tulisan CUCI GELASMU SENDIRI',
+  lobby: 'mis. meja resepsionis, sofa tamu, logo kantor besar', parking: 'mis. deretan motor, pos satpam, mobil bos mengilap',
+  bedroom: 'mis. kasur tipis, kipas angin, jemuran baju di kamar kos', market: 'mis. lapak sayur, timbangan, payung warna-warni',
+  town: 'mis. warung kopi, gerobak bakso, tiang listrik', village: 'mis. sawah, rumah panggung, pos ronda'
+}
 
 const OUTFIT_LABEL: Record<CartoonOutfit, string> = {
   plain: 'Baju polos', shirt: 'Kemeja', batik: 'Batik', tshirt: 'Kaos', hoodie: 'Hoodie', suit: 'Jas & dasi', security: 'Seragam satpam',
@@ -144,6 +153,8 @@ export function CartoonRosterPanel({ look, disabled = false }: { look: Look; dis
   const [library, setLibrary] = useState<CartoonRosterEntry[]>([])
   const [naming, setNaming] = useState(false)
   const [name, setName] = useState('')
+  const [suggesting, setSuggesting] = useState(false)
+  const suggestElapsed = useElapsed(suggesting)
   const roster = useMemo(() => readCartoonRoster(project?.editor.cartoon?.roster), [project?.editor.cartoon?.roster])
   // Edits keep half-typed people (no name yet) that the reader would drop; they are only left out when composing.
   const draft = project?.editor.cartoon?.roster ?? { places: [], cast: [] }
@@ -157,6 +168,18 @@ export function CartoonRosterPanel({ look, disabled = false }: { look: Look; dis
   const togglePlace = (place: CartoonSetting): void => {
     const places = draft.places.includes(place) ? draft.places.filter((p) => p !== place) : [...draft.places, place]
     save({ ...draft, places })
+  }
+  const setNote = (place: CartoonSetting, note: string): void => save({ ...draft, notes: { ...draft.notes, [place]: note } })
+  const suggest = async (): Promise<void> => {
+    setSuggesting(true)
+    try {
+      const next = await window.api.story.suggestCartoonRoster(project.id)
+      await replaceWith(next, 'Saran AI')
+    } catch (e) {
+      toast('error', errorText(e))
+    } finally {
+      setSuggesting(false)
+    }
   }
   const setPerson = (i: number, person: CartoonRosterPerson): void => save({ ...draft, cast: draft.cast.map((p, k) => (k === i ? person : p)) })
   const replaceWith = async (next: CartoonRoster, from: string): Promise<void> => {
@@ -175,8 +198,12 @@ export function CartoonRosterPanel({ look, disabled = false }: { look: Look; dis
   return (
     <div className="flex flex-col gap-3 border-t border-line pt-3">
       <div className="flex flex-wrap items-start gap-3">
-        <span className="min-w-0 flex-1"><span className="font-semibold text-ink">Pemeran & tempat</span><br />Atur sendiri tokoh dan tempatnya, lalu AI menyusun setiap adegan sesuai narasi memakai pilihan ini. Kosongkan supaya AI memilih sendiri.</span>
+        <span className="min-w-0 flex-1"><span className="font-semibold text-ink">Pemeran & tempat</span><br />Atur sendiri tokoh dan tempatnya, atau minta Saran AI supaya tempat, isinya, dan tokohnya dirancang khusus untuk idemu. AI lalu menyusun setiap adegan sesuai narasi memakai pilihan ini. Kosongkan supaya AI memilih sendiri.</span>
         <div className="flex flex-wrap gap-2">
+          <Button size="sm" variant="accent" icon={<Sparkles className="size-4" />} loading={suggesting} disabled={disabled} onClick={() => void suggest()}
+            title="AI membaca idemu lalu mengusulkan tempat beserta isinya, tokoh, aksesori, dan barang bawaan masing-masing">
+            {suggesting ? `Merancang${suggestElapsed ? ` · ${suggestElapsed}` : ''}` : 'Saran AI'}
+          </Button>
           <Menu width={260} trigger={(open) => <Button size="sm" icon={<BookOpen className="size-4" />} onClick={open} disabled={disabled}>Pustaka</Button>} items={[
             ...library.map((e, i) => ({ label: e.name, hint: `${e.cast.length} tokoh · ${e.places.length ? `${e.places.length} tempat` : 'tempat bebas'}`, ...(i === 0 ? { heading: 'Pakai' } : {}), run: () => void replaceWith(readCartoonRoster(e), e.name) })),
             { label: 'Simpan pilihan ini ke pustaka', heading: library.length ? 'Kelola' : undefined, run: () => { setName(''); setNaming(true) } },
@@ -199,6 +226,18 @@ export function CartoonRosterPanel({ look, disabled = false }: { look: Look; dis
             </div>
           </div>
         ))}
+        {draft.places.length > 0 && (
+          <div className="flex flex-col gap-1.5 rounded-2xl border border-line bg-paper p-3">
+            <span className="text-[13px] font-semibold text-ink">Isi tempat <span className="font-normal text-muted">· benda dan suasana yang AI tata di tiap tempat; kosongkan supaya AI memilih sendiri</span></span>
+            {draft.places.map((place) => (
+              <label key={place} className="grid grid-cols-[9rem_minmax(0,1fr)] items-center gap-2">
+                <span className="text-[13px] text-ink-2">{PLACE_LABEL.get(place) ?? place}</span>
+                <input value={draft.notes?.[place] ?? ''} disabled={disabled} maxLength={CARTOON_PLACE_NOTE_MAX} onChange={(e) => setNote(place, e.target.value)}
+                  placeholder={PLACE_HINT[place] ?? 'mis. benda yang ada di sana dan suasananya'} className={inputCls + ' h-10 text-sm'} aria-label={`Isi ${PLACE_LABEL.get(place) ?? place}`} />
+              </label>
+            ))}
+          </div>
+        )}
       </div>
 
       <div className="flex flex-col gap-2">

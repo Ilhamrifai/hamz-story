@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Box, Film, Pause, Play, RefreshCw, Sparkles, Square } from 'lucide-react'
+import { Box, Film, Pause, Play, RefreshCw, Sparkles, Square, Wand2 } from 'lucide-react'
 import { llmName } from '@shared/models'
 import { CARTOON_FRAMINGS, CARTOON_MAX_SECONDS, CARTOON_MOVES, CARTOON_VIEWS, type CartoonDraft, type CartoonPlan, type CartoonShotCamera } from '@shared/cartoon'
 import { FRAMING_LABELS, MOVE_LABELS, STORY_PRESET_INFO, VIEW_LABELS, type StoryPreset } from '@shared/cinematic'
@@ -7,7 +7,7 @@ import { cartoonSoundCues } from '@shared/motionSound'
 import type { AspectRatio, Clip, LlmProvider } from '@shared/types'
 import type { CartoonEngine } from '../../cartoon/engine'
 import { Select } from '../../components/Select'
-import { Button, Field, Modal, Progress, inputCls } from '../../components/ui'
+import { Button, Field, Modal, Progress, confirmDialog, inputCls } from '../../components/ui'
 import { errorText, secLabel } from '../../lib/format'
 import { useElapsed } from '../../lib/progress'
 import { useApp } from '../../store/app'
@@ -111,6 +111,41 @@ export function CartoonMaker({ clipId, shotId = null, open, onClose }: { clipId:
   const running = isRunning(job) && job?.provider === 'animation'
   const currentVideo = shotId === null ? clip?.videoAssetId : clip?.shots.find((s) => s.id === shotId)?.videoAssetId
 
+  const [refining, setRefining] = useState(false)
+  const [refineNote, setRefineNote] = useState<string | null>(null)
+  const refineElapsed = useElapsed(refining)
+  useEffect(() => window.api.on.progress((value) => {
+    if (value.task === 'cartoonRefine' && value.clipId === clipId && (value.shotId ?? null) === shotId && value.message) setRefineNote(value.message)
+  }), [clipId, shotId])
+
+  /** Compose, render and critique in rounds until the critic passes; the best version is left on the clip. */
+  const refine = async (): Promise<void> => {
+    const ok = await confirmDialog({
+      title: 'Sempurnakan otomatis?',
+      body: 'Aplikasi menilai video sekarang, lalu sampai 3 putaran: menyusun ulang adegan dari catatan kritikus, merender, dan menilai lagi. Berhenti begitu lulus. Tiap putaran memakai 2 permintaan ke model AI dan satu render. Versi dengan nilai terbaik yang dipasang; versi lain tetap ada di riwayat klip.',
+      confirm: 'Mulai'
+    })
+    if (!ok) return
+    setRefining(true)
+    setRefineNote('Menyiapkan')
+    setError(null)
+    try {
+      await useProject.getState().flush()
+      const result = await window.api.story.refineCartoon(clipId, direction, shotId)
+      setDraft(await window.api.clips.cartoonDraft(clipId, shotId))
+      const score = result.best.mean.toFixed(1).replace('.', ',')
+      const tries = result.rounds.length - 1
+      toast(result.best.pass ? 'success' : 'info', result.best.pass
+        ? `Lulus dengan nilai ${score}${tries ? ` setelah ${tries} putaran` : ''}.`
+        : `Belum lulus setelah ${tries} putaran. Versi terbaik (nilai ${score}) dipasang; baca catatan kritikus untuk arahan berikutnya.`)
+    } catch (e) {
+      setError(errorText(e))
+    } finally {
+      setRefining(false)
+      setRefineNote(null)
+    }
+  }
+
   const directionField = useRef<HTMLTextAreaElement>(null)
   // The field sits above the critique, out of view once the user scrolls down to read it, so it is brought back.
   const applyFixes = (critique: Critique): void => {
@@ -187,7 +222,7 @@ export function CartoonMaker({ clipId, shotId = null, open, onClose }: { clipId:
             </p>
           </div>
           <Field label="Arahan adegan (opsional)">
-            <textarea ref={directionField} aria-label="Arahan motion" rows={2} maxLength={2000} value={direction} disabled={planning || running} onChange={(event) => setDirection(event.target.value)}
+            <textarea ref={directionField} aria-label="Arahan motion" rows={2} maxLength={2000} value={direction} disabled={planning || running || refining} onChange={(event) => setDirection(event.target.value)}
               className={`${inputCls} resize-y py-3 text-sm`} placeholder="Contoh: latar pelabuhan senja, tokoh utama memakai topi merah, akhiri dengan semua orang kaget." />
           </Field>
           {error && <p role="alert" className="rounded-lg bg-bad-soft px-3 py-2 text-sm text-bad-ink">{error}</p>}
@@ -221,7 +256,8 @@ export function CartoonMaker({ clipId, shotId = null, open, onClose }: { clipId:
               })}
             </div>
           </>}
-          <CriticPanel assetId={currentVideo} disabled={running || planning} onUseFixes={applyFixes} />
+          <CriticPanel assetId={currentVideo} disabled={running || planning || refining} onUseFixes={applyFixes} />
+          {refining && <p role="status" className="rounded-lg bg-sand px-3 py-2 text-sm">Menyempurnakan · {refineNote ?? '…'}{refineElapsed ? ` · ${refineElapsed}` : ''}</p>}
           {running && <div className="flex flex-col gap-2" role="status">
             <span className="text-sm">{job?.message || 'Menunggu giliran render'}</span>
             <Progress value={job?.progress ?? 0} />
@@ -234,10 +270,11 @@ export function CartoonMaker({ clipId, shotId = null, open, onClose }: { clipId:
         <div className="flex shrink-0 justify-end gap-2 border-t border-line pt-3">
           {running && job && <Button icon={<Square className="size-4" />} onClick={() => void window.api.generate.cancel(job.id)}>Batalkan</Button>}
           <Button onClick={onClose}>Tutup</Button>
-          <Button icon={draft ? <RefreshCw className="size-4" /> : <Sparkles className="size-4" />} loading={planning} disabled={running} onClick={() => void plan()}>
+          <Button icon={<Wand2 className="size-4" />} loading={refining} disabled={!draft || !!draft.stale || running || planning || refining} onClick={() => void refine()}>Sempurnakan otomatis</Button>
+          <Button icon={draft ? <RefreshCw className="size-4" /> : <Sparkles className="size-4" />} loading={planning} disabled={running || refining} onClick={() => void plan()}>
             {planning ? `Menyusun adegan${elapsed ? ` · ${elapsed}` : '…'}` : draft ? 'Susun ulang' : 'Susun adegan'}
           </Button>
-          <Button variant="accent" icon={<Film className="size-4" />} disabled={!draft || !!draft.stale || running || planning} onClick={() => void render()}>Buat video</Button>
+          <Button variant="accent" icon={<Film className="size-4" />} disabled={!draft || !!draft.stale || running || planning || refining} onClick={() => void render()}>Buat video</Button>
         </div>
       </div>
     </Modal>

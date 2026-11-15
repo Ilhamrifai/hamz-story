@@ -1,6 +1,7 @@
 import type { SoundLibraryEntry } from './soundLibrary'
 import type { FlowVideoFile } from './flowKit'
 import type { GeoIdea } from './geo'
+import type { IdeaRequest, IdeaSuggestion } from './ideas'
 import type { MusicMood } from './musicMoods'
 import type { MotionDraft } from './motionScene'
 import type { AnimationIdeaOptions } from './animationIdeas'
@@ -115,6 +116,10 @@ export interface StudioApi {
     script(projectId: string): Promise<ProjectBundle>
     /** Ten Peta geografi concepts from the story model, before a project exists. */
     geoIdeas(language: string): Promise<GeoIdea[]>
+    /** "Saran AI" for the idea box: story or cartoon ideas, or viewer angles for a hadith, each with its angle and why. */
+    ideas(request: IdeaRequest): Promise<IdeaSuggestion[]>
+    /** Places (with what is around them) and a cast with their things, designed from the project's idea; not saved. */
+    suggestCartoonRoster(projectId: string): Promise<CartoonRoster>
     /** Script → one image plan per scene; "missing" skips scenes whose plan still matches their story. */
     visuals(projectId: string, mode: 'missing' | 'all'): Promise<ProjectBundle>
     /**
@@ -140,6 +145,11 @@ export interface StudioApi {
     cartoonPlan(clipId: string, direction: string, shotId?: string | null): Promise<CartoonDraft>
     /** Sets one shot's camera by hand, or back to the narration's recommendation with 'auto'. Uses no AI. */
     cartoonShotCamera(clipId: string, shotId: string | null, index: number, choice: 'auto' | CartoonShotCamera): Promise<CartoonDraft>
+    /**
+     * Compose, render and critique until the critic passes or the rounds run out; the best version stays on the clip.
+     * Progress arrives as 'cartoonRefine' events.
+     */
+    refineCartoon(clipId: string, direction: string, shotId?: string | null): Promise<{ rounds: { mean: number; pass: boolean; assetId: string }[]; best: { mean: number; pass: boolean; assetId: string } }>
     /** Saves places and people as a JSON file the user picks; null when the dialog is canceled. */
     exportCartoonRoster(name: string, roster: CartoonRoster): Promise<string | null>
     /** Reads a roster file the user picks, checked like a plan; null when the dialog is canceled. */

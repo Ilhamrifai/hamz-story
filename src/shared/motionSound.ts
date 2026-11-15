@@ -116,7 +116,9 @@ export function cartoonSoundCues(plan: CartoonPlan): MotionSoundCue[] {
       if (a.mode === 'march') return [[shot.start, shot.end]]
       return a.mode === 'walk' && (a.toX !== a.x || a.toZ !== a.z) ? [[Math.max(shot.start, a.moveStart), Math.min(shot.end, a.moveEnd)]] : []
     })
-    if (!walks.length && shot.crowds.some((c) => c.count > 0 && (c.mode === 'march' || c.mode === 'walk'))) walks.push([shot.start, shot.end])
+    // Coworkers passing behind the lead in the everyday look are background, so they make no steps.
+    const background = plan.cast.some((c) => c.figure === 'round')
+    if (!walks.length && !background && shot.crowds.some((c) => c.count > 0 && (c.mode === 'march' || c.mode === 'walk'))) walks.push([shot.start, shot.end])
     for (let n = Math.ceil(shot.start / STEP_SEC); n * STEP_SEC < shot.end; n++) {
       const at = n * STEP_SEC
       if (walks.some(([from, to]) => at >= from && at < to)) add(n % 2 ? 'step2' : 'step1', at)

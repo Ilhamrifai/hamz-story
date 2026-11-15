@@ -65,6 +65,7 @@ const api: StudioApi = {
     cartoonPlan: call('story:cartoonPlan'),
     cartoonShotCamera: call('story:cartoonShotCamera'),
     exportCartoonRoster: call('story:exportCartoonRoster'),
+    refineCartoon: call('story:refineCartoon'),
     importCartoonRoster: call('story:importCartoonRoster'),
     motionAdvice: call('story:motionAdvice'),
     musicPrompt: call('story:musicPrompt'),
@@ -75,7 +76,9 @@ const api: StudioApi = {
     reviewStoryboard: call('story:reviewStoryboard'),
     research: call('story:research'),
     readSource: call('story:readSource'),
-    geoIdeas: call('story:geoIdeas')
+    geoIdeas: call('story:geoIdeas'),
+    ideas: call('story:ideas'),
+    suggestCartoonRoster: call('story:suggestCartoonRoster')
   },
   generate: {
     clipImage: call('generate:clipImage'),

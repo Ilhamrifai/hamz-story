@@ -22,6 +22,7 @@ import { errorText, mmss, relativeTime } from '../lib/format'
 import { TTS_NAMES, ttsReadiness, usableTts } from '../lib/keys'
 import { useApp } from '../store/app'
 import { HikmahLookPicker } from './project/HikmahLookPicker'
+import { IdeaSuggestions } from '../components/IdeaSuggestions'
 
 const STATUS: Record<ProjectStatus, { label: string; tone: 'draft' | 'info' | 'warn' | 'ok' }> = {
   draft: { label: 'Draf', tone: 'draft' },
@@ -392,6 +393,9 @@ export function Home() {
               </Button>
             </div>
           </div>
+          {(kind === 'story' || kind === 'cartoon') && <IdeaSuggestions key={kind} request={{ kind, language, theme: synopsis }} disabled={creating} onPick={setSynopsis} />}
+          {kind === 'hikmah' && <IdeaSuggestions key={hadithId || 'none'} request={{ kind, language, theme: synopsis, hadithId }} disabled={creating} onPick={setSynopsis}
+            needs={hadithId ? undefined : 'Pilih hadisnya di bawah dulu, lalu AI bisa menyarankan sudut pandang untuk penonton.'} />}
           {(kind === 'story' || kind === 'cooking' || kind === 'geo') && <div className="flex flex-wrap items-center gap-2 text-[13px] text-ink-2">
             <span>Coba ide ini:</span>
             {kind === 'geo' && <Button size="sm" variant="accent" loading={geoIdeasBusy} icon={<Sparkles className="size-4" />} onClick={() => void askGeoIdeas()}>{geoIdeas.length ? 'Minta 10 ide lain' : 'Minta 10 ide dari AI'}</Button>}

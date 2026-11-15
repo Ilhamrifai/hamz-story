@@ -88,7 +88,9 @@ import { assetDataUrl, importThumbnailBackground, saveThumbnail } from './thumbn
 import { removeThumbnailBackground } from './thumbnailCutout'
 import { removeMediaVersion } from './mediaVersions'
 import { isIsolatedRenderer } from './isolatedRenderer'
-import { cartoonRosterFile, generateCartoon, getCartoonDraft, planCartoon, readCartoonRosterFile, setCartoonShotCamera } from './cartoon'
+import { cartoonRosterFile, generateCartoon, getCartoonDraft, planCartoon, readCartoonRosterFile, refineCartoon, setCartoonShotCamera, suggestCartoonRoster } from './cartoon'
+import { suggestIdeas } from './ideas'
+import type { IdeaRequest } from '@shared/ideas'
 import { makeCookingVideos } from './cooking'
 import { suggestGeoIdeas } from './geo'
 import { prepareMotionSounds } from './motionSounds'
@@ -199,6 +201,8 @@ export function registerIpc(): void {
   handle('story:research', (projectId: string) => researchIdea(projectId))
   handle('story:readSource', (projectId: string, url: string) => readResearchSource(projectId, url))
   handle('story:geoIdeas', (language: string) => suggestGeoIdeas(language))
+  handle('story:ideas', (request: IdeaRequest) => suggestIdeas(request))
+  handle('story:suggestCartoonRoster', (projectId: string) => suggestCartoonRoster(projectId))
   handle('generate:thumbnail', (projectId: string, prompt: string, characterIds: string[], aspect?: string) =>
     generateThumbnailImage(projectId, String(prompt ?? ''), Array.isArray(characterIds) ? characterIds.map(String) : [], aspect === '9:16' ? '9:16' : '16:9')
   )
@@ -249,7 +253,8 @@ export function registerIpc(): void {
   handle('story:recommendVideos', recommendVideoClips)
   handle('story:animationIdeas', recommendAnimationIdeas)
   handle('story:animationPlan', planAnimationScene)
-  handle('story:cartoonPlan', planCartoon)
+  handle('story:cartoonPlan', (clipId: string, direction: string, shotId?: string | null) => planCartoon(clipId, direction, shotId ?? null))
+  handle('story:refineCartoon', (clipId: string, direction: string, shotId?: string | null) => refineCartoon(clipId, shotId ?? null, direction))
   handle('story:cartoonShotCamera', setCartoonShotCamera)
   handle('story:exportCartoonRoster', async (name: string, roster: unknown) => {
     // Only a plain name from the renderer; the folder comes from the save dialog.

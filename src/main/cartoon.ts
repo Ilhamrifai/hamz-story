@@ -5,10 +5,15 @@ import { allowsCartoon } from '@shared/videoCreative'
 import {
   CARTOON_CLASSIC_RULES,
   CARTOON_DAILY_RULES,
+  CARTOON_ROSTER_RULES,
+  CARTOON_ROSTER_SCHEMA,
+  everydayDirection,
+  readSuggestedRoster,
   CLASSIC_SKIN,
   CARTOON_FRAMINGS, CARTOON_FX, CARTOON_MAX_SECONDS, CARTOON_MOVES, CARTOON_PLAN_SCHEMA, CARTOON_SETTINGS, CARTOON_VIEWS, readCartoonPlan, readCartoonRoster, retimeCartoonPlan,
   type CartoonCharacter, type CartoonRoster, type CartoonRosterPerson, type CartoonDraft, type CartoonPlan, type CartoonSet, type CartoonShotCamera
 } from '@shared/cartoon'
+import { CRITIC_HEADING, CRITIC_RUBRICS, critiqueForPlanner, withCritique, type Critique } from '@shared/critic'
 import { STORY_PRESET_INFO, autoCamera, cameraHints, directPlan, presetReason, type StorySpan } from '@shared/cinematic'
 import { LANGUAGES } from '@shared/models'
 import { cartoonSoundCues } from '@shared/motionSound'
@@ -20,7 +25,8 @@ import { attachToClip, attachToShot } from './generation'
 import { runJob } from './jobs'
 import { ensureMotionSoundBank } from './motionSounds'
 import { assetAbsPath } from './paths'
-import { activeJobFor, clipsOf, getClip, getProject, insertAsset, insertJob, touchProject } from './repo'
+import { critiqueVideo } from './critic'
+import { activeJobFor, clipsOf, getAsset, getClip, getJob, getProject, insertAsset, insertJob, touchProject } from './repo'
 import { probeDurationMs, probeSize } from './services/audio'
 import { renderCartoon } from './services/cartoonRender'
 import { activeLlm, generateJson } from './services/llm'
@@ -119,6 +125,29 @@ export function cartoonRosterFile(name: string, roster: unknown): string {
   return JSON.stringify({ kind: 'bang-story-cartoon-roster', version: 1, name: String(name ?? '').trim().slice(0, 60), ...clean }, null, 2)
 }
 
+/**
+ * "Saran AI" in the roster panel: places with what stands around them and a cast with their things, designed from this
+ * project's idea and scenes. Returned for the user to review; nothing is saved until they keep it.
+ */
+export async function suggestCartoonRoster(projectId: string): Promise<CartoonRoster> {
+  const project = getProject(projectId)
+  const scenes = clipsOf(projectId).map((c) => [c.title, c.story || c.narration].filter(Boolean).join(': ')).filter(Boolean).join('\n').slice(0, 6000)
+  if (!project.synopsis.trim() && !scenes) throw new Error('Tulis dulu ide ceritanya, lalu minta saran pemeran & tempat.')
+  const look = project.editor?.cartoon?.look ?? 'standard'
+  const language = LANGUAGES.find((l) => l.code === project.language)?.english ?? 'Indonesian'
+  const answer = await generateJson<unknown>({
+    name: 'cartoon_roster',
+    schema: CARTOON_ROSTER_SCHEMA,
+    system: `${CARTOON_ROSTER_RULES}
+${look === 'daily' ? 'Everyday look: Indonesian workplaces and homes; prefer office, bossroom, meeting, pantry, lobby, parking and bedroom, and office clothes (shirt, batik, suit, security, hoodie, tshirt).' : look === 'classic' ? 'Classic look: a punchy history cartoon; distinct hats and period clothes, any place the story needs.' : 'Any place the story needs.'}
+Write names, roles and around in ${language}.`,
+    prompt: JSON.stringify({ idea: project.synopsis.slice(0, 4000), ...(scenes ? { scenes } : {}) })
+  })
+  const roster = readSuggestedRoster(answer, Date.now().toString(36))
+  if (!roster.places.length && !roster.cast.length) throw new Error('AI belum memberikan saran. Coba lagi atau pilih model lain di Pengaturan.')
+  return roster
+}
+
 export function readCartoonRosterFile(text: string): { name: string; roster: CartoonRoster } {
   let raw: unknown
   try {
@@ -133,6 +162,36 @@ export function readCartoonRosterFile(text: string): { name: string; roster: Car
   return { name: typeof value.name === 'string' ? value.name.trim().slice(0, 60) : '', roster }
 }
 
+/**
+ * The critic's own tests, given to the planner up front: the film is judged on frames by a model that did not plan it,
+ * so a plan that already meets the tests passes on the first render instead of after a round of fixes.
+ */
+const CRITIC_AWARE = [
+  'The rendered film is scored by an independent critic that only sees frames, against these tests; plan so every one holds in every shot:',
+  ...CRITIC_RUBRICS.cartoon.map((c, i) => `${i + 1}. ${c.label}: ${c.test}`),
+  'Faces stay clear: no prop, label, tag or effect sits between the lens and a face, and the near person of an over-the-shoulder shot takes at most a third of the frame at its edge, never the middle. The subject of every shot stays in frame for the whole shot.'
+].join(' ')
+
+/** The video now on the clip or picture, if it is a cartoon render. */
+function currentCartoonVideo(clipId: string, shotId: string | null) {
+  const clip = getClip(clipId)
+  const id = shotId === null ? clip.videoAssetId : clip.shots.find((s) => s.id === shotId)?.videoAssetId
+  const asset = id ? getAsset(id) : null
+  return asset && asset.kind === 'video' && asset.provider === 'animation' ? asset : null
+}
+
+/** The plan that was actually rendered into a video, read back from the file written beside it. */
+function renderedPlan(asset: NonNullable<ReturnType<typeof currentCartoonVideo>>): CartoonPlan | null {
+  const animation = asset.meta.animation as { codePath?: unknown } | undefined
+  if (typeof animation?.codePath !== 'string') return null
+  try {
+    const spec = JSON.parse(readFileSync(assetAbsPath(asset.projectId, animation.codePath), 'utf8')) as { plan?: unknown }
+    return spec.plan ? readCartoonPlan(spec.plan, (asset.durationMs ?? 1000) / 1000) : null
+  } catch {
+    return null
+  }
+}
+
 /** Shot timing and actor marks are kept apart from the words, so a new voice take can reuse the plan. */
 export function getCartoonDraft(clipId: string, shotId: string | null = null): CartoonDraft | null {
   const clip = getClip(clipId), project = getProject(clip.projectId)
@@ -140,7 +199,10 @@ export function getCartoonDraft(clipId: string, shotId: string | null = null): C
   if (!existsSync(path)) return null
   const source = animationContext(clip, project, shotId)
   const raw = JSON.parse(readFileSync(path, 'utf8')) as CartoonDraft
-  const plan = readCartoonPlan(raw.plan, raw.plan.duration)
+  const read = readCartoonPlan(raw.plan, raw.plan.duration)
+  // Plans composed before the quiet faces and the background coworkers get them too, in preview and render alike; the
+  // pass changes nothing on a plan that already has them.
+  const plan = project.editor?.cartoon?.look === 'daily' ? everydayDirection(read) : read
   return {
     plan: Math.abs(plan.duration * 1000 - source.durationMs) > 35 ? retimeCartoonPlan(plan, source.durationMs / 1000) : plan,
     direction: typeof raw.direction === 'string' ? raw.direction : '',
@@ -222,11 +284,16 @@ export async function planCartoon(clipId: string, direction: string, shotId: str
     const sceneOrder = order.length <= 1 ? 'only' : position === 0 ? 'first' : position === order.length - 1 ? 'last' : 'middle'
     const span = storySpan(project, clipId)
     const preset = span.preset ? STORY_PRESET_INFO[span.preset] : null
+    // A revision after the critic: the planner sees the plan that was rendered and what lost points, and fixes those
+    // instead of starting over and losing what already worked.
+    const shown = direction.includes(CRITIC_HEADING) ? currentCartoonVideo(clipId, shotId) : null
+    const critique = shown?.meta.critique as Critique | undefined
+    const before = shown && critique ? renderedPlan(shown) : null
     const answer = await generateJson<unknown>({
       name: 'cartoon_scene',
       maxOutputTokens: 16_384,
       schema: CARTOON_PLAN_SCHEMA,
-      system: classic ? `${PLAN_RULES}\n${CARTOON_CLASSIC_RULES}` : daily ? `${PLAN_RULES}\n${CARTOON_DAILY_RULES}` : PLAN_RULES,
+      system: `${classic ? `${PLAN_RULES}\n${CARTOON_CLASSIC_RULES}` : daily ? `${PLAN_RULES}\n${CARTOON_DAILY_RULES}` : PLAN_RULES}\n${CRITIC_AWARE}`,
       prompt: JSON.stringify({
         videoTopic: project.synopsis,
         sceneTitle: clip.title,
@@ -244,13 +311,17 @@ export async function planCartoon(clipId: string, direction: string, shotId: str
         frame: project.aspectRatio === '9:16' ? 'vertical 9:16' : 'horizontal 16:9',
         signLanguage: language,
         direction,
+        ...(before && critique ? {
+          previousAttempt: { plan: before, critic: critiqueForPlanner(critique) },
+          reviseRule: 'previousAttempt is the plan that was rendered and what an independent critic found in its frames. Keep the cast, places and every shot the critic did not fault. Change what it names, at the times it names: make each missedLines line visible and big at its time (the noun or action it talks about, on a person, a prop or a short label), clear any covered face, keep the subject in frame, and follow its fixes.'
+        } : {}),
         existingCharacters: cast,
         ...(roster.cast.length ? { userPeople: roster.cast.map(({ id, name, role, carry }) => ({ id, name, role, ...(carry && carry !== 'none' ? { alwaysCarries: carry } : {}) })) } : {}),
-        ...(roster.places.length ? { userPlaces: roster.places } : {}),
+        ...(roster.places.length ? { userPlaces: roster.places.map((p) => (roster.notes?.[p] ? { setting: p, around: roster.notes[p] } : { setting: p })) } : {}),
         castRule: roster.cast.length
           ? 'The user designed the people in userPeople for this video, and their looks are in existingCharacters. Cast them by their role with exactly the same id, name, outfit and colours. Add someone new only when the narration clearly needs a person none of them can be, and keep that one minor.'
           : cast.length ? 'Reuse existingCharacters with exactly the same id and colours whenever the same person appears. Add new ones only for new people.' : 'Design the characters; later scenes will reuse them.',
-        ...(roster.places.length ? { placeRule: `Use only these settings: ${roster.places.join(', ')}. Pick the one that fits each moment of the narration.` } : {})
+        ...(roster.places.length ? { placeRule: `Use only these settings: ${roster.places.join(', ')}. Pick the one that fits each moment of the narration. When a place has an around note, dress that set with props that show it (desk, bookshelf, plant, screen, sign or banner with the short text it names, or a custom prop built from parts) so the place looks like the user described.` } : {})
       })
     })
     const read = readCartoonPlan(answer, source.durationMs / 1000)
@@ -264,7 +335,9 @@ export async function planCartoon(clipId: string, direction: string, shotId: str
     // A character the model reused by id keeps the saved look even if it drifted on the colours. A new one gets a head
     // shape of its own from the project, so the same id in another story is a different face.
     const kept = plan.cast.map((c) => cast.find((k) => k.id === c.id) ?? { ...c, face: c.face || seedFrom(`${project.id}|${c.id}`) })
-    const merged = { ...plan, cast: classic ? kept.map((c) => ({ ...c, skin: CLASSIC_SKIN })) : daily ? kept.map((c) => ({ ...c, skin: CLASSIC_SKIN, figure: 'round' as const })) : kept }
+    const merged = classic ? { ...plan, cast: kept.map((c) => ({ ...c, skin: CLASSIC_SKIN })) }
+      : daily ? everydayDirection({ ...plan, cast: kept.map((c) => ({ ...c, skin: CLASSIC_SKIN, figure: 'round' as const })) })
+      : { ...plan, cast: kept }
     const draft: CartoonDraft = { plan: merged, direction, narration: clip.narration, ...(span.preset ? { preset: span.preset, presetReason: span.reason } : {}) }
     writeAtomic(draftPath(clip, shotId), draft)
     saveCast(project.id, merged)
@@ -302,6 +375,84 @@ export function setCartoonShotCamera(clipId: string, shotId: string | null, inde
   const next: CartoonDraft = { plan, direction: draft.direction, narration: draft.narration, ...(draft.preset ? { preset: draft.preset, presetReason: draft.presetReason } : {}) }
   writeAtomic(draftPath(clip, shotId), next)
   return { ...next, stale: draft.stale, timing: draft.timing }
+}
+
+const refining = new Set<string>()
+/** Rounds of compose, render and critique the user can ask for at once; each round is two model calls and one render. */
+export const CARTOON_REFINE_ROUNDS = 3
+
+export interface CartoonRefineResult {
+  rounds: { mean: number; pass: boolean; assetId: string }[]
+  best: { mean: number; pass: boolean; assetId: string }
+}
+
+/** Renders the saved draft and waits for the video; a canceled or failed render ends the refinement. */
+async function renderAndWait(clipId: string, shotId: string | null): Promise<string> {
+  const job = generateCartoon(clipId, shotId)
+  for (;;) {
+    const now = getJob(job.id)
+    if (!now) throw new Error('Render motion hilang dari antrean.')
+    if (now.status === 'done' && now.resultAssetId) return now.resultAssetId
+    if (now.status === 'canceled') throw new Error('Penyempurnaan dihentikan karena rendernya dibatalkan.')
+    if (now.status === 'failed') throw new Error(now.error || 'Render motion gagal.')
+    await new Promise((r) => setTimeout(r, 800))
+  }
+}
+
+const better = (a: { mean: number; pass: boolean }, b: { mean: number; pass: boolean }): boolean => (a.pass !== b.pass ? a.pass : a.mean > b.mean)
+
+/**
+ * Compose, render and critique until the critic passes the video or the rounds run out, each new plan built on the last
+ * render and its critique. The best video, not the last, is left on the clip: a revision can score lower than the one
+ * before it, and every version stays in the clip's history either way.
+ */
+export async function refineCartoon(clipId: string, shotId: string | null, direction: string, rounds = CARTOON_REFINE_ROUNDS): Promise<CartoonRefineResult> {
+  if (typeof clipId !== 'string' || !clipId || (shotId !== null && typeof shotId !== 'string') || typeof direction !== 'string' || direction.length > 2000) throw new Error('Pilihan motion tidak valid.')
+  const total = Math.max(1, Math.min(CARTOON_REFINE_ROUNDS, Math.round(Number(rounds) || CARTOON_REFINE_ROUNDS)))
+  const key = JSON.stringify([clipId, shotId])
+  if (refining.has(key)) throw new Error('Adegan ini sedang disempurnakan.')
+  refining.add(key)
+  const projectId = getClip(clipId).projectId
+  const say = (done: number, message: string): void => emit.progress({ projectId, task: 'cartoonRefine', clipId, shotId, done, total: total + 1, message })
+  // The user's own words stay; each round's critique replaces the last one under them.
+  const own = (direction.includes(CRITIC_HEADING) ? direction.slice(0, direction.indexOf(CRITIC_HEADING)) : direction).trim()
+  try {
+    let video = currentCartoonVideo(clipId, shotId)
+    if (!video) {
+      say(0, 'Merender versi pertama')
+      if (!getCartoonDraft(clipId, shotId) || getCartoonDraft(clipId, shotId)?.stale) await planCartoon(clipId, own, shotId)
+      await renderAndWait(clipId, shotId)
+      video = currentCartoonVideo(clipId, shotId)
+      if (!video) throw new Error('Video hasil render tidak ditemukan.')
+    }
+    say(0, 'Menilai versi sekarang')
+    let critique = (video.meta.critique as Critique | undefined) ?? await critiqueVideo(video.id)
+    const history = [{ mean: critique.mean, pass: critique.pass, assetId: video.id }]
+    let best = history[0]
+    for (let round = 1; round <= total && !critique.pass; round++) {
+      say(round - 1, `Putaran ${round}/${total} · menyusun ulang dari catatan kritikus (nilai ${critique.mean.toFixed(1).replace('.', ',')})`)
+      await planCartoon(clipId, withCritique(own, critique), shotId)
+      say(round - 1, `Putaran ${round}/${total} · merender`)
+      const assetId = await renderAndWait(clipId, shotId)
+      say(round - 1, `Putaran ${round}/${total} · menilai hasilnya`)
+      critique = await critiqueVideo(assetId)
+      const now = { mean: critique.mean, pass: critique.pass, assetId }
+      history.push(now)
+      if (better(now, best)) best = now
+    }
+    // The last render is on the clip; put the best one back when a later round did worse.
+    const shown = currentCartoonVideo(clipId, shotId)
+    const winner = getAsset(best.assetId)
+    if (winner && shown?.id !== winner.id) {
+      if (shotId === null) attachToClip(projectId, clipId, winner)
+      else attachToShot(clipId, shotId, winner)
+      touchProject(projectId)
+    }
+    say(total + 1, best.pass ? 'Lulus' : 'Selesai')
+    return { rounds: history, best }
+  } finally {
+    refining.delete(key)
+  }
 }
 
 export function generateCartoon(clipId: string, shotId: string | null = null): Job {

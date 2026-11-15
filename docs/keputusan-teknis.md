@@ -848,6 +848,64 @@ Keputusannya:
   sampai 12 m dan memotret tutup gerobak dari atas.
 - **Semak latar depan dihapus.** Semak itu meniru referensi, tetapi di frame vertikal jadi gumpalan hijau di tengah gambar.
 
+## Saran AI: ide, sudut pandang hadis, serta pemeran & tempat
+
+- **Ide selalu baru.** Kalau diminta "ide" dua kali, model cenderung mengembalikan topik terkenal yang sama.
+  - Tiap permintaan membawa tiga *lens* acak dari daftar per jenis di `shared/ideas.ts`.
+  - Tiap permintaan juga membawa daftar `avoid` berisi judul yang sudah tampil. `readIdeas` membuang judul yang tetap
+    terulang.
+  - Ide yang sudah diklik masuk ke kotak ide. Karena itu "Minta saran lain" memakai tema yang diketik pengguna
+    sendiri, bukan ide yang baru diklik.
+- **Hadis tetap milik aplikasi.** Untuk Hikmah, model hanya menerima `title`, `theme`, `summary`, dan `anchor`, lalu
+  menulis sudut pandang penonton. Model tidak menerima teks Arab atau terjemahan untuk ditulis ulang. Aturannya juga
+  melarang mengutip, memparafrasekan, atau mengarang hadis, serta menampilkan nabi, sahabat, atau malaikat.
+- **Saran pemeran & tempat.**
+  - Saran tidak langsung disimpan. Hasilnya lewat `replaceWith` yang meminta konfirmasi bila panel sudah berisi.
+  - Model menjawab kumis dan jenggot dengan ya/tidak. Warnanya diambil dari rambut, sama seperti pilihan manual.
+  - `readSuggestedRoster` membaca hasil model dengan pembatas yang sama dengan file impor.
+- **Isi tempat** (`roster.notes`) dikirim ke perencana sebagai `userPlaces[].around`. Perencana diminta menata props
+  sesuai catatan itu. Hasilnya tetap lewat `readCartoonPlan`, jadi catatan apa pun tidak bisa membuat benda di luar
+  daftar props.
+
+## Motion kartun 3D: wajah tenang dan rekan kerja di latar (gaya Keseharian)
+
+**Kenapa:** model cenderung berakting berlebihan kalau diminta memberi ekspresi. Wajah `neutral` bawaan sumber juga
+berkelopak berat, jadi terlihat cemberut di kepala bulat. Short referensi justru hidup dari wajah tenang dan kantor
+yang ramai di belakang tokoh utama.
+
+**Keputusan:**
+- **Empat ekspresi baru** di `vendor/toon.ts` dan `CARTOON_EXPRESSIONS`: `calm`, `oh`, `worried`, `tired`.
+- **`everydayDirection` di `shared/cartoon.ts`** dijalankan main setelah model menjawab, dan juga saat draf dibaca
+  (`getCartoonDraft`). Pratinjau, render, dan kritikus jadi melihat rencana yang sama, dan draf lama ikut berubah.
+  Pass ini idempoten.
+  - `neutral` diganti `calm`.
+  - Tiap tokoh boleh memakai satu wajah besar per adegan (`STRONG_FACES`). Wajah besar berikutnya diredam.
+  - Shot di tempat kerja yang belum punya kerumunan diberi dua kerumunan di belakang subjek (dihitung dari `angle`
+    kamera), dijepit di dalam ruangan.
+- **Kerumunan `walk` pada tokoh bulat** benar-benar lewat melintang di depan kamera, bolak-balik, dan berpindah posisi
+  jauh di luar bingkai. Langkahnya tidak dibunyikan.
+
+## Motion kartun 3D: kritikus menutup putaran perbaikan
+
+**Kenapa:** kritikus sudah bekerja, tetapi hasilnya berhenti sebagai catatan. Pengguna harus memindahkannya ke arahan,
+lalu menyusun ulang, merender, dan menilai sendiri. Penyusun juga tidak tahu rubrik kritikus dan tidak melihat versi
+sebelumnya, jadi susun ulang sering mengulang dari nol dan kehilangan shot yang sudah bagus.
+
+**Keputusan:**
+- **Penyusun mendapat rubrik kritikus** (`CRITIC_AWARE` di `main/cartoon.ts`, dibangun dari `CRITIC_RUBRICS.cartoon`).
+  Satu sumber untuk penyusun dan penilai, ditambah dua aturan: wajah tidak tertutup dan subjek tetap di bingkai.
+- **Revisi melihat percobaan sebelumnya.** Arahan yang memuat `CRITIC_HEADING` membuat `planCartoon` membaca rencana yang
+  benar-benar dirender (dari file `.animation.json` di samping video) dan kritiknya (`critiqueForPlanner`, hanya bagian
+  yang kehilangan poin). Keduanya dikirim sebagai `previousAttempt`.
+- **`refineCartoon` adalah putaran susun, render, nilai,** maksimal `CARTOON_REFINE_ROUNDS` (3).
+  - Putaran berhenti begitu lulus.
+  - Render memakai job biasa, jadi tombol Batalkan tetap menghentikannya.
+  - Kemajuan dikirim sebagai event `cartoonRefine`.
+  - Yang dipasang adalah versi terbaik (lulus dulu, lalu nilai rata-rata tertinggi), bukan yang terakhir, karena revisi
+    bisa lebih buruk.
+- **Kritikus tetap model terpisah** dan tidak melihat rencana sebagai instruksi, jadi nilainya tetap jujur. Putaran
+  hanya memakai catatannya sebagai arahan.
+
 ## Motion kartun 3D: pemeran & tempat dari pengguna
 
 **Kenapa:** pengguna ingin menentukan sendiri tokoh dan ruangannya, misalnya kantor, ruang bos, dan kamar kos. Setelah itu
