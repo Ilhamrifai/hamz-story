@@ -1,3 +1,4 @@
+import { readCartoonReferences } from '@shared/cartoonReferences'
 import { COOKING_STYLE_ID, isCookingStyle } from '@shared/cooking'
 import { GEO_STYLE_ID } from '@shared/geo'
 import { explainerSettings } from '@shared/explainer'
@@ -442,6 +443,7 @@ export function duplicateProject(id: string): ProjectSummary {
       }
     const editor: EditorSettings = {
       ...e,
+      ...(e.cartoon ? { cartoon: { ...e.cartoon, references: readCartoonReferences(e.cartoon.references).filter((r) => src.assets.some((a) => a.id === r.assetId) && src.clips.some((c) => c.id === r.clipId)).map((r) => ({ ...r, assetId: mapId(r.assetId)!, clipId: mapId(r.clipId)! })) } } : {}),
       ...(e.explainer ? { explainer: { ...e.explainer, referenceVideoAssetId: mapId(e.explainer.referenceVideoAssetId ?? null) ?? undefined } } : {}),
       ...(e.affiliate ? { affiliate: { ...e.affiliate, productAssetIds: e.affiliate.productAssetIds?.map((id) => mapId(id)!).filter(Boolean), referenceVideoAssetId: mapId(e.affiliate.referenceVideoAssetId ?? null) ?? undefined } } : {}),
       musicAssetId: mapId(e.musicAssetId),

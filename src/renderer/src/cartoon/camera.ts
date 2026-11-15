@@ -1,3 +1,5 @@
+import { vesselPointAt } from '@shared/cartoonTow'
+import { isDetailedVessel, VESSEL_SIZE } from '@shared/cartoonVessels'
 import { CARTOON_WHIP_IN_SEC, CARTOON_WHIP_OUT_SEC, cartoonPropBox, propChangeAt, type CartoonActor, type CartoonFraming, type CartoonPlan, type CartoonProp, type CartoonShot } from '@shared/cartoon'
 import { partsOf } from './sets'
 import { actorMotionAt } from '@shared/cartoonPerformance'
@@ -86,9 +88,9 @@ function subjectAt(plan: CartoonPlan, shot: CartoonShot, t: number): { x: number
     // While it travels the frame widens and aims a little behind it, so the bubble or smoke trail it leaves is in shot too.
     const run = (shot.changes ?? []).find((c) => c.target === prop.id && Math.hypot((c.toX ?? 0) - (c.fromX ?? 0), (c.toZ ?? 0) - (c.fromZ ?? 0)) > 0.5)
     const dx = run ? (run.toX ?? 0) - (run.fromX ?? 0) : 0, dz = run ? (run.toZ ?? 0) - (run.fromZ ?? 0) : 0, len = Math.hypot(dx, dz) || 1
-    const span = (KIND_SPAN[prop.kind] ?? 0) * prop.scale, back = run ? Math.max(span, 2) * 0.12 : 0
+    const span = (isDetailedVessel(prop.kind) ? VESSEL_SIZE[prop.kind].length : KIND_SPAN[prop.kind] ?? 0) * prop.scale, back = run && !isDetailedVessel(prop.kind) ? Math.max(span, 2) * 0.12 : 0
     const box = propBox(prop)
-    return { x: prop.x + moved.x - (dx / len) * back, z: prop.z + moved.z - (dz / len) * back, prop: true, height: propHeight(prop.kind, prop.parts) * prop.scale, base: prop.y ?? 0, span: run ? span * 1.6 : span,
+    return { x: prop.x + moved.x - (dx / len) * back, z: prop.z + moved.z - (dz / len) * back, prop: true, height: propHeight(prop.kind, prop.parts) * prop.scale, base: prop.y ?? 0, span: run && !isDetailedVessel(prop.kind) ? span * 1.6 : span,
       size: Math.max(box.hx * 2, box.hz * 2, box.y1 - box.y0) * prop.scale * Math.max(moved.scale, 0.01) }
   }
   if (!shot.actors.length) return { x: 0, z: 0, prop: false, height: 0 }
@@ -105,6 +107,7 @@ const KIND_HEIGHT: Record<string, number> = {
 }
 
 function propHeight(kind: string, parts: { y: number; h: number }[]): number {
+  if (isDetailedVessel(kind)) return VESSEL_SIZE[kind].top
   if (kind === 'custom') return Math.max(1, ...parts.map((p) => p.y + p.h / 2))
   return KIND_HEIGHT[kind] ?? 1.5
 }
@@ -350,6 +353,30 @@ function baseCamera(plan: CartoonPlan, shot: CartoonShot, t: number, aspect: num
   if (arrowsReach) view = Math.max(view, ((acrossView(plan, shot) + arrowsReach.side * 2.2) * 1.1) / Math.min(1, aspect), (subject.height + arrowsReach.vertical * 1.2) * 1.1)
   const room = plan.sets.find((s) => s.id === shot.set)?.setting === 'room'
   const a = ((shot.angle + (extraTurn ?? clearTurn(plan, shot, aspect))) * Math.PI) / 180
+  const set = plan.sets.find((set) => set.id === shot.set)
+  const vessel = set?.props.find((p) => p.id === shot.subject && isDetailedVessel(p.kind))
+  if (vessel && (shot.framing === 'wide' || shot.framing === 'full')) {
+    const ids = new Set([vessel.id])
+    if (shot.framing === 'wide') for (const link of shot.tows ?? []) {
+      if (link.from === vessel.id || link.to === vessel.id) { ids.add(link.from); ids.add(link.to) }
+    }
+    const corners = set!.props.filter((p) => ids.has(p.id) && isDetailedVessel(p.kind)).flatMap((p) => {
+      const b = propBox(p), points: V3[] = []
+      for (const x of [-b.hx, b.hx]) for (const z of [-b.hz, b.hz]) for (const y of [b.y0, b.y1]) points.push(vesselPointAt(p, shot, t, [x, y, z]))
+      return points
+    })
+    const swing = shot.move === 'orbit' ? (-30 + 60 * glide((t - shot.start) / Math.max(.1, shot.end - shot.start))) * Math.PI / 180 : 0
+    const viewAngle = a + swing + (shot.view === 'cutaway' ? CUTAWAY_SLANT * Math.PI / 180 : 0)
+    const rights = corners.map(([x, , z]) => x * Math.cos(viewAngle) - z * Math.sin(viewAngle))
+    const fronts = corners.map(([x, , z]) => x * Math.sin(viewAngle) + z * Math.cos(viewAngle))
+    const loR = Math.min(...rights), hiR = Math.max(...rights), loF = Math.min(...fronts), hiF = Math.max(...fronts)
+    const r = (loR + hiR) / 2, f = (loF + hiF) / 2
+    subject.x = r * Math.cos(viewAngle) + f * Math.sin(viewAngle); subject.z = -r * Math.sin(viewAngle) + f * Math.cos(viewAngle)
+    const ys = corners.map((p) => p[1]), low = Math.min(...ys), high = Math.max(...ys)
+    lookY = (low + high) / 2
+    const margin = shot.framing === 'wide' ? 1.22 : 1.12
+    view = Math.max(view, ((hiR - loR) / aspect + (hiF - loF) * Math.tan(Math.PI / 9)) * margin, (high - low) * margin)
+  }
   const over = shot.over ? shot.actors.find((x) => x.id === shot.over) : undefined
   if (over && shot.framing === 'pov') return pointOfView(plan, shot, over, subject, view, lookY, t)
   if (over) {
@@ -360,7 +387,7 @@ function baseCamera(plan: CartoonPlan, shot: CartoonShot, t: number, aspect: num
   // Everyone in a shot that frames the whole action stays inside it: a fixed width cut people off at the edges.
   const framesAll = !subject.prop && !shot.actors.some((x) => x.id === shot.subject)
   const participants = shot.actors.filter((x) => x.role !== 'background')
-  if (shot.framing !== 'aerial' && shot.framing !== 'insert' && participants.length > 1 && (framesAll || shot.framing === 'full' || shot.framing === 'wide' || shot.framing === 'low')) {
+  if (!subject.prop && shot.framing !== 'aerial' && shot.framing !== 'insert' && participants.length > 1 && (framesAll || shot.framing === 'full' || shot.framing === 'wide' || shot.framing === 'low')) {
     const across = participants.map((x) => { const p = actorAt(x, t); return (p.x - subject.x) * Math.cos(a) - (p.z - subject.z) * Math.sin(a) })
     const lo = Math.min(0, ...across), hi = Math.max(0, ...across)
     view = Math.max(view, (hi - lo + 2 * FIT_MARGIN) / Math.min(1, aspect))
@@ -379,7 +406,7 @@ function baseCamera(plan: CartoonPlan, shot: CartoonShot, t: number, aspect: num
   }
   // The source never holds still: a frozen frame reads as a bug, so every hold creeps in and punch lines push harder.
   const move = shot.move ?? 'hold'
-  const creep = move === 'hold' ? Math.min(0.22, 0.0022 * elapsed + (shot.punch ? 0.004 * Math.min(elapsed, 30) : 0)) : 0
+  const creep = move === 'hold' ? Math.min(vessel && (shot.framing === 'wide' || shot.framing === 'full') ? .06 : .22, 0.0022 * elapsed + (shot.punch ? 0.004 * Math.min(elapsed, 30) : 0)) : 0
   // Moves run over the whole shot with the same symmetric ease as a glide, so they start and land without a jolt.
   const u = glide((t - shot.start) / Math.max(0.1, shot.end - shot.start))
   // A push is slower and shorter than a dolly: it should be felt more than seen. A reveal settles in a little as it lands.

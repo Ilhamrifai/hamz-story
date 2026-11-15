@@ -26,6 +26,10 @@ Electron 44 mengunduh programnya saat pertama dipakai. Kalau `node_modules/elect
 |---|---|
 | `npm run dev` | mode pengembangan dengan hot reload renderer (main/preload dibuild ulang saat berubah) |
 | `npm run typecheck` | TypeScript untuk main+preload+shared (`tsconfig.node.json`) dan renderer+shared (`tsconfig.web.json`) |
+| `node scripts/check-cartoon-vessels.cjs` | mesh lambung tertutup, haluan/garis air, detail dalam batas kamera, identitas kapal, tali yang mengikuti fitting, retime dan framing dua kapal portrait/landscape; tanpa API |
+| `node scripts/check-cartoon-vessels-ui.cjs` | setelah build: render tugboat/kapal kontainer 1080p, tali bergerak, cutaway, UI 1180×720, seek identik, ekspor komposisi dan seed/ekspor demo; data sementara, tanpa API |
+| `node scripts/check-cartoon-chat.cjs` | pesan bertahap, indikator mengetik, seek mundur, retime, batas layar portrait/landscape, gambar overlay asli dan pembatasan referensi per bagian; tanpa API |
+| `node scripts/check-cartoon-chat-ui.cjs` | setelah build: render chat/kapal 1080p, UI 1180×720, impor PNG→JPEG lewat dialog/IPC, persistensi, penolakan gambar palsu, duplikasi referensi, ekspor komposisi dan demo; data sementara, tanpa API |
 | `node scripts/check-cartoon-performance.cjs` | aksi berurutan, perhatian/pembicara, validasi draf, retime, timing kata asli, langkah/bunyi, ekstra kantor, framing dua tokoh dan kontrak penyusun dengan AI tiruan |
 | `node scripts/check-cartoon-performance-ui.cjs` | setelah build: render kartun 1080p/30 fps dengan GPU asli, pratinjau 1180×720, daftar aksi per tokoh, ekspor komposisi dan seed/ekspor demo biasa; data sementara, tanpa API |
 | `node scripts/check-upscaler.cjs` | paket macOS Intel/Apple Silicon dan Windows x64, checksum, resume/batal, kelengkapan model, antrean GPU dan cache atomik; tanpa jaringan |

@@ -1044,3 +1044,73 @@ urutan tindakan dan pilihan `activity` per shot (`auto`, `busy`, `quiet`, `empty
 
 Rencana uji memakai cerita/karakter asli dan model tiruan; GPU, pratinjau dan FFmpeg diuji sungguhan.
 Tidak ada aset atau layar produk dari video referensi yang dimasukkan ke aplikasi.
+
+### Chat bertahap dan referensi gambar Motion kartun
+
+- `CartoonShot.chat` opsional memakai pesan dengan `sender`, `text`, `side`, `typingAt` dan `at`, waktu
+  awal/akhir, posisi kiri/kanan/tengah dan tampilan ponsel/panel. `cartoonChat.ts` memvalidasi maksimal
+  12 pesan, membatasi waktunya ke shot, menjaga urutan dan menghitung pesan yang terlihat dari waktu
+  absolut. Retime narasi mengubah typing, kedatangan pesan dan masa tampil bersama-sama.
+- `cartoonChatLayout` menjaga area caption bawah dan posisi untuk landscape/portrait. Overlay Canvas
+  digambar sesudah callout dan smear oleh `CartoonEngine` yang sama untuk pratinjau dan render video.
+  Pesan lama terpotong/tergeser ke atas ketika riwayat penuh; tidak ada state ketikan yang tertinggal
+  setelah seek mundur. Chat ini ilustrasi cerita, bukan koneksi ke akun WhatsApp.
+- `editor.cartoon.references` menyimpan maksimal enam referensi gambar per proyek dengan ID aset,
+  ID klip, ID gambar lanjutan (atau null) dan catatan. Tidak ada kolom klip/migrasi baru. Duplikasi
+  proyek memetakan ulang ID aset dan klip; ID gambar lanjutan tetap seperti aturan `ClipShot` lama.
+- Pemilih baru hanya menerima PNG/JPG hingga 10 MB/12.000 piksel per sisi. Main memeriksa seluruh
+  pilihan sebelum menerbitkan aset, mengecilkannya hingga sisi 1.024 dan menulis JPEG terbatas di
+  `references/cartoon`. Gambar tidak mengganti media klip. Hapus pilihan hanya melepas referensinya.
+- Penyusun mendapat byte gambar yang benar-benar dimiliki proyek serta catatannya, bukan hanya nama
+  file. Pembaca menolak aset lintas proyek, jalur luar folder, JPEG palsu dan file terlalu besar.
+  Referensi diperlakukan sebagai bukti visual; isi pesan, identitas dan fakta tidak disalin otomatis.
+- Draf menyimpan fingerprint pilihan/catatan. Setelah referensi berubah, susun ulang diperlukan;
+  render yang sedang berjalan juga menolak memasang hasil jika referensinya berubah.
+- Contoh arahan Chat kantor, Kapal perang dan Rapat kantor bisa ditambahkan ke arahan pengguna.
+  Kapal perang, kapal kargo dan kapal selam sudah punya bentuk bawaan berbeda; referensi membantu AI
+  memilih bentuk/komponen khusus. Foto bukan impor mesh 3D atau jaminan replika sebuah kelas kapal.
+
+Riset, sumber contoh dan panduan pemakaian: `docs/research/chat-and-object-reference.md`.
+
+### Tugboat khusus, lambung kapal berpenampang dan identitas antarklip
+
+Masalah yang terlihat pada video pengguna: kapal tunda digambar sebagai perahu/balok generik,
+kapal kontainer memakai kotak dan bola di haluan, dan benda panjang untuk tali terlihat seperti
+papan kaku. Sekarang `tugboat` menjadi prop tersendiri. Tidak membutuhkan foto atau unduhan mesh.
+
+- `cartoonVessels.ts` menyimpan bentuk, dimensi, detail dan kontrak desain kapal. Tugboat punya
+  kabin depan berjendela, ban bumper, winch dan dek kerja belakang. Kapal kontainer punya haluan
+  meruncing, anjungan buritan, pagar dek, alur dan pintu kontainer. Ini model bergaya kartun sendiri,
+  bukan replika kelas/produk tertentu. Sumber bentuk umum: halaman resmi Damen ASD Tug 2111,
+  https://www.damen.com/vessels/tugs/asd-tugs/asd-tug-2111.
+- Lambung berupa loft penampang tertutup, dengan band atas/bawah berpotongan tepat di y=0.
+  Tidak ada bola di ujung kapal kontainer. Bentuk internal renderer (`vesselHull`, `ring`) tidak
+  menjadi primitif baru yang harus disusun LLM. Batch biasa dan bagian cutaway memakai mesh sama.
+  Interior tetap tersedia untuk x-ray/cutaway/exploded. Efek kaca hanya pada selubung lambung kapal
+  detail, supaya ratusan rusuk kontainer tidak menumpuk menjadi bidang putih; cache kaca memakai
+  kunci set+prop. Model kapal perang/selam lama dipertahankan. Kabut untuk subjek kapal detail
+  mengikuti jarak kamera agar framing lebar tidak memudarkan warna identitasnya.
+- Dimensi, posisi kapal, kamera dan fitting bersumber dari data bersama. Tampilan full/wide pada
+  tugboat/kargo menghitung ujung dekat yang membesar karena perspektif, bukan tinggi badan saja.
+  Wide dengan tali juga memusatkan dan memuat kapal yang terhubung; kamera hold dibatasi mendekat
+  6% supaya kapal tetap utuh. Kamera yang menyorot kapal tidak beralih memusatkan grup orang.
+- `vesselId` dan seed desain disimpan pada prop JSON. `animations/vessels.json` menyimpan desain
+  per proyek: jenis, warna lambung, skala, pola dan seed warna kontainer. Model menerima
+  `existingVessels`; main menegaskan lagi desain yang sudah dikenal sesudah jawaban datang.
+  Pembacaan ulang katalog pada tahap ini mencegah dua penyusunan klip serentak saling menimpa desain.
+  ID prop/posisi/yaw bebas berubah; desain kapal yang sama tetap. Kapal lain dapat memakai ID lain.
+  Tanpa ID pada draf lama berarti kapal berulang dari jenis itu. Salinan proyek membawa file desain.
+- `CartoonShot.tows` opsional menyimpan sambungan dari tugboat ke kapal yang ada di set, waktu,
+  pilihan fitting dan kelonggaran. Validator membuang target hilang, sambungan ke diri sendiri dan
+  waktu kosong. Retime mengubah waktunya. Auto memilih fitting terdekat pada awal sambungan lalu
+  mempertahankannya, supaya tali tidak melompat ke fitting lain saat bergerak.
+- `cartoonTow.ts` memakai `propChangeAt` untuk mentransformasi fitting termasuk yaw, skala, lift,
+  perubahan tinggi dan tilt. Tali melengkung mengikuti dua ujung itu; geometri GPU dipakai ulang.
+  Ini ilustrasi hubungan gerak, bukan simulasi tegangan/kekuatan tali atau prosedur operasi kapal.
+- Video yang sudah jadi tetap menyimpan piksel lama. Model baru dipakai pada render berikutnya;
+  draf yang memilih custom/boat untuk tugboat perlu disusun ulang agar memilih jenis baru.
+
+Uji memeriksa manifold/winding/UV lambung, semua detail dalam box bersama, desain yang tetap pada
+jawaban AI tiruan dua klip, fitting/retime/seek, framing dua kapal pada banyak sudut dan rasio layar.
+Dev harness merender tugboat, kapal kontainer, towing dan cutaway, lalu memeriksa UI, seek piksel
+identik, ekspor MP4 dan ekspor demo biasa. Semua data sementara; tidak memakai API berbayar.

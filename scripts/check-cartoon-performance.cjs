@@ -143,11 +143,22 @@ async function main() {
     global.__officePlanner = { project, clip, context: { durationMs: 9000, narration: clip.narration,
       cues: { timing: 'caption-words', cues: [{ start: 0, end: 3, text: 'Nara berjalan.' }, { start: 3, end: 6, text: 'Maya menjelaskan laporan.' }] },
       performanceWords: [{ text: 'berjalan', start: .12, end: 1.7 }] } }
+    const imageFile = path.join(work, 'project/references/cartoon/ship.jpg')
+    fs.mkdirSync(path.dirname(imageFile), { recursive: true })
+    require('node:child_process').execFileSync(require('ffmpeg-static'), ['-hide_banner','-loglevel','error','-y','-f','lavfi','-i','color=c=lightblue:s=320x180','-frames:v','1',imageFile])
+    project.editor.cartoon.references = [{ assetId: 'ship', clipId: 'clip', shotId: null, note: 'Ikuti siluet kapal, abaikan teks.' }]
+    global.__officePlanner.asset = { id: 'ship', projectId: 'project', kind: 'image', localPath: 'references/cartoon/ship.jpg', prompt: 'kapal.jpg', meta: { cartoonReference: true } }
     global.__officePlannerCall = async options => {
       assert.equal(options.name, 'cartoon_scene')
       const input = JSON.parse(options.prompt)
       assert.equal(input.narration, clip.narration)
       assert.equal(input.performanceWords[0].start, .12)
+      assert.equal(options.images.length, 1)
+      assert.equal(options.images[0].data, fs.readFileSync(imageFile).toString('base64'))
+      assert.equal(input.sceneReferenceNotes[0].note, 'Ikuti siluet kapal, abaikan teks.')
+      assert.match(options.system, /A photo is not an imported 3D mesh/)
+      assert.match(options.system, /Separate spoken narration from on-screen message text/)
+      assert.equal(options.schema.properties.shots.items.properties.chat.anyOf[0].type, 'null')
       assert.match(options.system, /walk, stop, listen, then point in the SAME shot/)
       assert.match(options.system, /narration describing their thoughts or walking does not make every mouth move/)
       assert.match(options.system, /empty for a deserted office/)
@@ -156,10 +167,10 @@ async function main() {
       return fixture()
     }
     const out = path.join(work, 'planner.cjs')
-    await esbuild.build({ entryPoints: [path.join(repo, 'src/main/cartoon.ts')], outfile: out, bundle: true, platform: 'node', format: 'cjs', tsconfig: path.join(repo, 'tsconfig.node.json'),
+    await esbuild.build({ entryPoints: [path.join(repo, 'src/main/cartoon.ts')], outfile: out, bundle: true, platform: 'node', format: 'cjs', external: ['electron'], tsconfig: path.join(repo, 'tsconfig.node.json'),
       plugins: [{ name: 'offline-planner', setup(build) {
         const stub = (file, contents) => build.onLoad({ filter: new RegExp('src[\\\\/]main[\\\\/]' + file.replaceAll('/', '[\\\\/]') + '\\.ts$') }, () => ({ contents, loader: 'js' }))
-        stub('repo', 'export const getClip=()=>globalThis.__officePlanner.clip; export const getProject=()=>globalThis.__officePlanner.project; export const clipsOf=()=>[globalThis.__officePlanner.clip]; export const getAsset=()=>null; export const getJob=()=>null; export const activeJobFor=()=>null; export const insertAsset=()=>{}; export const insertJob=()=>{}; export const touchProject=()=>{}')
+        stub('repo', 'export const getClip=()=>globalThis.__officePlanner.clip; export const getProject=()=>globalThis.__officePlanner.project; export const clipsOf=()=>[globalThis.__officePlanner.clip]; export const getAsset=()=>globalThis.__officePlanner.asset??null; export const getJob=()=>null; export const activeJobFor=()=>null; export const insertAsset=()=>{}; export const insertJob=()=>{}; export const touchProject=()=>{}')
         stub('paths', `export const assetAbsPath=(id,rel)=>${JSON.stringify(work)}+'/'+id+'/'+rel`)
         stub('events', 'export const emit={job(){},progress(){}}')
         stub('animation', 'export const animationContext=()=>globalThis.__officePlanner.context')
@@ -176,6 +187,41 @@ async function main() {
     assert(draft.plan.shots[1].actors.some(a => a.actions.some(c => c.action === 'type')))
     assert.equal(draft.plan.shots[1].activity, 'quiet')
     assert.deepEqual(actual.getCartoonDraft('clip').plan, draft.plan)
+    assert.equal(actual.getCartoonDraft('clip').stale, false)
+    project.editor.cartoon.references[0].note = 'Referensi berubah'
+    assert.equal(actual.getCartoonDraft('clip').stale, true)
+    global.__officePlanner.asset.projectId = 'another-project'
+    await assert.rejects(actual.planCartoon('clip', ''), /referensi adegan tidak tersedia/)
+    global.__officePlanner.asset.projectId = 'project'
+    global.__officePlanner.asset.localPath = '../outside.jpg'
+    await assert.rejects(actual.planCartoon('clip', ''), /referensi adegan tidak tersedia/)
+    project.editor.cartoon.references = []
+    project.editor.cartoon.roster.places = ['ocean']
+    global.__officePlanner.context.durationMs = 12000
+    global.__officePlanner.context.performanceWords = []
+    const firstShips = require('./fixtures/cartoon-towing.cjs')()
+    global.__officePlannerCall = async options => {
+      assert.equal(JSON.parse(options.prompt).existingVessels.length, 0)
+      assert.match(options.system, /Use kind tugboat for a harbour tug/)
+      assert(options.schema.properties.sets.items.properties.props.items.properties.kind.enum.includes('tugboat'))
+      assert.equal(options.schema.properties.shots.items.properties.tows.type, 'array')
+      return firstShips
+    }
+    const first = await actual.planCartoon('clip', 'Kapal tunda menarik kapal kontainer.')
+    clip.id = 'clip-two'
+    global.__officePlannerCall = async options => {
+      assert.equal(JSON.parse(options.prompt).existingVessels.length, 2)
+      const drift = require('./fixtures/cartoon-towing.cjs')()
+      drift.sets[0].props.forEach(p => { p.color = '#ff00ff'; p.scale = 3 })
+      return drift
+    }
+    const second = await actual.planCartoon('clip-two', 'Kapal yang sama dari kamera lain.')
+    for (let i = 0; i < first.plan.sets[0].props.length; i++) {
+      const a = first.plan.sets[0].props[i], b = second.plan.sets[0].props[i]
+      assert.equal(a.vesselId, b.vesselId); assert.equal(a.vesselSeed, b.vesselSeed)
+      assert.equal(a.color, b.color); assert.equal(a.scale, b.scale)
+    }
+    console.log('PASS real planner persists vessel designs and prevents colour/scale drift across clips')
   })
   fs.writeFileSync(path.join(work, 'plan.json'), JSON.stringify(core.everydayDirection(plan), null, 2))
   console.log(`${checks} performance checks passed; ${work}`)

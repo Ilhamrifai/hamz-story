@@ -1,3 +1,6 @@
+import { TowLines } from './towing'
+import { isDetailedVessel, vesselFogRange } from '@shared/cartoonVessels'
+import { drawCartoonChat } from './chat'
 import * as THREE from 'three'
 import { BlendFunction, BloomEffect, EffectComposer, EffectPass, RenderPass, ToneMappingEffect, ToneMappingMode } from 'postprocessing'
 import { propChangeAt, type CartoonLight, type CartoonPlan, type CartoonShot } from '@shared/cartoon'
@@ -69,6 +72,7 @@ export class CartoonEngine {
   private grade = new GradeEffect(GRADES.day, GRADE_STRENGTH.day)
   private ink: InkPass
   private stage: Stage
+  private towing: TowLines
   private sets = new Map<string, BuiltSet>()
   private sunByShot = new Map<number, THREE.Vector3>()
   private aspect: number
@@ -140,6 +144,7 @@ export class CartoonEngine {
       this.scene.add(built.root)
     })
     this.stage = new Stage(this.scene, plan, height)
+    this.towing = new TowLines(this.scene, plan)
     if (plan.sets.some((s) => s.weather === 'rain')) this.rain = rainStreaks(this.scene)
     this.cinema = new CinematicLayer(this.scene, this.renderer, plan, this.aspect)
 
@@ -243,6 +248,10 @@ export class CartoonEngine {
     untone(L.fog, this.fog.color)
     this.fog.near = built.indoor ? 200 : L.fogNear
     this.fog.far = built.indoor ? 1400 : L.fogFar
+    if (!built.indoor && this.plan.sets.find((s) => s.id === shot.set)?.props.some((p) => p.id === shot.subject && isDetailedVessel(p.kind))) {
+      const range = vesselFogRange(distance, this.fog.near, this.fog.far)
+      this.fog.near = range.near; this.fog.far = range.far
+    }
     this.scene.fog = this.fog
     this.scene.background = null
     if (built.underwater) {
@@ -297,6 +306,7 @@ export class CartoonEngine {
 
     this.cinema.apply(index, t, built)
     this.stage.pose(shot, t, cam, sunDir, L.actorShadow)
+    this.towing.pose(shot, t)
     this.lens.focus = Math.max(0.3, focus.clone().sub(cam.position).dot(cam.getWorldDirection(new THREE.Vector3())))
     this.lens.cInf = blurOf(shot)
     gradeFor(this.grade, lightName)
@@ -339,6 +349,7 @@ export class CartoonEngine {
   private overlay(time: number): void {
     const layers = layersAt(this.plan, time)
     drawCallouts(this.context, this.plan, layers[layers.length - 1].index, time, this.camera, this.width, this.height, this.aspect)
+    drawCartoonChat(this.context, this.plan.shots[layers[layers.length - 1].index].chat, time, this.width, this.height)
   }
 
   private accum: HTMLCanvasElement | undefined
@@ -363,6 +374,7 @@ export class CartoonEngine {
     if (this.rain) { this.rain.geometry.dispose(); (this.rain.material as THREE.Material).dispose() }
     this.cinema.dispose()
     this.stage.dispose()
+    this.towing.dispose()
     this.lens.dispose()
     this.ink.dispose()
     this.composer.dispose()

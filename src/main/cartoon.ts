@@ -1,3 +1,7 @@
+import { CARTOON_VESSEL_RULES, keepVesselDesigns, readVesselDesigns, type VesselDesign } from '@shared/cartoonVessels'
+import { CARTOON_CHAT_RULES } from '@shared/cartoonChat'
+import { CARTOON_REFERENCE_RULES, cartoonReferencesFor } from '@shared/cartoonReferences'
+import { cartoonReferenceEvidence } from './cartoonReferences'
 import { createHash, randomUUID } from 'node:crypto'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -78,6 +82,18 @@ function storySpan(project: Project, clipId: string): StorySpan & { reason: stri
   const own = Math.max(1, clips.find((c) => c.id === clipId)?.durationMs ?? 1)
   const picked = presetReason(project.editor?.cartoon?.camera, [project.synopsis, ...clips.map((c) => c.narration)].join('\n'))
   return { preset: picked.preset, reason: picked.reason, from: total ? before / total : 0, to: total ? Math.min(1, (before + own) / total) : 1 }
+}
+
+const VESSEL_FILE = 'animations/vessels.json'
+function savedVessels(projectId: string): VesselDesign[] {
+  try { return readVesselDesigns(JSON.parse(readFileSync(assetAbsPath(projectId, VESSEL_FILE), 'utf8'))) } catch { return [] }
+}
+
+function rememberVessels(projectId: string, plan: CartoonPlan): CartoonPlan {
+  // Read again after the model returns: another clip may have established this ship while the request was running.
+  const kept = keepVesselDesigns(plan, savedVessels(projectId), projectId)
+  if (kept.designs.length) writeAtomic(assetAbsPath(projectId, VESSEL_FILE), kept.designs)
+  return kept.plan
 }
 
 function draftPath(clip: Clip, shotId: string | null): string {
@@ -208,7 +224,8 @@ export function getCartoonDraft(clipId: string, shotId: string | null = null): C
     plan: Math.abs(plan.duration * 1000 - source.durationMs) > 35 ? retimeCartoonPlan(plan, source.durationMs / 1000) : plan,
     direction: typeof raw.direction === 'string' ? raw.direction : '',
     narration: raw.narration,
-    stale: raw.narration !== clip.narration,
+    stale: raw.narration !== clip.narration || (raw.referenceRevision ?? '[]') !== JSON.stringify(cartoonReferencesFor(project.editor.cartoon?.references, clipId, shotId)),
+    referenceRevision: raw.referenceRevision,
     // Said beside the shot list: shots timed against estimated words can land a beat early or late until a voice exists.
     timing: source.cues.timing,
     ...(typeof raw.preset === 'string' ? { preset: raw.preset, presetReason: typeof raw.presetReason === 'string' ? raw.presetReason : '' } : {})
@@ -222,7 +239,7 @@ const PLAN_RULES = [
   'Space: the action happens in x and z from -8 to 8 (metres). The engine fills the surroundings when scenery is true and keeps them out of the camera\'s way. A person is about 1.7 m tall.',
   'railway: a straight track runs along z through x = 0 with rails at x = -0.72 and 0.72; stand beside it at x beyond 1.2, or walk along it. station: the same track with a stone platform from x = 2 to 14 under an arched iron roof; people wait on the platform, trains are custom props on the track.',
   'ocean: open sea to the horizon; the water is the ground at y = 0, so ships float there and nobody stands on it. underwater: a sandy seabed with coral, weed and fish, the sea surface 22 m above; divers stand on the sand, a ship floating overhead is a warship or cargoship with y about 20, and a torpedo or submarine swims with y 2 to 12. deck: the deck of a big ship, 14 m wide along z, its top at y = 0 with rails at x = -6.8 and 6.8 and the sea 3 m below; people stand and walk on it.',
-  'Place props only where the story needs them. Ships and sea gear are built in, so never build them from parts: warship (grey, guns, funnels) and cargoship (stacked containers) are about 26 m long with the bow toward +z and the waterline at y = 0; submarine (about 20 m) and torpedo (about 6 m) lie along x with the nose toward +x, so turn them with yaw; periscope, buoy and anchor stand upright. Frame a ship wide or full, or aim insert at a small prop next to it: closer than full shows only a wall of hull. y lifts a prop off the ground. pattern paints the body colour: dazzle is the zig-zag camouflage of First World War ships, stripes and dots are simple repeats; on a custom prop it paints the parts whose colour equals the prop colour. Use kind "custom" with a few simple parts (box, cylinder, cone, sphere; x, y and z are the part centre relative to the prop base; w, h and d are its size) only for what is not in the list: a rocket, a bell, a bridge deck, a machine. Also built in, never built from parts: foodcart (a street food cart, 2 m wide along x, a low counter 0.95 m high with a small glass case and a roof on poles; the seller stands about 0.9 m behind it on its -z side facing +z, customers on its +z side), stall (a market stall with a striped awning, 2.6 m wide along x, open toward +z, the seller on its -z side), cart (a low hand cart along z, the handle toward +z), motorbike and bicycle (along x), bench (along x), palm (a coconut palm), and office furniture: desk (a desk with a monitor; the worker stands or sits about 0.8 m behind it on its -z side), cubicle (a desk inside a blue partition with sticky notes, the worker on its +z side), officechair, plant (a potted plant), screen (a TV on a stand), reception (a reception counter), dispenser (a water dispenser), meetingtable (a long meeting table along x), bossdesk (a wide dark desk with a gold name plate; the boss sits about 0.9 m behind it on its -z side), bookshelf, sofa (along x, its back at -z), counter (a kitchen counter with a coffee machine), fridge, bed (along z, the head at -z), wardrobe, fan (a standing fan), guardpost (a guard post with a barrier).',
+  'Place props only where the story needs them. Ships and sea gear are built in, so never build them from parts: warship (grey, guns, funnels) is about 28 m long, cargoship (stacked containers) about 34 m long and tugboat (rubber fenders, forward wheelhouse, aft tow winch) about 10.4 m long with the bow toward +z and the waterline at y = 0; submarine (about 20 m) and torpedo (about 6 m) lie along x with the nose toward +x, so turn them with yaw; periscope, buoy and anchor stand upright. Frame a ship wide or full, or aim insert at a small prop next to it: closer than full shows only a wall of hull. y lifts a prop off the ground. pattern paints the body colour: dazzle is the zig-zag camouflage of First World War ships, stripes and dots are simple repeats; on a custom prop it paints the parts whose colour equals the prop colour. Use kind "custom" with a few simple parts (box, cylinder, cone, sphere; x, y and z are the part centre relative to the prop base; w, h and d are its size) only for what is not in the list: a rocket, a bell, a bridge deck, a machine. Also built in, never built from parts: foodcart (a street food cart, 2 m wide along x, a low counter 0.95 m high with a small glass case and a roof on poles; the seller stands about 0.9 m behind it on its -z side facing +z, customers on its +z side), stall (a market stall with a striped awning, 2.6 m wide along x, open toward +z, the seller on its -z side), cart (a low hand cart along z, the handle toward +z), motorbike and bicycle (along x), bench (along x), palm (a coconut palm), and office furniture: desk (a desk with a monitor; the worker stands or sits about 0.8 m behind it on its -z side), cubicle (a desk inside a blue partition with sticky notes, the worker on its +z side), officechair, plant (a potted plant), screen (a TV on a stand), reception (a reception counter), dispenser (a water dispenser), meetingtable (a long meeting table along x), bossdesk (a wide dark desk with a gold name plate; the boss sits about 0.9 m behind it on its -z side), bookshelf, sofa (along x, its back at -z), counter (a kitchen counter with a coffee machine), fridge, bed (along z, the head at -z), wardrobe, fan (a standing fan), guardpost (a guard post with a barrier).',
   'Staging: nobody stands inside a prop; keep people at least 0.4 m outside its footprint. Leave a clear line from the camera to the subject\'s face: nobody else stands between them on the camera side unless they are the over actor, and a prop taller than the waist never stands between the camera and a face. Spread people in depth (z) as well as across (x), so a wide frame has a near, a middle and a far layer.',
   'Every sentence of narration is illustrated literally: the props carry the joke. When the narration stresses a number, year, name or place, show it once on a sign or banner in the world rather than nowhere. Never show text except on a "sign" prop (a small label, at most 4 words) or a "banner" prop (a big poster on two poles for a slogan, advert, price or rule, at most 8 words, placed at least 4 m behind the action so it reads as background), in the narration language.',
   'Shots: cover the whole duration. Roughly one shot per 2 to 5 seconds, each starting 0 to 3 frames before the word it illustrates, using narrationCues. Reuse the same set between shots unless the story changes place.',
@@ -254,7 +271,7 @@ const PLAN_RULES = [
 /** For the dev harness: stores a ready plan so the engine can be tested without calling a model. */
 export function saveCartoonDraft(clipId: string, plan: unknown, shotId: string | null = null): void {
   const clip = getClip(clipId), source = animationContext(clip, getProject(clip.projectId), shotId)
-  writeAtomic(draftPath(clip, shotId), { plan: readCartoonPlan(plan, source.durationMs / 1000), direction: '', narration: clip.narration } satisfies CartoonDraft)
+  writeAtomic(draftPath(clip, shotId), { plan: rememberVessels(clip.projectId, readCartoonPlan(plan, source.durationMs / 1000)), direction: '', narration: clip.narration } satisfies CartoonDraft)
 }
 
 const planning = new Set<string>()
@@ -290,11 +307,13 @@ export async function planCartoon(clipId: string, direction: string, shotId: str
     const shown = direction.includes(CRITIC_HEADING) ? currentCartoonVideo(clipId, shotId) : null
     const critique = shown?.meta.critique as Critique | undefined
     const before = shown && critique ? renderedPlan(shown) : null
+    const references = cartoonReferenceEvidence(project, clipId, shotId)
     const answer = await generateJson<unknown>({
       name: 'cartoon_scene',
+      images: references.images.length ? references.images : undefined,
       maxOutputTokens: 16_384,
       schema: CARTOON_PLAN_SCHEMA,
-      system: `${classic ? `${PLAN_RULES}\n${CARTOON_CLASSIC_RULES}` : daily ? `${PLAN_RULES}\n${CARTOON_DAILY_RULES}` : PLAN_RULES}\n${CARTOON_PERFORMANCE_RULES}\n${CRITIC_AWARE}`,
+      system: `${classic ? `${PLAN_RULES}\n${CARTOON_CLASSIC_RULES}` : daily ? `${PLAN_RULES}\n${CARTOON_DAILY_RULES}` : PLAN_RULES}\n${CARTOON_PERFORMANCE_RULES}\n${CARTOON_CHAT_RULES}\n${CARTOON_REFERENCE_RULES}\n${CARTOON_VESSEL_RULES}\n${CRITIC_AWARE}`,
       prompt: JSON.stringify({
         videoTopic: project.synopsis,
         sceneTitle: clip.title,
@@ -302,6 +321,7 @@ export async function planCartoon(clipId: string, direction: string, shotId: str
         narration: source.narration,
         narrationCues: source.cues,
         performanceWords: source.performanceWords,
+        sceneReferenceNotes: references.notes,
         cameraHints: cameraHints(source.cues.cues, sceneOrder, span),
         storyPreset: preset ? { name: preset.label, rules: preset.rules, steps: preset.steps.map((s, i) => ({ step: i + 1, shot: s.name, framing: s.framing, move: s.move, view: s.view, roll: s.roll ?? 0, transition: s.transition ?? '' })) } : null,
         storyProgress: { from: Number(span.from.toFixed(2)), to: Number(span.to.toFixed(2)) },
@@ -317,6 +337,7 @@ export async function planCartoon(clipId: string, direction: string, shotId: str
           previousAttempt: { plan: before, critic: critiqueForPlanner(critique) },
           reviseRule: 'previousAttempt is the plan that was rendered and what an independent critic found in its frames. Keep the cast, places and every shot the critic did not fault. Change what it names, at the times it names: make each missedLines line visible and big at its time (the noun or action it talks about, on a person, a prop or a short label), clear any covered face, keep the subject in frame, and follow its fixes.'
         } : {}),
+        existingVessels: savedVessels(project.id),
         existingCharacters: cast,
         ...(roster.cast.length ? { userPeople: roster.cast.map(({ id, name, role, carry }) => ({ id, name, role, ...(carry && carry !== 'none' ? { alwaysCarries: carry } : {}) })) } : {}),
         ...(roster.places.length ? { userPlaces: roster.places.map((p) => (roster.notes?.[p] ? { setting: p, around: roster.notes[p] } : { setting: p })) } : {}),
@@ -333,14 +354,14 @@ export async function planCartoon(clipId: string, direction: string, shotId: str
     // Someone the user said always has an envelope or files keeps it in hand wherever the plan left the hand empty.
     const carries = new Map(roster.cast.filter((p) => p.carry && p.carry !== 'none').map((p) => [p.id, p.carry!]))
     const carried = carries.size ? { ...placed, shots: placed.shots.map((s) => ({ ...s, actors: s.actors.map((a) => (a.hold === 'none' && carries.has(a.id) ? { ...a, hold: carries.get(a.id)! } : a)) })) } : placed
-    const plan = directPlan(placeSets(project.id, carried))
+    const plan = directPlan(placeSets(project.id, rememberVessels(project.id, carried)))
     // A character the model reused by id keeps the saved look even if it drifted on the colours. A new one gets a head
     // shape of its own from the project, so the same id in another story is a different face.
     const kept = plan.cast.map((c) => cast.find((k) => k.id === c.id) ?? { ...c, face: c.face || seedFrom(`${project.id}|${c.id}`) })
     const merged = classic ? { ...plan, cast: kept.map((c) => ({ ...c, skin: CLASSIC_SKIN })) }
       : daily ? everydayDirection({ ...plan, cast: kept.map((c) => ({ ...c, skin: CLASSIC_SKIN, figure: 'round' as const })) })
       : { ...plan, cast: kept }
-    const draft: CartoonDraft = { plan: merged, direction, narration: clip.narration, ...(span.preset ? { preset: span.preset, presetReason: span.reason } : {}) }
+    const draft: CartoonDraft = { plan: merged, direction, narration: clip.narration, referenceRevision: JSON.stringify(cartoonReferencesFor(project.editor.cartoon?.references, clipId, shotId)), ...(span.preset ? { preset: span.preset, presetReason: span.reason } : {}) }
     writeAtomic(draftPath(clip, shotId), draft)
     saveCast(project.id, merged)
     return { ...draft, timing: source.cues.timing }
@@ -469,7 +490,7 @@ export function generateCartoon(clipId: string, shotId: string | null = null): J
   if (!allowsCartoon(project.editor)) throw new Error(CODE_ONLY)
   const draft = getCartoonDraft(clipId, shotId)
   if (!draft) throw new Error('Susun adegannya dulu, lalu periksa pratinjau sebelum membuat video.')
-  if (draft.stale) throw new Error('Naskah klip ini sudah berubah. Susun ulang adegan agar gambar mengikuti naskah terbaru.')
+  if (draft.stale) throw new Error('Naskah atau referensi adegan sudah berubah. Susun ulang agar gambar mengikuti arahan terbaru.')
   // Kept with the video so the critic later judges sync against the same line times the scene was planned on.
   let timed: { cues: unknown[]; timing: string } | null = null
   try { timed = animationContext(initial, project, shotId).cues } catch { /* the critic falls back to the clip timing */ }
@@ -480,6 +501,8 @@ export function generateCartoon(clipId: string, shotId: string | null = null): J
     const height = project.aspectRatio === '16:9' ? 1080 : 1920
     const unchanged = (): void => {
       if (getClip(clipId).narration !== initial.narration) throw new Error('Naskah berubah saat motion dibuat. Hasil tidak dipasang; susun ulang adegan lalu coba lagi.')
+      if (JSON.stringify(cartoonReferencesFor(getProject(project.id).editor.cartoon?.references, clipId, shotId)) !== (draft.referenceRevision ?? '[]'))
+        throw new Error('Referensi berubah saat motion dibuat. Susun ulang adegan lalu coba lagi.')
     }
     const videos = assetAbsPath(project.id, 'videos')
     mkdirSync(videos, { recursive: true })

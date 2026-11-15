@@ -133,6 +133,7 @@ const api: StudioApi = {
     setLicense: call('assets:setLicense'),
     analyzeVideoSounds: call('assets:analyzeVideoSounds'),
     pickImage: call('assets:pickImage'),
+    pickCartoonReferences: call('assets:pickCartoonReferences'),
     importClip: call('assets:importClip'),
     dataUrl: call('assets:dataUrl'),
     saveAs: call('assets:saveAs'),

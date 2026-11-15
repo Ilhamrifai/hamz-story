@@ -5,6 +5,7 @@ import type { VoiceFxId } from './voiceFx'
 import type { VoiceStyleId } from './speech'
 import type { StoryPreset } from './cinematic'
 import type { CartoonRoster } from './cartoon'
+import type { CartoonReference } from './cartoonReferences'
 
 export type ProjectStatus = 'draft' | 'script' | 'storyboard' | 'editing' | 'exported'
 export type AspectRatio = '16:9' | '9:16'
@@ -137,6 +138,8 @@ export interface EditorSettings {
   /** Present only for Motion kartun 3D projects: the script follows that format and clips animate from a scene plan. */
   cartoon?: {
     look?: 'classic' | 'daily'
+    /** Project-owned visual evidence, scoped to the chosen clip or picture. */
+    references?: CartoonReference[]
     /** Storytelling camera preset (see shared/cinematic.ts); absent or auto reads it from the story's words. */
     camera?: StoryPreset | 'auto'
     /** Places and people the user set in the Idea step; the model composes every scene with them. */

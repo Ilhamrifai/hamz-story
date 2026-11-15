@@ -1,3 +1,4 @@
+import { importCartoonReferences } from './cartoonReferences'
 import { randomInt, randomUUID } from 'node:crypto'
 import { copyFileSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { basename, dirname, extname, join } from 'node:path'
@@ -461,6 +462,16 @@ export function registerIpc(): void {
   handle('flow:importVideos', (projectId: string, items: { path: string; clipId: string; shotId: string | null }[]) =>
     importFlowVideos(projectId, Array.isArray(items) ? items : [])
   )
+
+  handle('assets:pickCartoonReferences', async (projectId: string) => {
+    getProject(projectId)
+    const result = await dialog.showOpenDialog(BrowserWindow.getFocusedWindow()!, {
+      title: 'Pilih gambar referensi adegan (maksimal 6)',
+      filters: [{ name: 'Gambar PNG/JPG', extensions: ['png', 'jpg', 'jpeg'] }],
+      properties: ['openFile', 'multiSelections']
+    })
+    return result.canceled ? [] : importCartoonReferences(projectId, result.filePaths)
+  })
 
   handle('assets:pickImage', async (projectId: string) => {
     const win = BrowserWindow.getFocusedWindow()

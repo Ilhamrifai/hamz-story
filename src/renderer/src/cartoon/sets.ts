@@ -1,3 +1,4 @@
+import { isDetailedVessel, VESSEL_SIZE, vesselParts, vesselHullData, type VesselPart } from '@shared/cartoonVessels'
 import * as THREE from 'three'
 import { CARTOON_INDOOR, type CartoonPart, type CartoonPattern, type CartoonProp, type CartoonSet, type CartoonSetting } from '@shared/cartoon'
 import { officeInterior } from './office'
@@ -31,6 +32,8 @@ export interface BuiltSet {
 }
 
 export interface FeaturedPart {
+  /** Dense detail is removed cleanly in a cut; only the enclosing vessel hull needs a glass outline. */
+  ghost?: boolean
   mesh: THREE.Mesh
   inner: boolean
   /** The part's matrix inside its prop group when nothing is moving it. */
@@ -106,14 +109,33 @@ const unitCone = new THREE.ConeGeometry(0.5, 1, 16)
 const unitSphere = new THREE.SphereGeometry(0.5, 20, 14)
 const GEOMETRY = { box: unitBox, cylinder: unitCylinder, cone: unitCone, sphere: unitSphere }
 
-function placed(base: THREE.Matrix4, x: number, y: number, z: number, w: number, h: number, d: number, tilt = 0): THREE.Matrix4 {
-  const q = new THREE.Quaternion().setFromAxisAngle(V(0, 0, 1), (tilt * Math.PI) / 180)
+const vesselGeometry = new Map<string, THREE.BufferGeometry>()
+const tyreGeometry = new THREE.TorusGeometry(.34, .16, 8, 18).scale(1, 1, 1 / .32)
+function geometryOf(p: VesselPart): THREE.BufferGeometry {
+  if (p.shape === 'ring') return tyreGeometry
+  if (p.shape !== 'vesselHull') return GEOMETRY[p.shape]
+  const kind = p.hull ?? 'cargoship', band = p.band ?? 'upper', key = `${kind}:${band}`
+  let geometry = vesselGeometry.get(key)
+  if (!geometry) {
+    const data = vesselHullData(kind, band)
+    geometry = new THREE.BufferGeometry()
+    geometry.setAttribute('position', new THREE.Float32BufferAttribute(data.positions, 3))
+    geometry.setAttribute('uv', new THREE.Float32BufferAttribute(data.uvs, 2))
+    geometry.setIndex(data.indices)
+    geometry.computeVertexNormals()
+    vesselGeometry.set(key, geometry)
+  }
+  return geometry
+}
+
+function placed(base: THREE.Matrix4, x: number, y: number, z: number, w: number, h: number, d: number, tilt = 0, rotation?: [number, number, number, number]): THREE.Matrix4 {
+  const q = rotation ? new THREE.Quaternion(...rotation) : new THREE.Quaternion().setFromAxisAngle(V(0, 0, 1), (tilt * Math.PI) / 180)
   return base.clone().multiply(new THREE.Matrix4().compose(V(x, y, z), q, V(w, h, d)))
 }
 
-function parts(b: Batch, base: THREE.Matrix4, list: CartoonPart[], pattern: CartoonPattern = 'none', body = ''): void {
+function parts(b: Batch, base: THREE.Matrix4, list: VesselPart[], pattern: CartoonPattern = 'none', body = ''): void {
   // Only the body colour takes the pattern, so windows, rails and the waterline stay readable on a dazzle ship.
-  for (const p of list) b.add(GEOMETRY[p.shape], pattern !== 'none' && body && p.color.toLowerCase() === body.toLowerCase() ? patterned(pattern, body) : color(p.color), placed(base, p.x, p.y, p.z, p.w, p.h, p.d, p.tilt))
+  for (const p of list) b.add(geometryOf(p), pattern !== 'none' && body && p.color.toLowerCase() === body.toLowerCase() ? patterned(pattern, body) : color(p.color), placed(base, p.x, p.y, p.z, p.w, p.h, p.d, p.tilt, p.rotation))
 }
 
 /**
@@ -335,19 +357,6 @@ const KITS: Partial<Record<CartoonProp['kind'], (tint: string) => CartoonPart[]>
       ...shipInsides(4.6, 22, '#9aa1aa')
     ]
   },
-  cargoship: (c) => {
-    const body = c || KIT_BODY.cargoship
-    const boxes = ['#e0563f', '#3f7fc9', '#f2b632', '#3fa860', '#8a5cc9', '#e08a3f']
-    return [
-      part('box', 0, 0.3, 0, 5.6, 3, 26, body), part('sphere', 0, 0.3, 13, 5.6, 3, 6, body),
-      part('box', 0, -0.95, 0, 5.66, 0.5, 26.1, '#2f3540'),
-      part('box', 0, 1.85, 0, 5.4, 0.14, 26, '#8d8f94'),
-      ...[-1.75, 0, 1.75].flatMap((x, i) => [9, 5.6, 2.2, -1.2].flatMap((z, j) => [0, 1].map((layer) => part('box', x, 2.6 + layer * 1.35, z, 1.7, 1.3, 3.3, boxes[(i * 4 + j * 2 + layer) % boxes.length])))),
-      part('box', 0, 5, -8.6, 5, 6.2, 3.4, '#f2ede2'), part('box', 0, 7.4, -6.88, 4.6, 0.5, 0.06, '#26303c'),
-      part('cylinder', 0, 8.9, -10, 1.3, 2.2, 1.3, body), part('cylinder', 0, 10.1, -10, 1.34, 0.4, 1.34, '#22262d'),
-      ...shipInsides(5.6, 26, '#8d96a1')
-    ]
-  },
   // Lies along x: the only turn a part can take is about z, which lays a cylinder on its side.
   submarine: (c) => {
     const body = c || KIT_BODY.submarine
@@ -408,7 +417,7 @@ function shipInsides(width: number, length: number, steel: string): CartoonPart[
 const KIT_BODY = {
   warship: '#7d8794', cargoship: '#c94b3c', submarine: '#3b4250', periscope: '#5b636e', torpedo: '#5d6b4f', buoy: '#d23b2f', anchor: '#3a3f48'
 }
-const kitBody = (kind: CartoonProp['kind']): string => (KIT_BODY as Record<string, string | undefined>)[kind] ?? ''
+const kitBody = (kind: CartoonProp['kind']): string => isDetailedVessel(kind) ? VESSEL_SIZE[kind].color : (KIT_BODY as Record<string, string | undefined>)[kind] ?? ''
 
 function part(shape: CartoonPart['shape'], x: number, y: number, z: number, w: number, h: number, d: number, tint: string): CartoonPart {
   return { shape, x, y, z, w, h, d, color: tint, tilt: 0 }
@@ -487,7 +496,9 @@ function sectioned(material: THREE.MeshLambertMaterial): THREE.MeshLambertMateri
 }
 
 /** The parts a prop is built from, when it is built from parts at all (houses, plants, signs and banners are not). */
-export function partsOf(prop: CartoonProp): CartoonPart[] | null {
+export function partsOf(prop: CartoonProp): VesselPart[] | null {
+  const vessel = vesselParts(prop)
+  if (vessel) return vessel
   if (prop.kind === 'custom') return prop.parts.length ? prop.parts : null
   return KITS[prop.kind]?.(prop.color) ?? null
 }
@@ -496,11 +507,11 @@ export function partsOf(prop: CartoonProp): CartoonPart[] | null {
  * One mesh per part, each with a material of its own: the shared cached materials would carry a clipping plane or an
  * emissive glow onto every other prop of the same colour. Built at the group origin with the prop's yaw and scale.
  */
-function addFeatured(group: THREE.Group, prop: CartoonProp, list: CartoonPart[]): FeaturedPart[] {
+function addFeatured(group: THREE.Group, prop: CartoonProp, list: VesselPart[]): FeaturedPart[] {
   const base = new THREE.Matrix4().compose(V(0, 0, 0), new THREE.Quaternion().setFromAxisAngle(V(0, 1, 0), (prop.yaw * Math.PI) / 180), V(prop.scale, prop.scale, prop.scale))
   const pattern = prop.pattern ?? 'none', body = prop.color || kitBody(prop.kind)
   const own = new Map<THREE.Material, THREE.Material>()
-  const materialOf = (p: CartoonPart): THREE.Material => {
+  const materialOf = (p: VesselPart): THREE.Material => {
     const shared = pattern !== 'none' && body && p.color.toLowerCase() === body.toLowerCase() ? patterned(pattern, body) : color(p.color)
     let made = own.get(shared)
     if (!made) {
@@ -510,7 +521,7 @@ function addFeatured(group: THREE.Group, prop: CartoonProp, list: CartoonPart[])
     return made
   }
   const placedParts = list.map((p) => {
-    const matrix = placed(base, p.x, p.y, p.z, p.w, p.h, p.d, p.tilt)
+    const matrix = placed(base, p.x, p.y, p.z, p.w, p.h, p.d, p.tilt, p.rotation)
     return { p, matrix, centre: new THREE.Vector3().setFromMatrixPosition(matrix) }
   })
   const box = new THREE.Box3()
@@ -519,13 +530,13 @@ function addFeatured(group: THREE.Group, prop: CartoonProp, list: CartoonPart[])
   const propSize = Math.max(1, ...['x', 'y', 'z'].map((k) => box.getSize(new THREE.Vector3())[k as 'x' | 'y' | 'z'])) + 1
   const ranked = [...placedParts].sort((a, b) => b.centre.distanceTo(propCentre) - a.centre.distanceTo(propCentre))
   return placedParts.map(({ p, matrix, centre }) => {
-    const mesh = new THREE.Mesh(GEOMETRY[p.shape], materialOf(p))
+    const mesh = new THREE.Mesh(geometryOf(p), materialOf(p))
     mesh.matrixAutoUpdate = false
     mesh.matrix.copy(matrix)
     mesh.castShadow = true
     mesh.receiveShadow = true
     group.add(mesh)
-    return { mesh, inner: p.inner === true, home: matrix.clone(), centre, propCentre, order: ranked.findIndex((r) => r.p === p), propSize }
+    return { mesh, inner: p.inner === true, ghost: !isDetailedVessel(prop.kind) || p.shape === 'vesselHull', home: matrix.clone(), centre, propCentre, order: ranked.findIndex((r) => r.p === p), propSize }
   })
 }
 
@@ -564,6 +575,8 @@ function addProp(b: Batch, out: BuiltSet, prop: CartoonProp, siIndex: number): v
     out.root.add(face)
     return
   }
+  const vessel = vesselParts(prop)
+  if (vessel) { parts(b, base, vessel, pattern, prop.color || kitBody(prop.kind)); return }
   const kit = KITS[prop.kind]
   if (kit) parts(b, base, kit(prop.color), pattern, prop.color || kitBody(prop.kind))
   if (prop.kind === 'lamp') {

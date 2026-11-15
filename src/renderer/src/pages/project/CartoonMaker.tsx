@@ -1,3 +1,5 @@
+import { CARTOON_SCENE_EXAMPLES } from '@shared/cartoonReferences'
+import { CartoonReferences } from './CartoonReferences'
 import { useEffect, useRef, useState } from 'react'
 import { Box, Film, Pause, Play, RefreshCw, Sparkles, Square, Wand2 } from 'lucide-react'
 import { llmName } from '@shared/models'
@@ -86,7 +88,7 @@ function CartoonPreview({ plan, aspect }: { plan: CartoonPlan; aspect: AspectRat
           {playing ? 'Jeda' : 'Putar'}
         </Button>
         <input aria-label="Geser waktu pratinjau" type="range" min={0} max={plan.duration} step={1 / 30} value={time} disabled={!ready} onChange={(event) => seek(Number(event.target.value))} className="min-w-0 flex-1 accent-accent" />
-        <span className="w-20 shrink-0 text-right font-mono text-xs text-muted">{ready ? `${time.toFixed(1)} / ${plan.duration.toFixed(1)} d` : 'Memuat…'}</span>
+        <span className="w-28 shrink-0 whitespace-nowrap text-right font-mono text-xs text-muted">{ready ? `${time.toFixed(1)} / ${plan.duration.toFixed(1)} d` : 'Memuat…'}</span>
       </div>
     </div>
   )
@@ -224,10 +226,19 @@ export function CartoonMaker({ clipId, shotId = null, open, onClose }: { clipId:
           <Field label="Arahan adegan (opsional)">
             <textarea ref={directionField} aria-label="Arahan motion" rows={2} maxLength={2000} value={direction} disabled={planning || running || refining} onChange={(event) => setDirection(event.target.value)}
               className={`${inputCls} resize-y py-3 text-sm`} placeholder="Contoh: Raka berjalan ke meja, berhenti lalu menunjuk laporan. Dian mendengarkan dan mengangguk. Rekan kantor lewat di belakang; wajah utama tetap jelas." />
-            <p className="mt-1 text-xs leading-relaxed text-muted">Aksi dan reaksi mengikuti narasi. Kamu bisa meminta urutan gerak dalam satu shot, siapa yang berbicara atau mendengarkan, dan suasana ramai, tenang, atau kantor kosong. Susun ulang draf lama untuk memakai arahan gerak baru.</p>
+            <p className="mt-1 text-xs leading-relaxed text-muted">Aksi dan reaksi mengikuti narasi. Kamu bisa meminta urutan gerak dalam satu shot, siapa yang berbicara atau mendengarkan, dan suasana ramai, tenang, atau kantor kosong. Untuk chat, tulis pengirim dan isi pesan persis, lalu minta pesan muncul bertahap. Susun ulang draf lama untuk memakai fitur baru.</p>
           </Field>
+          <div className="flex flex-wrap items-center gap-2" aria-label="Contoh arahan adegan">
+            <span className="text-xs text-muted">Tambahkan contoh:</span>
+            {CARTOON_SCENE_EXAMPLES.map((example) => <Button key={example.id} size="sm" disabled={planning || running || refining} onClick={() => {
+              setDirection((current) => [current.trim(), example.direction].filter(Boolean).join('\n\n').slice(0, 2000))
+              directionField.current?.focus()
+            }}>{example.label}</Button>)}
+          </div>
+          <p className="text-xs leading-relaxed text-muted">Tugboat dan kapal kontainer punya model bawaan, tanpa perlu foto. Susun ulang draf lama lalu buat videonya lagi untuk memakai model dan tali tarik baru.</p>
+          <CartoonReferences clipId={clipId} shotId={shotId} disabled={planning || running || refining} changed={() => setDraft((saved) => saved ? { ...saved, stale: true } : saved)} />
           {error && <p role="alert" className="rounded-lg bg-bad-soft px-3 py-2 text-sm text-bad-ink">{error}</p>}
-          {draft?.stale && <p className="rounded-lg bg-sun-soft px-3 py-2 text-sm text-sun-ink">Naskah klip ini sudah berubah sejak adegan disusun. Susun ulang agar gambarnya mengikuti naskah terbaru.</p>}
+          {draft?.stale && <p className="rounded-lg bg-sun-soft px-3 py-2 text-sm text-sun-ink">Naskah atau referensi adegan sudah berubah. Susun ulang agar gambarnya mengikuti arahan terbaru.</p>}
           {draft && open && <>
             <CartoonPreview plan={draft.plan} aspect={project?.aspectRatio ?? '9:16'} />
             <div aria-label="Daftar shot" className="rounded-xl border border-line p-3 text-xs leading-relaxed">
@@ -240,7 +251,7 @@ export function CartoonMaker({ clipId, shotId = null, open, onClose }: { clipId:
                 return (
                   <div key={i} className="border-t border-line py-2 first:border-t-0 first:pt-0">
                     <p className="text-ink-2">
-                      <span className="font-mono text-muted">{s.start.toFixed(1)}–{s.end.toFixed(1)} d</span> · {LIGHT_LABEL[s.light]} · {s.actors.length + s.crowds.reduce((n, c) => n + c.count, 0)} orang{s.fx.length ? ` · ${s.fx.length} efek` : ''}{s.arrows.length ? ` · ${s.arrows.length} panah gaya` : ''}{s.labels.length ? ` · ${s.labels.length} label` : ''}
+                      <span className="font-mono text-muted">{s.start.toFixed(1)}–{s.end.toFixed(1)} d</span> · {LIGHT_LABEL[s.light]} · {s.actors.length + s.crowds.reduce((n, c) => n + c.count, 0)} orang{s.fx.length ? ` · ${s.fx.length} efek` : ''}{s.arrows.length ? ` · ${s.arrows.length} panah gaya` : ''}{s.labels.length ? ` · ${s.labels.length} label` : ''}{s.tows?.length ? ` · ${s.tows.length} tali tarik` : ''}
                     </p>
                     <div className="mt-1 grid grid-cols-[repeat(3,minmax(0,1fr))_auto] items-center gap-1.5">
                       <Select size="sm" label={`Framing shot ${i + 1}`} value={s.framing} disabled={cameraBusy || running} onChange={(framing) => pick({ framing })}
@@ -253,6 +264,10 @@ export function CartoonMaker({ clipId, shotId = null, open, onClose }: { clipId:
                     </div>
                     {s.reason && <p className="mt-1 text-muted">{s.reason}</p>}
                     <p className="mt-1 text-muted">Suasana: {({ auto: 'sesuai tempat', busy: 'ramai', quiet: 'tenang', empty: 'tanpa orang latar' } as const)[s.activity ?? 'auto']}</p>
+                    {s.chat && <div className="mt-2 rounded-lg bg-sand p-2" aria-label={`Percakapan shot ${i + 1}`}>
+                      <p className="font-semibold">Chat: {s.chat.title}</p>
+                      {s.chat.messages.map((m, j) => <p key={j} className="mt-1 break-words text-ink-2"><span className="font-mono text-muted">{m.at.toFixed(1)} d</span> · {m.sender || (m.side === 'outgoing' ? 'Kamu' : 'Kontak')}: {m.text}</p>)}
+                    </div>}
                     {s.actors.map((a) => a.actions?.length ? <p key={a.id} className="mt-1 text-ink-2">
                       {draft.plan.cast.find((c) => c.id === a.id)?.name ?? a.id}: {a.actions.map((cue) => `${secLabel(cue.start * 1000)}–${secLabel(cue.end * 1000)} ${CARTOON_ACTION_LABELS[cue.action]}`).join(' · ')}
                     </p> : null)}

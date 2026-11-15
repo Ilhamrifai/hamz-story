@@ -1,3 +1,5 @@
+import { isDetailedVessel, VESSEL_SIZE } from './cartoonVessels'
+import { readCartoonChat, retimeCartoonChat, type CartoonChat } from './cartoonChat'
 // A cartoon scene is data: the model never writes code for this engine, and every value is clamped here before it
 // reaches the renderer, so a bad answer costs a weak shot rather than a broken render.
 
@@ -66,7 +68,7 @@ export const CARTOON_CLOTHS = ['none', 'batik', 'stripes', 'dots', 'pinstripe', 
 export const CARTOON_FIGURES = ['bean', 'round'] as const
 export const CARTOON_BUILDS = ['adult', 'stout', 'slim', 'tall', 'kid'] as const
 export const CARTOON_FX = ['burst', 'splash', 'puff', 'stars', 'ring', 'notes', 'creak'] as const
-export const CARTOON_PROPS = ['house', 'tree', 'pine', 'palm', 'bush', 'hedge', 'rock', 'lamp', 'fence', 'crate', 'barrel', 'table', 'chair', 'bench', 'sign', 'tower', 'boat', 'car', 'cart', 'foodcart', 'stall', 'motorbike', 'bicycle', 'banner', 'warship', 'cargoship', 'submarine', 'periscope', 'torpedo', 'buoy', 'anchor', 'desk', 'cubicle', 'officechair', 'plant', 'screen', 'reception', 'dispenser', 'meetingtable', 'bossdesk', 'bookshelf', 'sofa', 'counter', 'fridge', 'bed', 'wardrobe', 'fan', 'guardpost', 'custom'] as const
+export const CARTOON_PROPS = ['house', 'tree', 'pine', 'palm', 'bush', 'hedge', 'rock', 'lamp', 'fence', 'crate', 'barrel', 'table', 'chair', 'bench', 'sign', 'tower', 'boat', 'car', 'cart', 'foodcart', 'stall', 'motorbike', 'bicycle', 'banner', 'tugboat', 'warship', 'cargoship', 'submarine', 'periscope', 'torpedo', 'buoy', 'anchor', 'desk', 'cubicle', 'officechair', 'plant', 'screen', 'reception', 'dispenser', 'meetingtable', 'bossdesk', 'bookshelf', 'sofa', 'counter', 'fridge', 'bed', 'wardrobe', 'fan', 'guardpost', 'custom'] as const
 /** Paint over a prop's body colour: dazzle is the zig-zag camouflage of First World War ships. */
 export const CARTOON_PATTERNS = ['none', 'dazzle', 'stripes', 'dots'] as const
 export const CARTOON_SHAPES = ['box', 'cylinder', 'cone', 'sphere'] as const
@@ -157,6 +159,9 @@ export interface CartoonPart {
 }
 
 export interface CartoonProp {
+  /** Stable project-level vessel design; placement and prop IDs can differ between shots. */
+  vesselId?: string
+  vesselSeed?: number
   id: string
   kind: CartoonPropKind
   x: number
@@ -309,7 +314,21 @@ export interface CartoonLabel {
   style?: CartoonLabelStyle
 }
 
+export interface CartoonTow {
+  from: string
+  to: string
+  start: number
+  end: number
+  fromAnchor: 'auto' | 'bow' | 'stern' | 'port' | 'starboard'
+  toAnchor: 'auto' | 'bow' | 'stern' | 'port' | 'starboard'
+  slack: number
+}
+
 export interface CartoonShot {
+  /** A flexible line attached to moving vessel deck fittings. */
+  tows?: CartoonTow[]
+  /** Timed messaging insert, drawn by the same engine in preview and export. */
+  chat?: CartoonChat | null
   /** Automatic workplace life can be reduced or explicitly removed for private/empty scenes. */
   activity?: (typeof CARTOON_ACTIVITIES)[number]
   start: number
@@ -361,6 +380,8 @@ export interface CartoonPlan {
 
 /** A saved plan and the narration it was timed against, so a changed script can be told from a changed voice. */
 export interface CartoonDraft {
+  /** Scoped reference selection at planning time; changed evidence makes the draft stale. */
+  referenceRevision?: string
   plan: CartoonPlan
   direction: string
   narration: string
@@ -431,6 +452,8 @@ function readProp(raw: Record<string, unknown>, i: number): CartoonProp {
   return {
     id: id(raw.id) || `benda${i + 1}`,
     kind: pick(raw.kind, CARTOON_PROPS, 'crate'),
+    vesselId: id(raw.vesselId),
+    vesselSeed: typeof raw.vesselSeed === 'number' && Number.isFinite(raw.vesselSeed) ? raw.vesselSeed >>> 0 : undefined,
     y: num(raw.y, -10, 40, 0),
     pattern: pick(raw.pattern, CARTOON_PATTERNS, 'none'),
     x: num(raw.x, -AREA, AREA, 0),
@@ -522,6 +545,15 @@ function readShots(raw: unknown, duration: number, sets: CartoonSet[], cast: Car
       start,
       end,
       activity: pick(s.activity, CARTOON_ACTIVITIES, 'auto'),
+      chat: readCartoonChat(s.chat, start, end),
+      tows: items(s.tows, 4).flatMap((link) => {
+        const from = id(link.from), to = id(link.to), a = set.props.find((p) => p.id === from), b = set.props.find((p) => p.id === to)
+        if (from === to || a?.kind !== 'tugboat' || !b || !isDetailedVessel(b.kind)) return []
+        const begin = num(link.start, start, end, start), finish = num(link.end, begin, end, end)
+        if (finish <= begin) return []
+        const anchors = ['auto', 'bow', 'stern', 'port', 'starboard'] as const
+        return [{ from, to, start: begin, end: finish, fromAnchor: pick(link.fromAnchor, anchors, 'auto'), toAnchor: pick(link.toAnchor, anchors, 'auto'), slack: num(link.slack, 0, 1.5, .15) }]
+      }),
       set: setIds.has(s.set as string) ? (s.set as string) : sets[0].id,
       light: pick(s.light, CARTOON_LIGHTS, 'day'),
       framing: pick(s.framing, CARTOON_FRAMINGS, 'medium'),
@@ -642,6 +674,10 @@ export function readSuggestedRoster(value: unknown, salt: string): CartoonRoster
 
 /** A prop's box in its own frame (before yaw and scale), from its kind or its parts. */
 export function cartoonPropBox(prop: Pick<CartoonProp, 'kind' | 'parts'>): { cx: number; cz: number; hx: number; hz: number; y0: number; y1: number } {
+  if (isDetailedVessel(prop.kind)) {
+    const size = VESSEL_SIZE[prop.kind]
+    return { cx: 0, cz: 0, hx: size.width / 2 + .05, hz: size.length / 2, y0: size.bottom, y1: size.top }
+  }
   if (prop.kind === 'custom' && prop.parts.length) {
     const x0 = Math.min(...prop.parts.map((p) => p.x - p.w / 2)), x1 = Math.max(...prop.parts.map((p) => p.x + p.w / 2))
     const z0 = Math.min(...prop.parts.map((p) => p.z - p.d / 2)), z1 = Math.max(...prop.parts.map((p) => p.z + p.d / 2))
@@ -664,7 +700,7 @@ function standClear(actors: CartoonActor[], props: CartoonProp[]): void {
   const solid = props.filter((p) => {
     const b = cartoonPropBox(p), bottom = (p.y ?? 0) + b.y0 * p.scale, top = (p.y ?? 0) + b.y1 * p.scale
     // Something floating overhead or lying flat on the ground is no obstacle to stand on or under.
-    return bottom < 1.6 && top > 0.25 && !['warship', 'cargoship', 'submarine'].includes(p.kind)
+    return bottom < 1.6 && top > 0.25 && !['tugboat', 'warship', 'cargoship', 'submarine'].includes(p.kind)
   })
   const clear = (x: number, z: number): [number, number] => {
     for (const p of solid) {
@@ -783,6 +819,8 @@ export function retimeCartoonPlan(plan: CartoonPlan, duration: number): CartoonP
     duration,
     shots: plan.shots.map((s, i) => ({
       ...s,
+      chat: retimeCartoonChat(s.chat, k),
+      tows: (s.tows ?? []).map((link) => ({ ...link, start: at(link.start), end: at(link.end) })),
       start: at(s.start),
       end: i === plan.shots.length - 1 ? duration : at(s.end),
       actors: s.actors.map((a) => ({ ...a, moveStart: at(a.moveStart), moveEnd: at(a.moveEnd), faces: a.faces.map((f) => ({ ...f, at: at(f.at) })),
@@ -811,7 +849,7 @@ const CHARACTER_SCHEMA = object({
 })
 
 const PROP_SCHEMA = object({
-  id: STRING, kind: enumOf(CARTOON_PROPS), x: NUMBER, y: NUMBER, z: NUMBER, yaw: NUMBER, scale: NUMBER, color: STRING, text: STRING, pattern: enumOf(CARTOON_PATTERNS),
+  id: STRING, vesselId: STRING, kind: enumOf(CARTOON_PROPS), x: NUMBER, y: NUMBER, z: NUMBER, yaw: NUMBER, scale: NUMBER, color: STRING, text: STRING, pattern: enumOf(CARTOON_PATTERNS),
   parts: arrayOf(object({ shape: enumOf(CARTOON_SHAPES), x: NUMBER, y: NUMBER, z: NUMBER, w: NUMBER, h: NUMBER, d: NUMBER, color: STRING, tilt: NUMBER, inner: { type: 'boolean' } }))
 })
 
@@ -838,6 +876,11 @@ const SHOT_SCHEMA = object({
   move: enumOf(CARTOON_MOVES), view: enumOf(CARTOON_VIEWS), viewAt: NUMBER,
   arrows: arrayOf(object({ target: STRING, dir: enumOf(CARTOON_ARROW_DIRS), label: STRING, color: STRING, at: NUMBER, size: NUMBER })),
   labels: arrayOf(object({ target: STRING, text: STRING, at: NUMBER, y: NUMBER, style: enumOf(CARTOON_LABEL_STYLES) })),
+  tows: arrayOf(object({ from: STRING, to: STRING, start: NUMBER, end: NUMBER, fromAnchor: enumOf(['auto', 'bow', 'stern', 'port', 'starboard']), toAnchor: enumOf(['auto', 'bow', 'stern', 'port', 'starboard']), slack: NUMBER })),
+  chat: { anyOf: [{ type: 'null' }, object({
+    title: STRING, start: NUMBER, end: NUMBER, position: enumOf(['left', 'right', 'center']), mode: enumOf(['phone', 'panel']),
+    messages: arrayOf(object({ sender: STRING, text: STRING, side: enumOf(['incoming', 'outgoing']), typingAt: NUMBER, at: NUMBER }))
+  })] },
   reason: STRING
 })
 

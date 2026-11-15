@@ -263,6 +263,8 @@ export interface StudioApi {
     analyzeVideoSounds(projectId: string, again?: boolean | 'ownAudio'): Promise<{ videos: number; sounds: number; failed: number; error: string | null; videoIds: string[] }>
     /** A logo or watermark image for an overlay. */
     pickImage(projectId: string): Promise<Asset | null>
+    /** Project-owned visual evidence for Motion kartun planning; does not replace clip media. */
+    pickCartoonReferences(projectId: string): Promise<Asset[]>
     /** The user's own image or video file as the clip's visual (or as its further picture `shotId`); null when canceled. */
     importClip(clipId: string, kind: 'image' | 'video', shotId?: string): Promise<Asset | null>
     /** An image or full resolution first video frame as a data URL for the thumbnail canvas. */

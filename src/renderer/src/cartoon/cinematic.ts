@@ -190,8 +190,10 @@ export class CinematicLayer {
     this.cutPlane.normal.copy(cut.normal)
     this.cutPlane.constant = -cut.normal.dot(cut.centre) + cut.radius * (1 - k)
     this.ghostPlane.copy(this.cutPlane).negate()
-    const ghosts = this.ghostsFor(shot.subject, parts)
-    ghosts.material.uniforms.uStrength.value = xray ? 0.35 + 0.65 * k : 0.85
+    const ghosts = this.ghostsFor(`${shot.set}:${shot.subject}`, parts)
+    // A detailed vessel has a large enclosing shell: grazing front/back faces otherwise bloom over its whole interior.
+    const shellStrength = parts.some((part) => part.ghost === false) ? .2 : 1
+    ghosts.material.uniforms.uStrength.value = (xray ? 0.35 + 0.65 * k : 0.85) * shellStrength
     ghosts.material.clippingPlanes = xray ? [] : [this.ghostPlane]
     parts.forEach((part, i) => {
       const material = rest(part)
@@ -205,7 +207,7 @@ export class CinematicLayer {
         return
       }
       const ghost = ghosts.meshes[i]
-      ghost.visible = k > 0
+      ghost.visible = part.ghost !== false && k > 0
       ghost.matrix.copy(part.home)
       if (xray) {
         part.mesh.visible = k < 0.999
@@ -239,7 +241,7 @@ export class CinematicLayer {
         mesh.layers.set(NOINK)
         mesh.renderOrder = 4
         mesh.visible = false
-        part.mesh.parent?.add(mesh)
+        if (part.ghost !== false) part.mesh.parent?.add(mesh)
         return mesh
       })
       ghosts = { meshes, material }
