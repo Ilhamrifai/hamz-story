@@ -264,7 +264,11 @@ Penghubung bawaan sekarang **Google Flow Skill** dari DiegoLopez0208, commit
 `resources/flow-skill/`; lihat [laporan audit](audits/google-flow-skill.md) untuk seluruh temuan dan batasnya.
 `services/flowSkill.ts` memverifikasi hash runtime sebelum memanggil bridge JSON tanpa shell. Pemasangan
 lewat **Siapkan runtime** membuat venv privat dan memakai wheel PyPI dengan versi/hash tetap; membutuhkan
-Python 3.10–3.14 x64 dan Chrome. Tidak memakai installer atau paket npm upstream.
+Python CPython 3.10–3.14 64-bit (bukan build free-threaded) dan Chrome. Pemasangan tersedia di Windows x64
+serta macOS Intel/Apple Silicon, dengan lock wheel terpisah untuk masing-masing OS. Python macOS dicari
+di lokasi python.org, Homebrew dan PATH, termasuk saat aplikasi dibuka dari Finder. Python bawaan macOS
+yang masih 3.9 dilewati; jika tidak ada versi yang cocok, pesan menjelaskan cara memasangnya.
+Tidak memakai installer atau paket npm upstream.
 
 Pengaturan `gflowBackend` memilih `flow-skill` atau `gflow-cli` lama. `gflowProfile` adalah nama profil lokal
 terpisah (contoh `utama`, `akun-2`), `gflowResolution` memilih 360p/720p, `gflowMaxCredits` membatasi harga

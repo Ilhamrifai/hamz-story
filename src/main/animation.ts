@@ -49,11 +49,13 @@ export function animationContext(clip: Clip, project: Project, shotId: string | 
     ? words.filter((w) => w.end > span.start && w.start < span.end).map((w) => w.text).join(' ') : ''
   const cues = animationCues(partNarration || clip.narration, durationMs, matchedAudio ? words : [], span.start)
   if (matchedAudio && audio && captionNeedsSync(audio)) cues.timing = 'estimated-caption-words'
+  const performanceWords = cues.timing === 'caption-words' ? words.filter((w) => w.end > span.start && w.start < span.end)
+    .map((w) => ({ ...w, start: Math.max(0, w.start - span.start), end: Math.min(durationMs / 1000, w.end - span.start) })) : []
   const reference = explainerReferenceContext(project, project.editor?.explainer?.referenceVideoAssetId ? getAsset(project.editor.explainer.referenceVideoAssetId) : null)
   return {
     durationMs, narration: partNarration || stripVoiceTags(clip.narration),
     visual: shot?.prompt ?? clip.visualPrompt,
-    cues, reference,
+    cues, reference, performanceWords,
     revision: JSON.stringify([
       project.aspectRatio, null, project.language, project.editor?.explainer, clip.title, clip.story, clip.narration, clip.durationMs,
       clip.audioAssetId, clip.voiceInMs, clip.voiceOutMs, clip.voiceStartMs, words, audio?.meta.estimatedTimings, audio?.meta.timedBy,

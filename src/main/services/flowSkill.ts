@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync } from 'node:fs'
-import { join } from 'node:path'
+import { delimiter, isAbsolute, join } from 'node:path'
 import { app } from 'electron'
 import { FLOW_SKILL_IMAGE_MODELS, FLOW_SKILL_MODELS, gflowDuration } from '@shared/gflow'
 import type { AspectRatio, GflowStatus } from '@shared/types'
@@ -32,6 +32,7 @@ let busy = false
 let backgroundError: string | null = null
 const bundleDir = (): string => app.isPackaged ? join(process.resourcesPath, 'flow-skill') : join(app.getAppPath(), 'resources', 'flow-skill')
 const runtimeDir = (): string => join(dataDir(), 'tools', 'flow-skill', 'runtime')
+const runtimePython = (): string => join(runtimeDir(), process.platform === 'win32' ? 'Scripts/python.exe' : 'bin/python')
 
 function verifyBundle(): void {
   const checkTree = (relative: string): void => {
@@ -59,7 +60,7 @@ function profileHome(): string {
 
 function pythonPath(): string | null {
   const custom = getSettings().gflowPython.trim()
-  const path = custom || join(runtimeDir(), process.platform === 'win32' ? 'Scripts/python.exe' : 'bin/python')
+  const path = custom || runtimePython()
   return existsSync(path) ? path : null
 }
 
@@ -174,28 +175,50 @@ export async function openSkill(command: 'login' | 'open'): Promise<void> {
 
 export async function installSkill(): Promise<void> {
   return exclusive(async () => {
-    if (process.platform !== 'win32' || process.arch !== 'x64') throw new Error('Pemasangan runtime otomatis tersedia untuk Windows x64.')
+    const windows = process.platform === 'win32' && process.arch === 'x64'
+    const mac = process.platform === 'darwin' && (process.arch === 'x64' || process.arch === 'arm64')
+    if (!windows && !mac) throw new Error('Pemasangan runtime otomatis tersedia untuk Windows x64 dan macOS Intel atau Apple Silicon.')
     verifyBundle()
     const env = environment(profileHome())
     const candidates: string[] = []
-    for (const root of [join(process.env.LOCALAPPDATA ?? '', 'Programs', 'Python'), 'C:\\Python312', 'C:\\Python311']) {
-      if (!existsSync(root)) continue
-      candidates.push(join(root, 'python.exe'))
-      for (const name of readdirSync(root).filter((s) => /^Python3/i.test(s)).sort().reverse()) candidates.push(join(root, name, 'python.exe'))
+    if (windows) {
+      for (const root of [join(process.env.LOCALAPPDATA ?? '', 'Programs', 'Python'), 'C:\\Python312', 'C:\\Python311']) {
+        if (!existsSync(root)) continue
+        candidates.push(join(root, 'python.exe'))
+        for (const name of readdirSync(root).filter((s) => /^Python3/i.test(s)).sort().reverse()) candidates.push(join(root, name, 'python.exe'))
+      }
+    } else {
+      // Finder launches can have a minimal PATH, so include python.org and both Homebrew prefixes.
+      const frameworks = '/Library/Frameworks/Python.framework/Versions'
+      for (const version of ['3.14', '3.13', '3.12', '3.11', '3.10']) {
+        candidates.push(join(frameworks, version, 'bin', 'python3'))
+        for (const prefix of ['/opt/homebrew', '/usr/local'])
+          candidates.push(join(prefix, 'opt', `python@${version}`, 'bin', `python${version}`))
+      }
+      candidates.push('/opt/homebrew/bin/python3', '/usr/local/bin/python3', '/usr/bin/python3')
+    }
+    const pathValue = Object.entries(env).find(([key]) => key.toLowerCase() === 'path')?.[1] ?? ''
+    for (const dir of pathValue.split(delimiter).filter(isAbsolute)) {
+      for (const name of windows ? ['python.exe', 'python3.exe'] : ['python3', 'python3.14', 'python3.13', 'python3.12', 'python3.11', 'python3.10'])
+        candidates.push(join(dir, name))
     }
     const custom = getSettings().gflowPython.trim()
     if (custom) candidates.unshift(custom)
     let base: string | undefined
-    for (const candidate of candidates.filter(existsSync)) {
-      const r = await execute(candidate, ['-I', '-c', 'import sys,struct; sys.exit(0 if (3,10) <= sys.version_info[:2] < (3,15) and struct.calcsize("P") == 8 else 1)'], env)
-      if (r.code === 0) { base = candidate; break }
+    for (const candidate of [...new Set(candidates)].filter(existsSync)) {
+      try {
+        const r = await execute(candidate, ['-I', '-c', 'import sys,struct,sysconfig; sys.exit(0 if (3,10) <= sys.version_info[:2] < (3,15) and struct.calcsize("P") == 8 and not sysconfig.get_config_var("Py_GIL_DISABLED") else 1)'], env)
+        if (r.code === 0) { base = candidate; break }
+      } catch { /* A stale Python launcher must not hide a working installation later in the list. */ }
     }
-    if (!base) throw new Error('Pasang Python 3.10–3.14 x64 dari python.org, lalu klik Siapkan runtime lagi.')
+    if (!base) throw new Error(mac
+      ? 'Python yang cocok belum ditemukan. Pasang Python 3.10–3.14 untuk macOS dari python.org atau Homebrew, lalu klik Siapkan runtime lagi. Python bawaan macOS bisa terlalu lama.'
+      : 'Pasang Python 3.10–3.14 x64 dari python.org, lalu klik Siapkan runtime lagi.')
     mkdirSync(runtimeDir(), { recursive: true })
     const created = await execute(base, ['-I', '-m', 'venv', runtimeDir()], env)
     if (created.code !== 0) throw new Error('Folder runtime Python tidak bisa disiapkan.')
-    const python = join(runtimeDir(), 'Scripts', 'python.exe')
-    const installed = await execute(python, ['-I', '-m', 'pip', '--isolated', 'install', '--index-url', 'https://pypi.org/simple', '--require-hashes', '--only-binary=:all:', '--no-cache-dir', '--disable-pip-version-check', '-r', join(bundleDir(), 'requirements-win.lock')], env, '', 10 * 60_000)
+    const python = runtimePython()
+    const installed = await execute(python, ['-I', '-m', 'pip', '--isolated', 'install', '--index-url', 'https://pypi.org/simple', '--require-hashes', '--only-binary=:all:', '--no-cache-dir', '--disable-pip-version-check', '-r', join(bundleDir(), mac ? 'requirements-mac.lock' : 'requirements-win.lock')], env, '', 10 * 60_000)
     if (installed.code !== 0) throw new Error('Dependensi Flow gagal dipasang atau hash tidak cocok. Periksa koneksi internet lalu coba lagi.')
     const checked = await bridge(python, { command: 'doctor' })
     if (!checked.ok) throw new Error(MESSAGES.dependencies)

@@ -2,12 +2,15 @@ import { useEffect, useState } from 'react'
 import { Download, FolderOpen, Sparkles, Trash2, ZoomIn } from 'lucide-react'
 import type { UpscalerStatus } from '@shared/types'
 import { Badge, Button, Progress, confirmDialog } from '../components/ui'
+import { useElapsed } from '../lib/progress'
 
 const mb = (n: number): string => `${Math.round(n / 1_000_000).toLocaleString('id-ID')} MB`
 
 /** Settings for Real-ESRGAN, which redraws clip pictures sharper for 2K/4K exports. */
 export function UpscalerSection() {
   const [status, setStatus] = useState<UpscalerStatus | null>(null)
+  const busy = status?.state === 'downloading' || status?.state === 'verifying' || status?.state === 'installing'
+  const elapsed = useElapsed(busy)
 
   useEffect(() => {
     void window.api.upscaler.status().then(setStatus)
@@ -15,7 +18,6 @@ export function UpscalerSection() {
   }, [])
 
   if (!status) return null
-  const busy = status.state === 'downloading' || status.state === 'verifying' || status.state === 'installing'
 
   const remove = async (): Promise<void> => {
     const ok = await confirmDialog({
@@ -45,14 +47,14 @@ export function UpscalerSection() {
           </span>
           <div className="flex flex-1 flex-col">
             <span className="text-base font-bold">Real-ESRGAN</span>
-            <span className="text-[13px] text-ink-2">AI upscaler open-source lewat GPU (Intel, AMD, atau Nvidia) · {mb(status.total)}</span>
+            <span className="text-[13px] text-ink-2">AI upscaler open-source · {status.platformLabel}{status.total > 0 ? ` · ${mb(status.total)}` : ''}</span>
           </div>
           {status.state === 'ready' ? (
             <Badge tone="ok">Siap dipakai</Badge>
           ) : busy ? (
             <Badge tone="warn">{status.state === 'installing' ? 'Memasang' : status.state === 'verifying' ? 'Memeriksa file' : 'Mengunduh'}</Badge>
           ) : (
-            <Badge tone="draft">Belum dipasang</Badge>
+            <Badge tone="draft">{status.state === 'unsupported' ? 'Belum didukung' : 'Belum dipasang'}</Badge>
           )}
         </div>
 
@@ -61,13 +63,18 @@ export function UpscalerSection() {
           detailnya (garis lebih tegas, noise hilang). Hasilnya disimpan per gambar, jadi ekspor berikutnya tidak mengulang. Berjalan tanpa internet dan tanpa
           biaya.
         </p>
+        <p className="text-[13px] leading-relaxed text-ink-2">
+          Untuk ilustrasi, mulai dari Tajam 2× di menu Unduh gambar. Gambar diproses satu per satu agar memori lebih hemat.
+          {status.platformLabel.includes('macOS') ? ' Di Mac, ekspor 1080p cocok untuk pemakaian rutin; pilih 2K/4K saat perlu detail lebih besar.' : ''}
+        </p>
 
         {busy && (
           <div className="flex flex-col gap-1.5">
             <Progress value={status.total ? status.received / status.total : 0} />
-            <span className="font-mono text-xs text-ink-2">
+            <span role="status" className="font-mono text-xs text-ink-2">
               {mb(status.received)} dari {mb(status.total)}
               {status.state === 'verifying' ? ' · memeriksa keutuhan file…' : status.state === 'installing' ? ' · memasang…' : ''}
+              {elapsed ? ` · ${elapsed}` : ''}
             </span>
           </div>
         )}
@@ -88,8 +95,9 @@ export function UpscalerSection() {
               Batal
             </Button>
           ) : (
-            <Button variant="accent" icon={<Download className="size-4" />} onClick={() => void window.api.upscaler.download()}>
-              {status.received > 0 ? `Lanjutkan unduhan (${mb(status.total - status.received)} lagi)` : `Unduh dan pasang (${mb(status.total)})`}
+            <Button disabled={status.state === 'unsupported'} variant="accent" icon={<Download className="size-4" />} onClick={() => void window.api.upscaler.download()}>
+              {status.received >= status.total && status.total > 0 ? `Periksa dan pasang (${mb(status.total)})`
+                : status.received > 0 ? `Lanjutkan unduhan (${mb(status.total - status.received)} lagi)` : `Unduh dan pasang (${mb(status.total)})`}
             </Button>
           )}
         </div>

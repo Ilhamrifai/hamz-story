@@ -2,7 +2,7 @@ const assert = require('node:assert/strict')
 const fs = require('node:fs')
 const path = require('node:path')
 const vm = require('node:vm')
-const { execFileSync } = require('node:child_process')
+const { execFileSync, spawnSync } = require('node:child_process')
 const esbuild = require('esbuild')
 const ts = require('typescript')
 const ffmpeg = require('ffmpeg-static')
@@ -74,6 +74,41 @@ async function main() {
   }
   vm.runInNewContext(code, context)
   const render = context.module.exports
+  await check('final AAC mix keeps stereo and exact duration with normalization on/off, including mixed float WAVs', () => {
+    const start = source.lastIndexOf('    if (aout) {')
+    const end = source.indexOf("    writeFileSync(join(tmp, 'graph.txt')", start)
+    assert(start >= 0 && end > start, 'actual final export audio graph is available')
+    const finalAudio = ts.transpile(source.slice(start, end), { target: ts.ScriptTarget.ES2022 })
+    const cases = [
+      { name: 'narration', count: 1 },
+      { name: 'effects', count: 1 },
+      { name: 'narration-effects', count: 2 },
+      { name: 'narration-music-effects', count: 3 },
+      { name: 'silence', count: 0 }
+    ]
+    for (const { name, count } of cases) for (const normalizeAudio of [false, true]) {
+      const graph = Array.from({ length: count }, (_, i) => `[${i}:a]anull[input${i}]`)
+      let aout = null
+      if (count === 1) aout = '[input0]'
+      else if (count > 1) {
+        graph.push(`${Array.from({ length: count }, (_, i) => `[input${i}]`).join('')}amix=inputs=${count}:normalize=0:dropout_transition=0[mix]`)
+        aout = '[mix]'
+      }
+      vm.runInNewContext(finalAudio, { graph, aout, opts: { normalizeAudio }, total: 1.25 })
+      const output = path.join(work, `final-${name}-${normalizeAudio}.m4a`)
+      // Float WAV intermediates trigger the layout failure that direct lavfi inputs do not reproduce.
+      execFileSync(ffmpeg, ['-hide_banner', '-loglevel', 'error', '-y',
+        ...Array.from({ length: count }, () => ['-i', path.join(work, 'tone.wav')]).flat(),
+        '-filter_complex', graph.join(';'), '-map', '[aout]', '-c:a', 'aac', '-ar', '48000', output], { windowsHide: true })
+      const decoded = spawnSync(ffmpeg, ['-hide_banner', '-i', output, '-f', 'f32le', '-'], { windowsHide: true })
+      assert.equal(decoded.status, 0, decoded.stderr.toString())
+      assert.match(decoded.stderr.toString(), /Audio: aac[^\n]*48000 Hz, stereo/)
+      const samples = decoded.stdout
+      // AAC pads the last frame; the container trims it to within one 1024-sample packet.
+      assert(Math.abs(samples.length / (4 * 2) - 1.25 * 48000) <= 1024, `${name}: stereo 48 kHz duration`)
+      console.log(`  AAC ${name}, normalize=${normalizeAudio}`)
+    }
+  })
   await check('export mixes more than eight effects across 30-second windows without restarting fades or source audio', async () => {
     const effects = [cue, ...Array.from({ length: 10 }, (_, i) => ({ ...cue, id: 'overlap-' + i, startMs: 29000, inMs: i * 500, durationMs: 3000, volumeDb: -20, fadeInMs: 2000, fadeOutMs: 1000 }))]
     const bundle = { project: { id: 'test', editor: { soundEffects: effects } }, clips: [], assets: Object.values(assets) }

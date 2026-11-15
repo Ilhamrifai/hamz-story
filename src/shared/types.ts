@@ -814,7 +814,8 @@ export interface PicturesResult {
 
 /** The Real-ESRGAN upscaler download: like Whisper's, plus unpacking the zip ("installing"). */
 export interface UpscalerStatus {
-  state: 'missing' | 'downloading' | 'verifying' | 'installing' | 'ready'
+  state: 'missing' | 'downloading' | 'verifying' | 'installing' | 'ready' | 'unsupported'
+  platformLabel: string
   received: number
   total: number
   error: string | null

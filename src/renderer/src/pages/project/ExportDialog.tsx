@@ -54,7 +54,7 @@ export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => 
         duckMusic: project.editor.duckMusic,
         duckAmbience: project.editor.duckAmbience ?? true,
         uploadKit: true,
-        upscale: up.state === 'ready',
+        upscale: false,
         folder
       })
     })
@@ -104,7 +104,7 @@ export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => 
       key: 'upscale',
       title: 'Pertajam gambar dengan AI (Real-ESRGAN)',
       desc: !upscalerReady
-        ? 'Pasang dulu di Pengaturan › Layanan AI › Pertajam gambar (±45 MB, sekali saja)'
+        ? 'Pasang dulu di Pengaturan › Layanan AI › Pertajam gambar (sekali saja)'
         : opts.resolution >= 1440
           ? 'Gambar yang lebih kecil dari 2K/4K digambar ulang lebih tajam di GPU. Ekspor pertama lebih lama, berikutnya cepat.'
           : 'Paling terasa di 2K/4K. Di 1080p gambar ChatGPT sudah cukup besar, jadi biasanya dilewati.',

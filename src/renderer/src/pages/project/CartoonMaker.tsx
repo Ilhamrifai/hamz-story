@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Box, Film, Pause, Play, RefreshCw, Sparkles, Square, Wand2 } from 'lucide-react'
 import { llmName } from '@shared/models'
-import { CARTOON_FRAMINGS, CARTOON_MAX_SECONDS, CARTOON_MOVES, CARTOON_VIEWS, type CartoonDraft, type CartoonPlan, type CartoonShotCamera } from '@shared/cartoon'
+import { CARTOON_ACTION_LABELS, CARTOON_FRAMINGS, CARTOON_MAX_SECONDS, CARTOON_MOVES, CARTOON_VIEWS, type CartoonDraft, type CartoonPlan, type CartoonShotCamera } from '@shared/cartoon'
 import { FRAMING_LABELS, MOVE_LABELS, STORY_PRESET_INFO, VIEW_LABELS, type StoryPreset } from '@shared/cinematic'
 import { cartoonSoundCues } from '@shared/motionSound'
 import type { AspectRatio, Clip, LlmProvider } from '@shared/types'
@@ -80,7 +80,7 @@ function CartoonPreview({ plan, aspect }: { plan: CartoonPlan; aspect: AspectRat
   if (failed) return <p role="alert" className="rounded-lg bg-bad-soft px-3 py-2 text-sm text-bad-ink">Pratinjau 3D tidak bisa dibuka di komputer ini. Biasanya karena WebGL tidak tersedia; coba perbarui driver kartu grafis.</p>
   return (
     <div className="flex flex-col items-center gap-2">
-      <div ref={host} aria-label="Pratinjau motion kartun 3D" className={`overflow-hidden rounded-xl border border-line bg-sand ${vertical ? 'h-[420px] w-[236px]' : 'h-[270px] w-[480px]'}`} />
+      <div ref={host} aria-label="Pratinjau motion kartun 3D" className={`shrink-0 overflow-hidden rounded-xl border border-line bg-sand ${vertical ? 'aspect-[9/16] h-[min(420px,40vh)]' : 'aspect-video h-[min(270px,32vh)]'}`} />
       <div className="flex w-full max-w-[480px] items-center gap-2">
         <Button size="sm" disabled={!ready} icon={playing ? <Pause className="size-4" /> : <Play className="size-4" />} onClick={() => { if (time >= plan.duration - 0.05) seek(0); setPlaying((p) => !p) }}>
           {playing ? 'Jeda' : 'Putar'}
@@ -223,7 +223,8 @@ export function CartoonMaker({ clipId, shotId = null, open, onClose }: { clipId:
           </div>
           <Field label="Arahan adegan (opsional)">
             <textarea ref={directionField} aria-label="Arahan motion" rows={2} maxLength={2000} value={direction} disabled={planning || running || refining} onChange={(event) => setDirection(event.target.value)}
-              className={`${inputCls} resize-y py-3 text-sm`} placeholder="Contoh: latar pelabuhan senja, tokoh utama memakai topi merah, akhiri dengan semua orang kaget." />
+              className={`${inputCls} resize-y py-3 text-sm`} placeholder="Contoh: Raka berjalan ke meja, berhenti lalu menunjuk laporan. Dian mendengarkan dan mengangguk. Rekan kantor lewat di belakang; wajah utama tetap jelas." />
+            <p className="mt-1 text-xs leading-relaxed text-muted">Aksi dan reaksi mengikuti narasi. Kamu bisa meminta urutan gerak dalam satu shot, siapa yang berbicara atau mendengarkan, dan suasana ramai, tenang, atau kantor kosong. Susun ulang draf lama untuk memakai arahan gerak baru.</p>
           </Field>
           {error && <p role="alert" className="rounded-lg bg-bad-soft px-3 py-2 text-sm text-bad-ink">{error}</p>}
           {draft?.stale && <p className="rounded-lg bg-sun-soft px-3 py-2 text-sm text-sun-ink">Naskah klip ini sudah berubah sejak adegan disusun. Susun ulang agar gambarnya mengikuti naskah terbaru.</p>}
@@ -251,6 +252,10 @@ export function CartoonMaker({ clipId, shotId = null, open, onClose }: { clipId:
                       <Button size="sm" disabled={cameraBusy || running} onClick={() => void setCamera(i, 'auto')}>Otomatis</Button>
                     </div>
                     {s.reason && <p className="mt-1 text-muted">{s.reason}</p>}
+                    <p className="mt-1 text-muted">Suasana: {({ auto: 'sesuai tempat', busy: 'ramai', quiet: 'tenang', empty: 'tanpa orang latar' } as const)[s.activity ?? 'auto']}</p>
+                    {s.actors.map((a) => a.actions?.length ? <p key={a.id} className="mt-1 text-ink-2">
+                      {draft.plan.cast.find((c) => c.id === a.id)?.name ?? a.id}: {a.actions.map((cue) => `${secLabel(cue.start * 1000)}–${secLabel(cue.end * 1000)} ${CARTOON_ACTION_LABELS[cue.action]}`).join(' · ')}
+                    </p> : null)}
                   </div>
                 )
               })}

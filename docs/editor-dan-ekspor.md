@@ -175,8 +175,11 @@ Sebelum render, dialog ekspor menampilkan dua pemeriksaan:
    satu per satu. Gaya 2D/3D memakai `realesr-animevideov3` dengan skala terkecil yang cukup (x2/x3/x4), gaya
    realistis `realesrgan-x4plus`. Hasilnya di-cache di `projects/<id>/upscaled/<assetId>-<model>-x<n>.png`, lalu
    `renderSegment` memakai file itu (bingkai dan gerak kamera tidak berubah; pratinjau tetap memakai aslinya, hanya
-   detailnya yang berbeda). Kalau alat gagal, ekspor memakai gambar asli. Paket alat (±45 MB, SHA-256 dicek)
-   diunduh sekali dari Pengaturan ke `tools/realesrgan` dan diekstrak dengan `tar.exe` bawaan Windows.
+   detailnya yang berbeda). Kalau alat gagal, ekspor memakai gambar asli. Paket alat untuk Windows (±45 MB)
+   atau macOS Intel/Apple Silicon (±52 MB) diunduh sekali dari Pengaturan ke `tools/realesrgan`.
+   Checksum diperiksa sebelum ekstraksi dengan alat sistem. Di Mac, tile 128 dan satu worker menghemat memori;
+   ekspor dan unduh gambar berbagi satu antrean GPU. Ekspor 1080p tetap bawaan, dengan pertajam gambar opsional
+   dan mati saat dialog pertama dibuka. Untuk mencoba ilustrasi secara terpisah, gunakan Unduh → Tajam 2×.
 5. Paket upload opsional (`ExportOptions.uploadKit`, `src/main/uploadKit.ts`): `<nama>-upload.txt` berisi judul,
    deskripsi + chapter, hashtag, tag, keterangan AI, dan catatan upload YouTube/Facebook.
    - Judul, deskripsi, tag, dan pengelompokan chapter ditulis LLM penyusun cerita (bahasa proyek).

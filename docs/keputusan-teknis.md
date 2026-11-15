@@ -994,3 +994,53 @@ dibundel. Yang diambil:
 Semua helper sekarang mengalikan `globalAlpha`, tidak menimpanya. Sebelumnya aturan "hapus jadi bayangan 15%" dan "redupkan jadi 20%"
 tidak pernah berjalan, karena helper memasang alpha-nya sendiri. Gaya dunia buku cerita dirender ulang dari kode pengguna dan hasilnya
 sama seperti sebelumnya. Teknik yang mahal (pass cetak riso per piksel, `getImageData`, stipple per bentuk) tidak dibawa.
+
+### Format stereo ditegaskan setelah normalisasi audio ekspor
+
+Campuran narasi dan efek dari WAV float bisa gagal pada FFmpeg bawaan macOS saat normalisasi aktif:
+`Cannot select channel layout` di antara `aresample` dan `apad`. Input sintetis langsung (`lavfi`) tidak
+mereproduksinya; file WAV float sungguhan mereproduksi error yang sama. Rantai akhir sekarang menetapkan
+`aformat=sample_fmts=fltp:channel_layouts=stereo` setelah resample ke 48 kHz, sebelum padding dan trim.
+Normalisasi, volume, fade, dan waktu audio tetap memakai aturan sebelumnya. `check-audio-mix.cjs` menguji
+AAC dengan narasi, efek, campuran, dan tanpa suara, masing-masing dengan normalisasi aktif/nonaktif.
+
+### Real-ESRGAN memakai paket sistem dan satu antrean GPU
+
+Pemasang lama selalu mengunduh ZIP Windows, memanggil `tar.exe`, dan mencari `.exe`, termasuk di macOS.
+Sekarang macOS Intel/Apple Silicon memakai paket universal resmi 20220424 (±52 MB), SHA-256 tersendiri,
+`/usr/bin/tar`, dan izin executable 0755. Windows x64 tetap memakai paket/checksum sebelumnya (±45 MB);
+sistem lain ditandai belum didukung. Ekstraksi dilakukan di folder sementara dan semua pasangan bin/param
+model diperiksa sebelum program dipasang. Arsip parsial Mac memakai nama terpisah dari Windows.
+
+Unduh gambar dan ekspor berbagi satu antrean GPU. Di Mac, tile 128 dan worker `1:1:1` membatasi kebutuhan
+memori, termasuk M1 8 GB. Ilustrasi tetap memakai animevideov3 dengan skala terkecil yang cukup (mulai 2×),
+foto memakai x4plus. Cache PNG baru diterbitkan setelah proses selesai, supaya pembatalan tidak meninggalkan
+gambar separuh jadi yang dianggap siap. Ekspor tetap membuka 1080p, dengan pertajam gambar mati secara bawaan;
+pengguna mengaktifkannya saat dibutuhkan. Gambar asli dan aturan framing/waktu tetap dipakai seperti sebelumnya.
+
+### Akting kartun mengikuti peran, aksi bertahap dan jarak langkah
+
+Analisis video kantor pengguna (169,66 detik, 339 sampel visual serta OCR lokal) ada di
+`docs/research/office-cartoon-reference.md`. Referensi memperlihatkan figur bergaya 2,5D, wajah sederhana,
+peran yang berbeda dan kegiatan kantor pendukung. Narasi menentukan kejadian dan suasana; renderer
+menangani detail gerak. Model sekarang mendapat kontrak pembicara/pendengar/ekstra, target perhatian,
+urutan tindakan dan pilihan `activity` per shot (`auto`, `busy`, `quiet`, `empty`).
+
+- `CartoonActor.actions` opsional menyimpan aksi berurutan dalam satu shot. Validator membatasi waktu,
+  menghapus overlap/target tidak valid, dan retime ikut mengubah semua batas aksi. Draf lama tetap terbaca.
+- `cartoonPerformance.ts` menjadi sumber posisi, mode, gestur dan langkah untuk karakter, kamera dan
+  bunyi. Fase kaki berasal dari jarak, dengan percepatan/perlambatan pendek; aksi diam menghentikan jalan.
+  Bunyi langkah memakai kontak kaki dari fungsi yang sama. Jam palu/gergaji mengikuti segmen aksinya.
+- `talk` membuka mulut hanya selama giliran bicara; `listen` menatap target, `nod`/`shake` memberi gerak
+  kepala kecil, `type` memakai pose duduk dan gerak tangan. Ini bukan lip-sync fonem atau rig 3D penuh.
+- Waktu kata asli dikirim ke penyusun dan dapat merapikan selisih kecil (maksimal 0,12 dtk). Kata
+  caption yang masih perkiraan tidak diperlakukan sebagai timing terukur.
+- `cartoonBackground.ts` membatasi jalur ekstra ke ruangan/properti dan memakai data kubikel/kursi
+  bersama dengan pembangun set. Pejalan berhenti/berbalik tanpa wrap menembus tembok. Ekstra yang
+  menutup tokoh utama atau tidak memiliki tempat aman dapat tidak digambar. Rapat tenang dan kantor
+  kosong tidak memperoleh arus pejalan otomatis; ruang privat tetap privat.
+- `full`/`wide` kini juga memusatkan grup ketika subjeknya tokoh bernama. Sebelumnya lebar grup sudah
+  dihitung tetapi kamera tetap membidik anggota di tepi, sehingga lawan bicara dapat keluar bingkai.
+
+Rencana uji memakai cerita/karakter asli dan model tiruan; GPU, pratinjau dan FFmpeg diuji sungguhan.
+Tidak ada aset atau layar produk dari video referensi yang dimasukkan ke aplikasi.

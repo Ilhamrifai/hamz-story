@@ -129,6 +129,25 @@ Setelan Fast dan Quality 8 detik/720p/satu hasil berhasil diverifikasi langsung,
 error terkontrol `setting_unavailable`, sehingga tidak lagi disamakan dengan perubahan UI umum.
 Tes adapter memeriksa durasi Fast/Lite/Quality, kesesuaian request Fast/Quality, Omni, dan perilaku CLI lama.
 
+## Pemasangan runtime macOS — 14 November 2026
+
+Installer lokal mendukung macOS Intel dan Apple Silicon, selain Windows x64. Versi empat dependensi
+tetap sama; `requirements-mac.lock` menambahkan hash wheel macOS dari metadata resmi PyPI
+([Playwright](https://pypi.org/pypi/playwright/1.61.0/json),
+[greenlet](https://pypi.org/pypi/greenlet/3.5.6/json)). Lock ini ikut manifest SHA-256. Pemasangan tetap
+memakai venv privat, index PyPI resmi, wheel-only dan `--require-hashes`; tidak mengunduh kode upstream baru.
+Pencarian CPython 3.10–3.14 64-bit mencakup python.org, Homebrew dan PATH; executable yang rusak atau
+Python bawaan macOS 3.9 dilewati. Build free-threaded ditolak karena tidak dicakup lock Windows.
+Python sistem tidak dipasang atau diubah oleh tombol ini.
+
+`node scripts/check-flow-runtime.cjs` memeriksa kontrak installer kedua arsitektur Mac dan Windows x64,
+fallback executable rusak, jalur Python/lock, kegagalan venv/pip/doctor serta penolakan platform lain.
+Verifikasi lokal Apple Silicon dengan CPython 3.13.9 di folder sementara lulus pemasangan wheel asli,
+doctor, 27 tes Python, uji adapter Node, `npm run typecheck` dan `npm run build`. Dev harness
+`check-flow-runtime-ui.cjs` pada 1180×720 lulus klik pemasangan melalui IPC, progres, penyimpanan pilihan
+runtime terkelola, arahan login dan penutupan aplikasi; screenshot dan DOM diperiksa. Tidak ada akun
+Google dibuka atau kredit dipakai. Instalasi Mac Intel dan Windows hanya diuji lewat kontrak tiruan dalam revisi ini.
+
 Verifikasi akhir: 21 tes Python, uji adapter Node, typecheck dan build lulus. Harness dengan data sementara
 menampilkan `Google Flow / Veo Fast / video 8 detik` untuk klip 3 detik; log dan screenshot ada di
 `tmp/flow-fast-duration-fix/`. Pengujian hanya setelan, tanpa unggahan atau generasi baru.

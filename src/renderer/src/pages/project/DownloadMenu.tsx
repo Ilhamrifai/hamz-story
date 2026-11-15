@@ -19,12 +19,13 @@ export function DownloadMenu({ asset, fileBase, compact, icon }: { asset: Asset;
 
   useEffect(() => {
     void window.api.upscaler.status().then((s) => setReady(s.state === 'ready'))
+    return window.api.on.upscaler((s) => setReady(s.state === 'ready'))
   }, [])
 
   const size = (k: number): string => (asset.width && asset.height ? `${asset.width * k}×${asset.height * k}` : '')
   const save = async (scale: 1 | 2 | 4): Promise<void> => {
     if (scale > 1 && !ready) {
-      toast('error', 'Pasang dulu Real-ESRGAN di Pengaturan › Layanan AI › Pertajam gambar (±45 MB, sekali saja).')
+      toast('error', 'Pasang dulu Real-ESRGAN di Pengaturan › Layanan AI › Pertajam gambar (sekali saja).')
       return
     }
     setBusy(true)

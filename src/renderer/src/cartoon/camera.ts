@@ -1,5 +1,6 @@
 import { CARTOON_WHIP_IN_SEC, CARTOON_WHIP_OUT_SEC, cartoonPropBox, propChangeAt, type CartoonActor, type CartoonFraming, type CartoonPlan, type CartoonProp, type CartoonShot } from '@shared/cartoon'
 import { partsOf } from './sets'
+import { actorMotionAt } from '@shared/cartoonPerformance'
 
 export const CARTOON_FPS = 30
 
@@ -71,9 +72,7 @@ const OTS_SUBJECT_UP = 0.3
 const FIT_MARGIN = 0.7
 
 export function actorAt(a: CartoonActor, t: number): { x: number; z: number } {
-  const span = a.moveEnd - a.moveStart
-  const u = span > 0 ? clamp01((t - a.moveStart) / span) : t >= a.moveEnd ? 1 : 0
-  return { x: a.x + (a.toX - a.x) * u, z: a.z + (a.toZ - a.z) * u }
+  return actorMotionAt(a, t)
 }
 
 /** Where the camera aims: the named actor or prop, else the middle of whoever is in the shot. */
@@ -360,11 +359,13 @@ function baseCamera(plan: CartoonPlan, shot: CartoonShot, t: number, aspect: num
   }
   // Everyone in a shot that frames the whole action stays inside it: a fixed width cut people off at the edges.
   const framesAll = !subject.prop && !shot.actors.some((x) => x.id === shot.subject)
-  if (shot.framing !== 'aerial' && shot.framing !== 'insert' && shot.actors.length > 1 && (framesAll || shot.framing === 'full' || shot.framing === 'wide' || shot.framing === 'low')) {
-    const across = shot.actors.map((x) => { const p = actorAt(x, t); return (p.x - subject.x) * Math.cos(a) - (p.z - subject.z) * Math.sin(a) })
+  const participants = shot.actors.filter((x) => x.role !== 'background')
+  if (shot.framing !== 'aerial' && shot.framing !== 'insert' && participants.length > 1 && (framesAll || shot.framing === 'full' || shot.framing === 'wide' || shot.framing === 'low')) {
+    const across = participants.map((x) => { const p = actorAt(x, t); return (p.x - subject.x) * Math.cos(a) - (p.z - subject.z) * Math.sin(a) })
     const lo = Math.min(0, ...across), hi = Math.max(0, ...across)
     view = Math.max(view, (hi - lo + 2 * FIT_MARGIN) / Math.min(1, aspect))
-    if (framesAll) {
+    // Fitting the group's width while still aiming at its leftmost person left the other speaker outside the frame.
+    if (framesAll || shot.framing === 'full' || shot.framing === 'wide') {
       const mid = (lo + hi) / 2
       subject.x += Math.cos(a) * mid
       subject.z -= Math.sin(a) * mid

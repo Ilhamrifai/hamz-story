@@ -1,5 +1,6 @@
 import { CARTOON_WHIP_OUT_SEC, type CartoonPlan } from './cartoon'
 import { toolBeats } from './cartoonActing'
+import { actorFootsteps, performanceSegments } from './cartoonPerformance'
 import type { MotionKey, MotionLayer, MotionProperty, MotionScene } from './motionScene'
 import { transitionSecOf } from './motion'
 import { clipCaptionWords, clipShots, usesShots } from './timeline'
@@ -110,19 +111,18 @@ export function cartoonSoundCues(plan: CartoonPlan): MotionSoundCue[] {
         last = f.expr
       }
     }
-    for (const a of shot.actors) if (a.mode === 'saw' || a.mode === 'hammer') for (const at of toolBeats(a.mode, shot.start, shot.end)) add(a.mode === 'saw' ? 'rasp' : 'knock', at)
-    // Everyone shares one stride clock, so one stream of steps fits every walker in the shot.
-    const walks = shot.actors.flatMap((a) => {
-      if (a.mode === 'march') return [[shot.start, shot.end]]
-      return a.mode === 'walk' && (a.toX !== a.x || a.toZ !== a.z) ? [[Math.max(shot.start, a.moveStart), Math.min(shot.end, a.moveEnd)]] : []
-    })
+    for (const a of shot.actors) {
+      for (const [i, segment] of performanceSegments(a, shot.start, shot.end).entries()) {
+        if (segment.mode === 'saw' || segment.mode === 'hammer') for (const at of toolBeats(segment.mode, segment.start, segment.end)) add(segment.mode === 'saw' ? 'rasp' : 'knock', at)
+        if (segment.mode === 'fall' && i > 0 && !shot.kicks.some((k) => Math.abs(k - segment.start) < 0.25)) add('thud', segment.start)
+      }
+      for (const contact of actorFootsteps(a, shot.start, shot.end)) add(contact.foot ? 'step2' : 'step1', contact.at)
+    }
     // Coworkers passing behind the lead in the everyday look are background, so they make no steps.
     const background = plan.cast.some((c) => c.figure === 'round')
-    if (!walks.length && !background && shot.crowds.some((c) => c.count > 0 && (c.mode === 'march' || c.mode === 'walk'))) walks.push([shot.start, shot.end])
-    for (let n = Math.ceil(shot.start / STEP_SEC); n * STEP_SEC < shot.end; n++) {
-      const at = n * STEP_SEC
-      if (walks.some(([from, to]) => at >= from && at < to)) add(n % 2 ? 'step2' : 'step1', at)
-    }
+    if (!background && !shot.actors.some((a) => actorFootsteps(a, shot.start, shot.end).length)
+      && shot.crowds.some((c) => c.count > 0 && (c.mode === 'march' || c.mode === 'walk')))
+      for (let n = Math.ceil(shot.start / STEP_SEC); n * STEP_SEC < shot.end; n++) add(n % 2 ? 'step2' : 'step1', n * STEP_SEC)
   })
   return numberCues(events, plan.duration)
 }

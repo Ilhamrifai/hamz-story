@@ -1,6 +1,8 @@
 // A cartoon scene is data: the model never writes code for this engine, and every value is clamped here before it
 // reaches the renderer, so a bad answer costs a weak shot rather than a broken render.
 
+import { OFFICE_ROOMS } from './cartoonBackground'
+
 export const CARTOON_SETTINGS = ['town', 'village', 'market', 'countryside', 'forest', 'seaside', 'desert', 'snow', 'city', 'room', 'space', 'railway', 'station', 'ocean', 'underwater', 'deck', 'office', 'lobby', 'meeting', 'bossroom', 'pantry', 'bedroom', 'parking'] as const
 /**
  * Rooms with walls and a ceiling (no sky, sun or far hills): an open-plan floor of cubicles, the ground-floor lobby, a
@@ -36,6 +38,14 @@ export const CARTOON_WHIP_IN_SEC = 0.3
 /** How a prop change moves between its from and to values (see propChangeAt). */
 export const CARTOON_EASES = ['smooth', 'out', 'in', 'pop'] as const
 export const CARTOON_MODES = ['stand', 'walk', 'march', 'sit', 'fall', 'wave', 'saw', 'hammer', 'point'] as const
+export const CARTOON_ACTIONS = [...CARTOON_MODES, 'talk', 'listen', 'nod', 'shake', 'type'] as const
+export const CARTOON_ACTIVITIES = ['auto', 'busy', 'quiet', 'empty'] as const
+export const CARTOON_ROLES = ['lead', 'support', 'background'] as const
+export const CARTOON_ACTION_LABELS: Record<(typeof CARTOON_ACTIONS)[number], string> = {
+  stand: 'berdiri', walk: 'berjalan', march: 'berbaris', sit: 'duduk', fall: 'jatuh', wave: 'melambai',
+  saw: 'menggergaji', hammer: 'memalu', point: 'menunjuk', talk: 'berbicara', listen: 'mendengarkan',
+  nod: 'mengangguk', shake: 'menggeleng', type: 'mengetik'
+}
 export const CARTOON_MAX_TILT = 15
 /** Something a character carries; the engine draws it in their hand. */
 export const CARTOON_HOLDS = ['none', 'cane', 'moneybag', 'suitcase', 'lantern', 'paper', 'cup', 'phone', 'laptop', 'folder', 'envelope', 'documents', 'clipboard', 'briefcase', 'tumbler', 'lunchbox'] as const
@@ -205,6 +215,18 @@ export interface CartoonActor {
   faces: CartoonFaceCue[]
   /** Clothes for this shot only (a T-shirt at home, the uniform at work); 'same' keeps the cast's. */
   outfit?: CartoonOutfit | 'same'
+  role?: (typeof CARTOON_ROLES)[number]
+  /** Actor or prop to attend to; an empty target leaves the actor looking forward. */
+  lookAt?: string
+  /** Non-overlapping performances within a shot, timed to narration rather than repeated for the entire shot. */
+  actions?: CartoonActionCue[]
+}
+
+export interface CartoonActionCue {
+  start: number
+  end: number
+  action: (typeof CARTOON_ACTIONS)[number]
+  target: string
 }
 
 export interface CartoonCrowd {
@@ -288,6 +310,8 @@ export interface CartoonLabel {
 }
 
 export interface CartoonShot {
+  /** Automatic workplace life can be reduced or explicitly removed for private/empty scenes. */
+  activity?: (typeof CARTOON_ACTIVITIES)[number]
   start: number
   end: number
   set: string
@@ -451,7 +475,17 @@ function readActor(raw: Record<string, unknown>, start: number, end: number): Ca
     faces: items(raw.faces, 12)
       .map((f) => ({ at: num(f.at, start, end, start), expr: pick(f.expr, CARTOON_EXPRESSIONS, 'neutral') }))
       .sort((a, b) => a.at - b.at),
-    outfit: pick(raw.outfit, [...CARTOON_OUTFITS, 'same'] as const, 'same')
+    outfit: pick(raw.outfit, [...CARTOON_OUTFITS, 'same'] as const, 'same'),
+    role: pick(raw.role, CARTOON_ROLES, 'support'),
+    lookAt: id(raw.lookAt),
+    actions: items(raw.actions, 12).map((v) => ({
+      start: num(v.start, start, end, start), end: num(v.end, start, end, end),
+      action: pick(v.action, CARTOON_ACTIONS, 'stand'), target: id(v.target)
+    })).sort((a, b) => a.start - b.start).reduce<CartoonActionCue[]>((out, cue) => {
+      const from = Math.max(cue.start, out.at(-1)?.end ?? start)
+      if (cue.end - from >= 1 / 30) out.push({ ...cue, start: from })
+      return out
+    }, [])
   }
 }
 
@@ -476,12 +510,18 @@ function readShots(raw: unknown, duration: number, sets: CartoonSet[], cast: Car
     const viewProp = set.props.some((p) => p.id === subject)
     // An arrow or callout on someone not in the shot would point at empty space, so it falls back to the subject.
     const targetOf = (v: unknown): string => { const t = id(v); return t && named.has(t) ? t : '' }
+    for (const a of actors) {
+      if (a.id === subject) a.role = 'lead'
+      a.lookAt = a.lookAt === a.id ? '' : targetOf(a.lookAt)
+      a.actions = a.actions?.map((cue) => ({ ...cue, target: cue.target === a.id ? '' : targetOf(cue.target) }))
+    }
     standClear(actors, set.props)
     const lookedPast = over && over !== subject ? actors.find((a) => a.id === over) : undefined
     if (lookedPast) faceSubject(lookedPast, subject, actors, set.props)
     return {
       start,
       end,
+      activity: pick(s.activity, CARTOON_ACTIVITIES, 'auto'),
       set: setIds.has(s.set as string) ? (s.set as string) : sets[0].id,
       light: pick(s.light, CARTOON_LIGHTS, 'day'),
       framing: pick(s.framing, CARTOON_FRAMINGS, 'medium'),
@@ -745,7 +785,8 @@ export function retimeCartoonPlan(plan: CartoonPlan, duration: number): CartoonP
       ...s,
       start: at(s.start),
       end: i === plan.shots.length - 1 ? duration : at(s.end),
-      actors: s.actors.map((a) => ({ ...a, moveStart: at(a.moveStart), moveEnd: at(a.moveEnd), faces: a.faces.map((f) => ({ ...f, at: at(f.at) })) })),
+      actors: s.actors.map((a) => ({ ...a, moveStart: at(a.moveStart), moveEnd: at(a.moveEnd), faces: a.faces.map((f) => ({ ...f, at: at(f.at) })),
+        actions: (a.actions ?? []).map((cue) => ({ ...cue, start: at(cue.start), end: at(cue.end) })) })),
       fx: s.fx.map((f) => ({ ...f, at: at(f.at) })),
       kicks: s.kicks.map(at),
       changes: (s.changes ?? []).map((c) => ({ ...c, start: at(c.start), end: at(c.end) })),
@@ -775,13 +816,16 @@ const PROP_SCHEMA = object({
 })
 
 const SHOT_SCHEMA = object({
+  activity: enumOf(CARTOON_ACTIVITIES),
   start: NUMBER, end: NUMBER, set: STRING, light: enumOf(CARTOON_LIGHTS), framing: enumOf(CARTOON_FRAMINGS), subject: STRING, over: STRING,
   angle: NUMBER, roll: NUMBER, punch: { type: 'boolean' }, transition: enumOf(CARTOON_TRANSITIONS),
   actors: arrayOf(object({
     id: STRING, x: NUMBER, z: NUMBER, toX: NUMBER, toZ: NUMBER, moveStart: NUMBER, moveEnd: NUMBER, facing: NUMBER, mode: enumOf(CARTOON_MODES),
     tilt: NUMBER, hold: enumOf(CARTOON_HOLDS),
     faces: arrayOf(object({ at: NUMBER, expr: enumOf(CARTOON_EXPRESSIONS) })),
-    outfit: enumOf([...CARTOON_OUTFITS, 'same'])
+    outfit: enumOf([...CARTOON_OUTFITS, 'same']),
+    role: enumOf(CARTOON_ROLES), lookAt: STRING,
+    actions: arrayOf(object({ start: NUMBER, end: NUMBER, action: enumOf(CARTOON_ACTIONS), target: STRING }))
   })),
   crowds: arrayOf(object({ count: NUMBER, x: NUMBER, z: NUMBER, radius: NUMBER, mode: enumOf(CARTOON_MODES), expr: enumOf(CARTOON_EXPRESSIONS) })),
   fx: arrayOf(object({ kind: enumOf(CARTOON_FX), at: NUMBER, target: STRING, x: NUMBER, y: NUMBER, z: NUMBER, size: NUMBER })),
@@ -837,9 +881,6 @@ export const CARTOON_CLASSIC_RULES = 'Classic look: the app paints every face wh
 /** The big faces: the everyday look keeps each person to one of them per scene, on its peak. */
 const STRONG_FACES: Partial<Record<CartoonExpression, CartoonExpression>> = { shock: 'oh', laugh: 'grin', cry: 'sad', nervous: 'worried', pained: 'worried', dazed: 'worried' }
 /** Places where coworkers belong in the background; a boss's office and a bedroom are private. */
-const BUSY_PLACES: Partial<Record<CartoonSetting, [number, number, number, number]>> = {
-  office: [-7, 7, -8, 5], lobby: [-8, 8, -9, 5], meeting: [-4.5, 4.5, -5.5, 4], pantry: [-4.5, 4.5, -4.5, 4], parking: [-10, 10, -12, 6]
-}
 
 /**
  * The everyday look's direction after the model: faces stay as quiet as the shorts it is modelled on, and every shot in
@@ -851,6 +892,8 @@ export function everydayDirection(plan: CartoonPlan): CartoonPlan {
   const shots = plan.shots.map((shot, index) => {
     const actors = shot.actors.map((a) => ({
       ...a,
+      // A listener attends to the named person without copying their speech or gestures.
+      lookAt: a.lookAt || a.actions?.find((cue) => cue.action === 'listen')?.target || '',
       faces: a.faces.map((f) => {
         // The source's neutral has heavy lids, which reads as grumpy on a round face; the calm face is the resting one.
         if (f.expr === 'neutral') return { ...f, expr: 'calm' as const }
@@ -861,11 +904,15 @@ export function everydayDirection(plan: CartoonPlan): CartoonPlan {
         return f
       })
     }))
-    const crowds = shot.crowds.map((c) => (c.expr === 'neutral' || STRONG_FACES[c.expr] ? { ...c, expr: 'calm' as const } : c))
     const setting = plan.sets.find((s) => s.id === shot.set)?.setting
-    const room = setting ? BUSY_PLACES[setting] : undefined
+    const quiet = shot.activity === 'quiet' || (shot.activity !== 'busy' && setting === 'meeting')
+    const crowds = shot.activity === 'empty' ? [] : shot.crowds.map((c) => ({ ...c,
+      expr: c.expr === 'neutral' || STRONG_FACES[c.expr] ? 'calm' as const : c.expr,
+      mode: quiet && (c.mode === 'walk' || c.mode === 'march') ? setting === 'meeting' ? 'sit' as const : 'stand' as const : c.mode
+    }))
+    const room = setting ? OFFICE_ROOMS[setting] : undefined
     const close = shot.framing === 'pov' || shot.framing === 'insert' || shot.framing === 'macro'
-    if (!room || close || crowds.some((c) => c.count > 0)) return { ...shot, actors, crowds }
+    if (!room || close || shot.activity === 'empty' || crowds.some((c) => c.count > 0)) return { ...shot, actors, crowds }
     // Behind the subject as the camera sees it: the camera stands on the `angle` side of the subject.
     const lead = actors.find((a) => a.id === shot.subject) ?? actors[0]
     const sx = lead?.x ?? 0, sz = lead?.z ?? 0, rad = (shot.angle * Math.PI) / 180
@@ -879,8 +926,8 @@ export function everydayDirection(plan: CartoonPlan): CartoonPlan {
     return {
       ...shot, actors,
       crowds: [
-        { count: 3, ...at(4.5, turn * 1.5), radius: 2.2, mode: 'stand' as const, expr: 'calm' as const },
-        { count: 2, ...at(6.5, 0), radius: 3, mode: 'walk' as const, expr: 'calm' as const }
+        { count: quiet ? 2 : 3, ...at(4.5, turn * 1.5), radius: 2.2, mode: quiet && setting === 'meeting' ? 'sit' as const : 'stand' as const, expr: 'calm' as const },
+        ...(!quiet ? [{ count: setting === 'pantry' ? 1 : 2, ...at(6.5, 0), radius: 3, mode: 'walk' as const, expr: 'calm' as const }] : [])
       ]
     }
   })
@@ -896,7 +943,7 @@ export const CARTOON_DAILY_RULES = [
   'Places: office for the work floor (cubicles, monitors), lobby for arriving and leaving, meeting for meetings, bossroom when someone is called to the boss or the boss is alone, pantry for coffee breaks and gossip, bedroom for life at home or in a kos (payday, the end of the month, getting ready), parking for arriving by motorbike, the guard and going home. Put a desk or table prop near anyone who works, and give them a hold: phone, laptop, folder, paper or cup.',
   'Camera: like office-life shorts. Mostly closeup and medium at eye level, facing the person (angle -25 to 25), each with move push or hold; a wide or high establishing shot whenever the story enters a new place; over the shoulder for two people talking; a 3 to 4 shot cut rhythm of 1.2 to 2.5 seconds.',
   'Acting is quiet, like real people at work, and follows the narration line by line. The resting face is calm (round eyes, small mouth). Mild feelings carry the story: oh for a small surprise or noticing something, smile_closed or smile when pleased, worried when unsure, tired when bored or worn out, sad when let down, smug when showing off, shy when caught. Change a face only on the word that gives the reason, 1 to 2 changes per person per shot, and hold it. shock, laugh, cry, nervous and pained are for the one peak of the scene: each person uses at most one of them per scene, on the climax word, and goes back to a mild face after it. Listeners react mildly (calm, oh, smile_closed).',
-  'Real office life around the lead: the first person in userPeople (or the narrator\'s hero) is the lead. The lead is the subject of most shots, nearest the camera and biggest in frame. Around them the place is alive: in office, lobby, pantry, meeting and parking shots add a crowd of 2 to 5 coworkers behind the lead (stand or sit, calm) and, in most shots, 1 or 2 coworkers walking past in the background (a crowd with mode walk, or a named coworker with toX and toZ crossing behind). Coworkers never stand between the camera and the lead and never take the middle of the frame. A named coworker the narration mentions can have their own tag.',
+  'Real office life around the lead: the first person in userPeople (or the narrator\'s hero) is the lead in most shots. The place and narration decide the extras: a busy office/lobby/pantry/parking may have 2 to 5 coworkers and 1 or 2 quiet passers-by behind them; a meeting has seated listeners; private or explicitly empty rooms stay empty. Coworkers never stand between the camera and the lead. A named coworker the narration mentions has their own identity, reaction and tag, not an anonymous replacement.',
   'Tags: whenever the narration names an amount, a salary, a price or a role for a person, add a label with style tag on that person, at the word, with the short text exactly as people write it ("8,5 JT", "Rp 3 M", "UANG MAKAN", "BOS"). Keep the same tag on the same person in every later shot they appear in, from the shot start.'
 ].join(' ')
 

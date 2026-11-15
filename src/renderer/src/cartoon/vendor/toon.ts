@@ -3,6 +3,7 @@
 // seeded side bulge + tilt), bean torsos, single-stroke limbs with ink-dot hands, a thick-thin plum outline weighted
 // away from the light, soft painted crescents, deadpan lidded eyes, no blush, no catchlights.
 // Design space 600 x 1000 units (soles at y = 975); the canvas transform scales it.
+import { CARTOON_STRIDE_PX } from '@shared/cartoonPerformance';
 export const INK = "#241726";
 export const SKIN = "#ffe2c2";
 const WHITE = "#ffffff";
@@ -348,7 +349,7 @@ const mouth = (p: Pen, kind: MouthK, mx: number, my: number, u: number, k = 1) =
 /** face v2 (front / 3-4). u = 1 % of the head path width W. Eyes 26u apart on the centre line, brows 20u up, mouth 20u
  *  down, everything slid toward the facing side. No blush, no catchlights. */
 const faceFront = (p: Pen, cx: number, cy: number, W: number, expr: Expr, facing: number, look: number, lid: number, brim: boolean,
-  skin: string, moustache?: string, stout = false, beard?: string, glasses?: string, extras = false, mstyle = "thick") => {
+  skin: string, moustache?: string, stout = false, beard?: string, glasses?: string, extras = false, mstyle = "thick", mouthOpen = 0) => {
   const u = W / 100, F = FACE[expr], fx = cx + 7 * u * facing;
   // Bang Story: a beard along the jaw, under the mouth and moustache.
   if (beard) {
@@ -367,7 +368,8 @@ const faceFront = (p: Pen, cx: number, cy: number, W: number, expr: Expr, facing
     else taper(p, [x - side * 8.5 * u, by + dI * u], [x + side * 8.5 * u, by + dO * u], 5 * u, 2.5 * u);
   }
   const mx = cx + 8 * u * facing, my = cy + 20 * u;
-  mouth(p, F.mouth, mx, my, u);
+  if (mouthOpen > 0.08 && !["shock", "laugh", "cry", "pained"].includes(expr)) p.ell(mx, my, 5.5 * u, (2 + 6 * mouthOpen) * u, INK, 0);
+  else mouth(p, F.mouth, mx, my, u);
   if (moustache) moustacheFront(p, mstyle, mx, cy, u, stout, moustache);
   if (glasses) glassesFront(p, glasses, fx, cy, u);
   if (expr === "nervous" && !extras) p.ell(cx + 40 * u * (facing || 1), cy - 22 * u, 3 * u, 5 * u, "#9fd4ff", 2 * u);
@@ -653,6 +655,7 @@ const BUILD: Record<Build, { a: number; torso: number; legs: number; tw: number 
 export type FrontOpts = {
   phase?: number; expr?: Expr; mode?: "march" | "stroll" | "stand" | "sit" | "fall"; look?: number; blink?: boolean | number; lift?: number;
   prop?: Prop; tilt?: number; headTilt?: number; wave?: number; point?: boolean; carry?: Carry;
+  headBob?: number; mouthOpen?: number; typing?: number; pointSide?: -1 | 1; pointAmount?: number;
   /** canvas angle the key light comes FROM (painted crescent + thick outline side) */
   light?: number; facing?: -1 | 0 | 1; seed?: number;
   /** Bang Story: seen from behind (the near actor of an over-the-shoulder shot): no face, no buttons, hair over the head. */
@@ -822,7 +825,8 @@ const footStroke = (p: Pen, a: P2, b: P2, w: number, col: string) => {
 
 export const bodyFront = (p: Pen, o: Outfit, opts: FrontOpts) => {
   const { phase = 0, expr = "neutral", mode = "march", look = 0, blink = false, lift = 60, prop = null, tilt = 0, headTilt = 0, wave,
-    point = false, carry, light = DEF_LIGHT, facing = 0, seed = 1, back = false } = opts;
+    point = false, carry, light = DEF_LIGHT, facing = 0, seed = 1, back = false,
+    headBob = 0, mouthOpen = 0, typing, pointSide = 1, pointAmount = 1 } = opts;
   const round = o.figure === "round", BB = BUILD[o.build ?? "adult"], Bd = round ? roundBuild(BB) : BB;
   const skin = o.skin ?? SKIN, two = Math.PI * 2, lid = lidOf(blink);
   const H = round ? roundHead(seed, Bd.a, facing, o.shape) : headBlob(seed, Bd.a, facing, o.shape), W = 2 * H.a, HH = 2 * H.b, u = W / 100;
@@ -888,7 +892,16 @@ export const bodyFront = (p: Pen, o: Outfit, opts: FrontOpts) => {
   const rifle = !!o.rifle && (mode === "march" || mode === "stand" || mode === "stroll");
   type Arm = { pts: [P2, P2, P2]; front: boolean };
   const arms: Arm[] = [];
-  if (mode === "sit") for (const side of [-1, 1]) arms.push({ pts: [sh(side), [tcx + side * (1.1 * T.a + 6 * u), sh(side)[1] + 0.4 * HH], [tcx + side * (1.2 * T.a + 10 * u), torsoBot + 0.04 * HH]], front: false });
+  const pointingArm = (side: number): Arm => {
+    const resting = hang(side, 0), S = sh(side), amount = clamp(pointAmount, 0, 1);
+    return { pts: [S, lerp2(resting[1], [tcx + side * (1.25 * T.a + 20 * u), S[1] - 0.04 * HH], amount),
+      lerp2(resting[2], [tcx + side * (1.35 * T.a + 50 * u), S[1] - 0.1 * HH], amount)], front: false };
+  };
+  if (typing !== undefined) for (const side of [-1, 1]) {
+    const S = sh(side), tap = side * typing * 3 * u;
+    arms.push({ pts: [S, [tcx + side * 0.9 * T.a, S[1] + 0.5 * HH], [tcx + side * 0.5 * T.a, S[1] + 0.42 * HH + tap]], front: true });
+  }
+  else if (mode === "sit") for (const side of [-1, 1]) arms.push({ pts: [sh(side), [tcx + side * (1.1 * T.a + 6 * u), sh(side)[1] + 0.4 * HH], [tcx + side * (1.2 * T.a + 10 * u), torsoBot + 0.04 * HH]], front: false });
   else if (mode === "fall") for (const side of [-1, 1]) arms.push({ pts: [sh(side), [tcx + side * (1.15 * T.a + 12 * u), sh(side)[1] - 0.25 * HH], [tcx + side * (1.3 * T.a + 24 * u), sh(side)[1] - 0.68 * HH]], front: false });
   else if (Array.isArray(prop) && prop[0] === "saw") {
     // Bang Story: both hands on a hacksaw at waist height, sliding across the body with the stroke.
@@ -896,7 +909,7 @@ export const bodyFront = (p: Pen, o: Outfit, opts: FrontOpts) => {
     arms.push({ pts: [sh(-1), [tcx - 1.12 * T.a + dx * 0.4, chin + 0.55 * HH], [tcx - 0.55 * T.a + dx, y - 3 * u]], front: true });
     arms.push({ pts: [sh(1), [tcx + 1.15 * T.a + dx * 0.4, chin + 0.55 * HH], [tcx + 0.6 * T.a + dx, y]], front: true });
   } else {
-    arms.push({ pts: prop === "shako" ? hang(-1, 0) : hang(-1, -sw), front: false });
+    arms.push(point && pointSide < 0 ? pointingArm(-1) : { pts: prop === "shako" ? hang(-1, 0) : hang(-1, -sw), front: false });
     if (rifle) {
       const G = lerp2(R0, R1, 0.1);
       arms.push({ pts: [sh(1), [tcx + 1.12 * T.a + 5 * u, sh(1)[1] + 0.45 * HH], G], front: false });
@@ -904,9 +917,7 @@ export const bodyFront = (p: Pen, o: Outfit, opts: FrontOpts) => {
       const S = sh(1);
       arms.push({ pts: [S, [tcx + 1.1 * T.a + 10 * u + 3 * u * wave, S[1] - 0.22 * HH], [tcx + 1.18 * T.a + 16 * u + 12 * u * wave, S[1] - 0.6 * HH]], front: false });
     } else if (point) {
-      // Bang Story: the right arm straight out to the side, the classic "look at that".
-      const S = sh(1);
-      arms.push({ pts: [S, [tcx + 1.25 * T.a + 20 * u, S[1] - 0.04 * HH], [tcx + 1.35 * T.a + 50 * u, S[1] - 0.1 * HH]], front: false });
+      arms.push(pointSide > 0 ? pointingArm(1) : { pts: hang(1, sw), front: false });
     } else if (prop === "icecream" || (carry && CHEST_CARRY.has(carry))) {
       const S = sh(1);
       arms.push({ pts: [S, [tcx + 1.05 * T.a + 4 * u, S[1] + 0.45 * HH], [tcx + 0.5 * T.a, S[1] + 0.4 * HH]], front: true });
@@ -1053,7 +1064,7 @@ export const bodyFront = (p: Pen, o: Outfit, opts: FrontOpts) => {
   }
   // ---- head: rotates with the body, plus its own tilt about the chin ----
   const Ah = A + headTilt, [cpx, cpy] = rotAbout([300, chin], rad(A), [300, hipY]);
-  p.rot = Ah ? [rad(Ah), 300, chin, cpx - 300, cpy - chin] : null;
+  p.rot = Ah || headBob ? [rad(Ah), 300, chin, cpx - 300, cpy - chin + headBob] : null;
   hatBehind(p, o, H, 300, hc, light, thick, ow, false);
   const hp = blobPts(300, hc, H);
   p.shadedFill(hp, skin, mul(skin, round ? [0.93, 0.92, 0.94] : SH_HEAD), light, H.a, 0.42, round ? 0.9 : 0.7, 1.32);
@@ -1070,7 +1081,7 @@ export const bodyFront = (p: Pen, o: Outfit, opts: FrontOpts) => {
   }
   const brim = !!o.hat && !HAIRLIKE.has(o.hat ?? "") && o.hat !== "bonnet" && o.hat !== "cap" && o.hat !== "bald";
   // Round heads carry the face a little low, under the hairline, and smaller, as the reference shorts do.
-  if (!back) faceFront(p, 300, hc + (round ? 0.07 * HH : 0), round ? W * 0.86 : W, expr, facing, look, lid, brim, skin, o.moustache, o.build === "stout", o.beard, o.glasses ? o.glassKind ?? "round" : undefined, round, o.mstyle);
+  if (!back) faceFront(p, 300, hc + (round ? 0.07 * HH : 0), round ? W * 0.86 : W, expr, facing, look, lid, brim, skin, o.moustache, o.build === "stout", o.beard, o.glasses ? o.glassKind ?? "round" : undefined, round, o.mstyle, mouthOpen);
   p.rot = null;
 };
 
@@ -1107,7 +1118,7 @@ export const bodySide = (p: Pen, o: Outfit, opts: SideOpts) => {
   const legs: LegS[] = [];
   let hipY = ankY - legLen * 0.995, lean = 0, nearFwd = 0;
   if (mode === "march") {
-    const S = 370 * stride, liftH = Math.max(22, 40 + 70 * (stomp - 1));
+    const S = CARTOON_STRIDE_PX * stride, liftH = Math.max(22, 40 + 70 * (stomp - 1));
     const st = (ph: number) => {
       const c = (((phase + ph) % 1) + 1) % 1;
       if (c < 0.5) { const s = c / 0.5; return { x: S / 2 - S * s, h: 0, stance: true, s }; }

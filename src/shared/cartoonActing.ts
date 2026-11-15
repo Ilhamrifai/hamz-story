@@ -1,4 +1,5 @@
 import type { CartoonActor, CartoonExpression, CartoonShot } from './cartoon'
+import { modeAt, travelWindows } from './cartoonPerformance'
 
 // Squash, stretch and lean on the drawn card, computed from the plan alone: preview and export call the same function
 // with the same time, so they cannot drift. The drawings stay cached because none of this changes the picture itself.
@@ -36,24 +37,23 @@ function impactsOn(a: CartoonActor, shot: CartoonShot): number[] {
 }
 
 export function cartoonActing(a: CartoonActor, shot: CartoonShot, t: number, seed: number): Acting {
-  if (a.mode === 'fall') return { stretch: 1, lean: 0 }
+  if (modeAt(a, t) === 'fall') return { stretch: 1, lean: 0 }
   // Holds never freeze: a slow breath keeps a standing figure alive between beats.
   let stretch = 1 + 0.012 * Math.sin(2 * Math.PI * (t / BREATH_SEC + seed))
   let lean = 0
-  const travels = (a.toX !== a.x || a.toZ !== a.z) && a.moveEnd > a.moveStart
-  if (travels && a.mode !== 'sit') {
-    const before = a.moveStart - t
+  for (const window of travelWindows(a)) {
+    const before = window.start - t
     if (before > 0 && before <= ANTICIPATION_SEC) {
       const u = ease(1 - before / ANTICIPATION_SEC)
       stretch -= 0.07 * u
       lean -= 0.05 * u
     }
-    if (t >= a.moveStart && t <= a.moveEnd) {
-      stretch += 0.05 * spring(t - a.moveStart)
-      lean += 0.07 * ease((t - a.moveStart) / 0.25)
+    if (t >= window.start && t <= window.end) {
+      stretch += 0.05 * spring(t - window.start)
+      lean += 0.07 * ease((t - window.start) / 0.25)
     }
     // Stopping overshoots forward, then settles back to upright.
-    if (t > a.moveEnd) lean += 0.07 * spring(t - a.moveEnd)
+    if (t > window.end) lean += 0.07 * spring(t - window.end)
   }
   for (const at of impactsOn(a, shot)) {
     const u = t - at

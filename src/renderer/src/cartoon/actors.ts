@@ -2,6 +2,8 @@ import * as THREE from 'three'
 import type { CartoonActor, CartoonCharacter, CartoonCrowd, CartoonExpression, CartoonFx, CartoonLight, CartoonPlan, CartoonRegion, CartoonSetting, CartoonShot } from '@shared/cartoon'
 import { propChangeAt } from '@shared/cartoon'
 import { cartoonActing, crowdBreath, hammerStrike, sawStroke } from '@shared/cartoonActing'
+import { actorMotionAt, CARTOON_DRAW_UNIT, CARTOON_STRIDE_METERS, performanceAt } from '@shared/cartoonPerformance'
+import { backgroundStandAt, backgroundWalkAt } from '@shared/cartoonBackground'
 import { CARTOON_FPS, actorAt } from './camera'
 import { CARD_K, blobMaterial, cardShade } from './vendor/cardshade'
 import { NOINK } from './vendor/ink'
@@ -70,7 +72,7 @@ const blank = (() => {
   return new THREE.CanvasTexture(c)
 })()
 /** Metres per design unit: the 1000-unit tall design canvas stands 2.16 m. */
-const SU = 0.00216
+const SU = CARTOON_DRAW_UNIT
 const BODY = (() => {
   const g = new THREE.PlaneGeometry(600 * SU, 1000 * SU)
   g.translate(0, (975 - 500) * SU, 0)
@@ -230,7 +232,8 @@ const OFFICE_FOLK = {
 
 function officeFolk(seed: number, skin: string): Outfit {
   const at = <T,>(list: T[], k: number): T => list[Math.floor(hash(seed, k) * list.length) % list.length]
-  const i = Math.floor(hash(seed, 31) * OFFICE_FOLK.wear.length), hat = at(OFFICE_FOLK.hats, 32)
+  // Neighbours get different silhouettes and clothes, rather than independent draws accidentally cloning a coworker.
+  const i = (seed * 3) % OFFICE_FOLK.wear.length, hat = OFFICE_FOLK.hats[i]
   const woman = hat === 'hijab' || hat === 'bun' || hat === 'longhair'
   return {
     jacket: OFFICE_FOLK.coats[i], pants: woman ? '#3b3f52' : '#2a2c33', boots: '#2a2c33', skin, hat, figure: 'round',
@@ -275,6 +278,10 @@ function faceAt(a: CartoonActor, t: number): CartoonExpression {
 interface Drawing { key: string; w: number; h: number; k: number; x: number; z: number; mirror: boolean; draw: (p: Pen) => void; standing: boolean }
 
 interface Figure {
+  visible?: boolean
+  background?: boolean
+  performance?: ReturnType<typeof performanceAt>
+  gait?: number
   index: number
   outfit: Outfit
   outfitKey: string
@@ -330,22 +337,28 @@ export class Stage {
     const onSide = c < 0.57 && c > -0.57
     // Walking away still shows the face: the source has no back view, and a turned card reads better than none.
     // The side drawing has no hands to carry with, so a carrier always shows the front.
-    const useSide = !f.back && onSide && f.hold === 'none' && f.tilt === 0 && (f.mode === 'walk' || f.mode === 'march' || f.mode === 'stand')
+    const gesture = f.performance
+    const useSide = !f.back && onSide && f.hold === 'none' && f.tilt === 0 && !gesture?.target && !gesture?.mouthOpen && !gesture?.headTilt && (f.mode === 'walk' || f.mode === 'march' || f.mode === 'stand')
     const mirror = useSide && f.dx * right.x + f.dz * right.z < 0
     const light = this.light2D(right, mirror)
     const seed = seedOf(f.index)
     const foreshorten = q(Math.sqrt(Math.max(0, 1 - c * c)), 20)
     const walking = f.moving && (f.mode === 'walk' || f.mode === 'march')
-    const wave = f.mode === 'wave' ? q(Math.sin(f.phase * Math.PI * 4), 8) : undefined
+    const wave = f.mode === 'wave' ? q(Math.sin((gesture?.clock ?? f.phase) * Math.PI * 3) * (gesture?.gesture ?? 1), 8) : undefined
     const frontMode: FrontOpts['mode'] = f.mode === 'sit' ? 'sit' : f.mode === 'fall' ? 'fall' : walking ? (f.mode === 'march' ? 'march' : 'stroll') : 'stand'
     // Quantized so the drawing cache holds a handful of tool positions instead of one per frame.
     const prop: FrontOpts['prop'] = f.mode === 'saw' ? ['saw', q(f.tool, 8)] : f.mode === 'hammer' ? ['hammer', q(f.tool, 8)] : null
+    const attention = gesture?.target ? (gesture.target.x - f.x) * right.x + (gesture.target.z - f.z) * right.z : 0
+    const look = Math.max(-1, Math.min(1, attention / 2 + (gesture?.look ?? 0)))
     const front: FrontOpts = {
-      phase: walking ? q(f.phase, 16) : 0, expr: f.expr, mode: frontMode, blink: f.lid, light, seed, ...(wave !== undefined ? { wave } : {}), ...(prop ? { prop } : {}),
+      phase: walking ? q(f.phase, 64) : 0, lift: 60 * (f.gait ?? 1), expr: f.expr, mode: frontMode, blink: f.lid, light, seed, ...(wave !== undefined ? { wave } : {}), ...(prop ? { prop } : {}),
+      look: q(look, 8), headTilt: q(gesture?.headTilt ?? 0, 0.5), headBob: q(gesture?.headBob ?? 0, 0.5),
+      mouthOpen: q(gesture?.mouthOpen ?? 0, 4), ...(gesture?.working ? { typing: q(gesture.typing, 4) } : {}),
+      pointAmount: q(gesture?.gesture ?? 1, 4), pointSide: attention < -0.1 ? -1 : 1,
       // Steps of 5 degrees keep the drawing cache small; nobody reads a 2-degree difference.
       ...(f.tilt ? { tilt: Math.round(f.tilt / 5) * 5 } : {}), ...(f.mode === 'point' ? { point: true } : {}), ...(f.hold !== 'none' ? { carry: f.hold } : {}), ...(f.back ? { back: true } : {})
     }
-    const side: SideOpts = { phase: walking ? q(f.phase, 16) : 0, expr: f.expr, mode: walking ? 'march' : 'stand', blink: f.lid, stride: foreshorten, stomp: 1, light, seed }
+    const side: SideOpts = { phase: walking ? q(f.phase, 64) : 0, expr: f.expr, mode: walking ? 'march' : 'stand', blink: f.lid, stride: foreshorten, stomp: f.gait ?? 1, light, seed }
     return {
       key: useSide ? `S|${f.outfitKey}|${JSON.stringify(side)}` : `F|${f.outfitKey}|${JSON.stringify(front)}`,
       w, h, k, x: f.x, z: f.z, mirror,
@@ -364,16 +377,16 @@ export class Stage {
       const change = a.outfit && a.outfit !== 'same' ? a.outfit : ''
       const outfit: Outfit = change ? { ...own, wear: change === 'plain' ? undefined : change, ...(change === 'gamis' || change === 'daster' ? { dress: own.dress ?? own.jacket } : {}) } : own
       const index = this.plan.cast.findIndex((c) => c.id === a.id)
-      const at = actorAt(a, t)
-      const moving = (a.toX !== a.x || a.toZ !== a.z) && t >= a.moveStart && t <= a.moveEnd
+      const at = actorMotionAt(a, t)
+      const performance = performanceAt(a, shot, this.plan, t)
       const heading = (a.facing * Math.PI) / 180
       const dx = a.toX !== a.x || a.toZ !== a.z ? a.toX - a.x : Math.sin(heading)
       const dz = a.toX !== a.x || a.toZ !== a.z ? a.toZ - a.z : Math.cos(heading)
       const swaps = a.faces.slice(1).map((f) => f.at)
       out.push({
-        index, outfit, outfitKey: change ? `${a.id}~${change}` : a.id, x: at.x, z: at.z, dx, dz, moving: moving || a.mode === 'march', mode: a.mode,
-        expr: faceAt(a, t), lid: lidAt(t, index, swaps), phase: ((t * 0.9) % 1 + 1) % 1,
-        tool: a.mode === 'saw' ? sawStroke(t, shot.start) : a.mode === 'hammer' ? hammerStrike(t, shot.start) : 0,
+        index, outfit, outfitKey: change ? `${a.id}~${change}` : a.id, x: at.x, z: at.z, dx, dz, moving: at.moving, mode: performance.mode, background: a.role === 'background',
+        expr: faceAt(a, t), lid: lidAt(t, index, swaps), phase: at.phase, gait: at.gait, performance,
+        tool: performance.mode === 'saw' ? sawStroke(performance.clock, 0) : performance.mode === 'hammer' ? hammerStrike(performance.clock, 0) : 0,
         tilt: a.tilt ?? 0, hold: a.hold ?? 'none', back: !!shot.over && a.id === shot.over,
         ...cartoonActing(a, shot, t, hash(index + 7, 5))
       })
@@ -390,27 +403,25 @@ export class Stage {
     // Everyday-look walkers pass across the picture behind the lead, as people do in an office, instead of stepping in
     // place; they go both ways and wrap round well outside the frame.
     const across = roundSkin && crowd.mode === 'walk'
-    const rad = (shot.angle * Math.PI) / 180, ax = Math.cos(rad), az = -Math.sin(rad)
     return Array.from({ length: crowd.count }, (_, i) => {
-      const seed = n * 100 + i + 40
+      const seed = n * 31 + i + 40
       const a = hash(seed, 1) * Math.PI * 2, d = Math.sqrt(hash(seed, 2)) * crowd.radius
       if (across) {
-        const way = i % 2 ? 1 : -1, span = crowd.radius * 2 + 8
-        const s = ((hash(seed, 5) * span + way * 1.1 * t) % span + span) % span - span / 2
-        const lane = (hash(seed, 6) - 0.5) * 1.6
-        const x = crowd.x + ax * s - az * lane, z = crowd.z + az * s + ax * lane
+        const at = backgroundWalkAt(crowd, seed, t, shot, this.plan)
         const outfit = officeFolk(seed, roundSkin)
         return {
-          index: seed, outfit, outfitKey: `rfolk${setting}${seed}`, x, z, dx: ax * way, dz: az * way, moving: true, mode: crowd.mode,
-          expr: crowd.expr, lid: lidAt(t, seed, []), phase: ((t * 0.9 + hash(seed, 3)) % 1 + 1) % 1,
+          index: seed, outfit, outfitKey: `rfolk${setting}${seed}`, ...at, mode: crowd.mode, background: true,
+          expr: crowd.expr, lid: lidAt(t, seed, []),
           tool: 0, tilt: 0, hold: 'none' as const, stretch: crowdBreath(t, hash(seed, 4)), lean: 0, back: false
         }
       }
       const outfit = roundSkin ? (['office', 'lobby', 'meeting', 'bossroom', 'pantry', 'parking'].includes(setting ?? '') ? officeFolk(seed, roundSkin) : { ...folk(seed, region), figure: 'round' as const, skin: roundSkin }) : folk(seed, region)
       return {
         index: seed, outfit, outfitKey: roundSkin ? `rfolk${setting}${seed}` : region === 'european' ? `folk${seed % 12}` : `folk${region}${seed}`,
-        x: crowd.x + Math.cos(a) * d, z: crowd.z + Math.sin(a) * d, dx: 0, dz: 1, moving: crowd.mode === 'march' || crowd.mode === 'walk', mode: crowd.mode,
-        expr: crowd.expr, lid: lidAt(t, seed, []), phase: ((t * 0.9 + hash(seed, 3)) % 1 + 1) % 1,
+        x: crowd.x + Math.cos(a) * d, z: crowd.z + Math.sin(a) * d,
+        ...(roundSkin ? backgroundStandAt(crowd, seed, shot, this.plan) : {}), background: true,
+        dx: 0, dz: 1, moving: crowd.mode === 'march' || crowd.mode === 'walk', mode: crowd.mode,
+        expr: crowd.expr, lid: lidAt(t, seed, []), phase: ((t * 1.1 / CARTOON_STRIDE_METERS + hash(seed, 3)) % 1 + 1) % 1,
         tool: 0, tilt: 0, hold: 'none', stretch: crowdBreath(t, hash(seed, 4)), lean: 0, back: false
       }
     })
@@ -508,6 +519,13 @@ export class Stage {
     let used = 0
     let fxUsed = this.trails(shot, t, cam, this.fx(shot, t, cam))
     for (const figure of figures) {
+      if (figure.visible === false) continue
+      if (figure.background && figures.some((lead) => {
+        if (lead.background) return false
+        const dx = lead.x - cam.position.x, dz = lead.z - cam.position.z, length = Math.hypot(dx, dz) || 1
+        const ex = figure.x - cam.position.x, ez = figure.z - cam.position.z, along = (ex * dx + ez * dz) / length
+        return along > 0 && along < length && Math.abs(ex * dz - ez * dx) / length < 0.75
+      })) continue
       const drawing = this.drawing(figure, cam.position, right)
       const actor = this.actor(used++)
       actor.request = this.pool.request(drawing.key, drawing.w, drawing.h, drawing.k, drawing.draw)

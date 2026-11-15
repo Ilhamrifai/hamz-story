@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import type { CartoonPropKind, CartoonSetting } from '@shared/cartoon'
+import { MEETING_SEATS, OFFICE_CUBICLES } from '@shared/cartoonBackground'
 import { Batch, V, boxGeo, inTheWay, lam } from './vendor/build'
 import { NOINK } from './vendor/ink'
 import { ctex, rep, rng } from './vendor/paint'
@@ -247,8 +248,7 @@ export function officeInterior(b: Batch, root: THREE.Group, setting: CartoonSett
     panel(root, 'office_window', 14, 2.2, SKYLINE(false), V(x1 - 0.08, 1.75, -1.5), -Math.PI / 2, 1024)
     for (let z = -8.5; z < 6; z += 2.4) wall(b, V(x1 - 0.12, 0.6, z), V(x1 - 0.04, 2.9, z + 0.12), flat('#3a3f4a'))
     // Rows of cubicles behind the action, a few desks at the sides, plants and a water dispenser.
-    for (let x = -7.5; x <= 7.5; x += 2.2) if (Math.abs(x) > 1.6) { if (clearOf(x, -6.4, 1)) kit('cubicle', x, -6.4, 0); }
-    for (const [x, z, yaw] of [[-6.6, -2, 90], [-6.6, 0.6, 90], [6.4, -2, -90], [6.4, 0.6, -90]] as const) if (clearOf(x, z, 1)) kit('cubicle', x, z, yaw)
+    for (const [x, z, yaw] of OFFICE_CUBICLES) if (clearOf(x, z, 1)) kit('cubicle', x, z, yaw)
     for (const [x, z] of [[-8.2, -9], [8.2, 4.5], [-8.2, 3.5], [3.8, -9.2]] as const) if (clearOf(x, z, 0.5)) kit('plant', x, z, 0, 0.8 + r() * 0.4)
     if (clearOf(-1, -9.3, 0.4)) kit('dispenser', -0.8, -9.4, 0)
     return true
@@ -282,7 +282,7 @@ export function officeInterior(b: Batch, root: THREE.Group, setting: CartoonSett
     for (let z = -6.5; z < 5; z += 2) wall(b, V(x1 - 0.12, 0, z), V(x1 - 0.04, h, z + 0.1), flat('#2a2d38'))
     panel(root, 'meeting_clock', 0.55, 0.55, CLOCK, V(-4.2, 2.4, z0 + 0.1), 0, 128)
     if (clearOf(0, -3.6, 1.2)) kit('meetingtable', 0, -3.6, 0)
-    for (const x of [-3, -1.5, 0, 1.5, 3]) if (clearOf(x, -4.6, 0.4)) kit('officechair', x, -4.6, 0)
+    for (const x of MEETING_SEATS) if (clearOf(x, -4.6, 0.4)) kit('officechair', x, -4.6, 0)
     // Two pendant lamps over the table.
     for (const x of [-1.8, 1.8]) {
       if (inTheWay(x - 0.5, x + 0.5, 2.2, h, -4.1, -3.1, true)) continue

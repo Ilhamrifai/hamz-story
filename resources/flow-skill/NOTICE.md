@@ -11,7 +11,7 @@ Bang Story includes only the Python runtime, with local security changes:
 - Chrome sandbox enabled; Safe Browsing is not disabled; browser recordings disabled.
 - No automatic resubmission; visible credit quote required and checked against the configured limit.
 - Ambiguous reference selection and treating image results as videos are refused.
-- Dependency versions and Windows x64 wheel hashes pinned in requirements-win.lock.
+- Dependency versions and Windows x64/macOS wheel hashes pinned in requirements-win.lock and requirements-mac.lock.
 - Navigation pins the UI language with an Indonesian home-button fallback; composer controls and price quotes must be visible.
 - The agent panel is closed and Agent mode disabled before configuration; submission refuses a remaining agent composer.
 - Model names match exactly; Nano Banana 2.1 is supported. Fixed video settings are verified against the visible summary.

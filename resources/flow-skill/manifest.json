@@ -18,7 +18,8 @@
     "google_flow_skill/__init__.py": "3d5d88f9a948239f7d8fc532c8e470b425a1bbeb6229491802bf097c4a75203d",
     "google_flow_skill/__main__.py": "249f635c1289ae8f42cfd9e8bbc70533d994391f481ed977e5e969f9bbb04b4d",
     "LICENSE": "200a42e61e2ba00ed6bbc71617a84943b287212327f2b8d46016aae9daac0a31",
-    "NOTICE.md": "df32ad316dc9de2fd09e7719eecfee423c80b8fd64a9cd96c4c0fabaf9323327",
-    "requirements-win.lock": "42ceebcf088f0b3873f9b4831d6f7dd5fd702a11c8fae2e20050ebc078619c4a"
+    "NOTICE.md": "7996df48ebf2539e30599539dcd900e9342c74cd2cae6877b74c7909d29bbbd9",
+    "requirements-win.lock": "42ceebcf088f0b3873f9b4831d6f7dd5fd702a11c8fae2e20050ebc078619c4a",
+    "requirements-mac.lock": "596cabc3ab9170238ea6759f130dfe95f1ee2c5fb240abc4d26e48fd7b5cd3ae"
   }
 }

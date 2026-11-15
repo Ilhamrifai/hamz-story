@@ -26,6 +26,10 @@ Electron 44 mengunduh programnya saat pertama dipakai. Kalau `node_modules/elect
 |---|---|
 | `npm run dev` | mode pengembangan dengan hot reload renderer (main/preload dibuild ulang saat berubah) |
 | `npm run typecheck` | TypeScript untuk main+preload+shared (`tsconfig.node.json`) dan renderer+shared (`tsconfig.web.json`) |
+| `node scripts/check-cartoon-performance.cjs` | aksi berurutan, perhatian/pembicara, validasi draf, retime, timing kata asli, langkah/bunyi, ekstra kantor, framing dua tokoh dan kontrak penyusun dengan AI tiruan |
+| `node scripts/check-cartoon-performance-ui.cjs` | setelah build: render kartun 1080p/30 fps dengan GPU asli, pratinjau 1180×720, daftar aksi per tokoh, ekspor komposisi dan seed/ekspor demo biasa; data sementara, tanpa API |
+| `node scripts/check-upscaler.cjs` | paket macOS Intel/Apple Silicon dan Windows x64, checksum, resume/batal, kelengkapan model, antrean GPU dan cache atomik; tanpa jaringan |
+| `UPSCALER_TEST_ZIP=/path/paket-resmi.zip node scripts/check-upscaler-ui.cjs` | setelah build: pemasangan ZIP resmi terverifikasi melalui Electron/IPC, UI 1180×720, pertajam ilustrasi 2× dan ekspor MP4; GPU asli, data sementara |
 | `node scripts/check-audio-mix.cjs` | regresi offline envelope pratinjau vs sampel FFmpeg, trim/sumber, overlap, Shorts dan render efek dalam kelompok/jendela; tanpa API |
 | `node scripts/check-audio-editor.cjs` | setelah build: dev harness Electron 1180×720 dengan dialog native tiruan, impor/geser/trim/split/hapus efek, persistensi, duplikasi dan ekspor MP4; data sementara |
 | `node scripts/check-transition-sound.cjs` | jadwal whoosh antarklip, durasi, mute, edit/hapus, deduplikasi, perpustakaan dan cadangan sintetis; tanpa API |
@@ -37,6 +41,8 @@ Electron 44 mengunduh programnya saat pertama dipakai. Kalau `node_modules/elect
 | `node scripts/check-claude.cjs` | regresi offline autentikasi Anthropic, daftar model, JSON terstruktur, streaming, fallback, dan pembatalan |
 | `node scripts/check-image-access.cjs` | regresi offline izin akun gambar, penolakan Free, pembungkus 5xx, jumlah permintaan, fallback model dan batas tes koneksi; tanpa akun/kredit |
 | `node scripts/check-image-access-ui.cjs` | setelah build: Electron/IPC dengan 403 tiruan, pesan tes koneksi, toast solusi, pelestarian gambar lama, dan satu permintaan generasi; data sementara |
+| `node scripts/check-flow-runtime.cjs` | installer Flow Windows x64/macOS Intel/Apple Silicon dengan Python tiruan: pencarian Python, jalur venv/lock, kegagalan pip/doctor dan platform yang tidak didukung; tanpa jaringan |
+| `node scripts/check-flow-runtime-ui.cjs` | setelah build, dengan `FLOW_INSTALL_PYTHON` menunjuk CPython tepercaya: pemasangan venv/pip asli lewat tombol Electron, progres, reset Python khusus, doctor dan arahan login; memakai PyPI dan data sementara, tanpa akun/kredit |
 | `node scripts/check-animation.cjs` | regresi offline rekomendasi ide tanpa render, durasi animasi, deduplikasi job, hasil basi, pembatalan, dan pemasangan per gambar |
 | `node scripts/check-animation.cjs --render` | ditambah render Electron/FFmpeg sungguhan, pemeriksaan MP4 landscape/portrait, frame bergerak, serta penghentian kode macet |
 | `node scripts/check-research.cjs --live` | ditambah pembacaan API publikasi dan halaman NOAA; tanpa panggilan AI atau data pengguna |

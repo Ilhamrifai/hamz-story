@@ -17,6 +17,7 @@ import { CRITIC_HEADING, CRITIC_RUBRICS, critiqueForPlanner, withCritique, type 
 import { STORY_PRESET_INFO, autoCamera, cameraHints, directPlan, presetReason, type StorySpan } from '@shared/cinematic'
 import { LANGUAGES } from '@shared/models'
 import { cartoonSoundCues } from '@shared/motionSound'
+import { alignPerformanceWords, CARTOON_PERFORMANCE_RULES } from '@shared/cartoonPerformance'
 import { visualSourceOf } from '@shared/script'
 import type { Clip, Job, Project } from '@shared/types'
 import { animationContext } from './animation'
@@ -238,7 +239,7 @@ const PLAN_RULES = [
   'Gags: the frame where a gag lands stays clean, with the prop and the face both visible and no puff or splash covering either. Then hold the camera on the reacting face for 0.4 to 0.8 seconds before the next shot: the reaction is where the laugh is.',
   'The prop a character uses sits in their hands or within 1 m of them, never far away on the ground, and is big enough to read as itself on a phone. Show the noun or verb of each narration sentence on screen, big, at the moment it is spoken.',
   'Faces carry the story: prefer full and medium shots at eye level so both eyes read. In a vertical frame a wide shot lasts about 1 second at most, and an aerial shot never carries a character beat. Keep the camera calm; variety comes from where you cut, not from constant motion.',
-  'Give every sentence a reaction: a new expression, a walk or a turn. Characters never stand still with the same face for more than about 2 seconds.',
+  'Every sentence has a readable visual beat: an expression, an action, a prop or an attentive listener. A quiet held reaction can carry a sentence; do not add arbitrary movement to fill time.',
   'Attitude: tilt leans a character\'s upper body in degrees, positive to the right of the picture: 8 to 15 for smugness, leaning in, sneaking or pointing, used on the one character a beat is about and only in that shot. Everyone else, and anyone calm, working or walking, stays at 0. Mode "point" stretches the right arm out toward something. hold puts a cane, moneybag, suitcase, lantern, paper, cup, phone, laptop, folder, envelope (a brown office envelope), documents (a stack of files), clipboard, briefcase (a slim work bag), tumbler or lunchbox in a hand: use it whenever the narration involves money, travel, a document, a drink, a phone, work, lunch or the dark, and keep the same hold in later shots while they still carry it.',
   'Work actions: mode "saw" puts a hacksaw in both hands at waist height, sawing back and forth for the whole shot; mode "hammer" swings a hammer. The engine draws the tool, so never build a saw or hammer as a prop. The saw blade sits about 0.8 m above the ground, so a cut part (a rail, a beam end, a plank) must be at that height right in front of the worker\'s hands. Place the worker directly beside the thing being cut or struck, facing the camera side, with nothing between them and the camera, and frame them medium or full so the tool and face both read.',
   'sceneOrder tells where this scene sits in the video. On the last scene, end on the same set, framing and expressions as the opening of the first scene when the story allows, so a replay loops.',
@@ -293,13 +294,14 @@ export async function planCartoon(clipId: string, direction: string, shotId: str
       name: 'cartoon_scene',
       maxOutputTokens: 16_384,
       schema: CARTOON_PLAN_SCHEMA,
-      system: `${classic ? `${PLAN_RULES}\n${CARTOON_CLASSIC_RULES}` : daily ? `${PLAN_RULES}\n${CARTOON_DAILY_RULES}` : PLAN_RULES}\n${CRITIC_AWARE}`,
+      system: `${classic ? `${PLAN_RULES}\n${CARTOON_CLASSIC_RULES}` : daily ? `${PLAN_RULES}\n${CARTOON_DAILY_RULES}` : PLAN_RULES}\n${CARTOON_PERFORMANCE_RULES}\n${CRITIC_AWARE}`,
       prompt: JSON.stringify({
         videoTopic: project.synopsis,
         sceneTitle: clip.title,
         story: clip.story,
         narration: source.narration,
         narrationCues: source.cues,
+        performanceWords: source.performanceWords,
         cameraHints: cameraHints(source.cues.cues, sceneOrder, span),
         storyPreset: preset ? { name: preset.label, rules: preset.rules, steps: preset.steps.map((s, i) => ({ step: i + 1, shot: s.name, framing: s.framing, move: s.move, view: s.view, roll: s.roll ?? 0, transition: s.transition ?? '' })) } : null,
         storyProgress: { from: Number(span.from.toFixed(2)), to: Number(span.to.toFixed(2)) },
@@ -324,7 +326,7 @@ export async function planCartoon(clipId: string, direction: string, shotId: str
         ...(roster.places.length ? { placeRule: `Use only these settings: ${roster.places.join(', ')}. Pick the one that fits each moment of the narration. When a place has an around note, dress that set with props that show it (desk, bookshelf, plant, screen, sign or banner with the short text it names, or a custom prop built from parts) so the place looks like the user described.` } : {})
       })
     })
-    const read = readCartoonPlan(answer, source.durationMs / 1000)
+    const read = alignPerformanceWords(readCartoonPlan(answer, source.durationMs / 1000), source.performanceWords)
     // A set the model put somewhere the user did not allow moves to the first allowed place.
     const allowed = roster.places
     const placed = allowed.length ? { ...read, sets: read.sets.map((s) => (allowed.includes(s.setting) ? s : { ...s, setting: allowed[0] })) } : read

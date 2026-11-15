@@ -41,7 +41,7 @@ async function main() {
       if (fake && argv.some(a => a.endsWith('bridge.py'))) {
         const child = new EventEmitter()
         child.pid = 987654321
-        child.kill = () => { killed = true; return true }
+        child.kill = () => { killed = true; if (process.platform !== 'win32') setImmediate(() => pending()); return true }
         child.stdin = new EventEmitter()
         child.stdin.end = input => {
           capture = { request: JSON.parse(input), env: options.env, argv, options }
@@ -77,11 +77,15 @@ async function main() {
     assert.equal((await service.skillStatus()).state, 'missing')
     if (process.argv.includes('--install')) {
       console.log('Installing pinned dependencies in isolated test data...')
+      settings.gflowPython = process.env.FLOW_INSTALL_PYTHON || ''
       await service.installSkill()
+      settings.gflowPython = ''
       assert.equal((await service.skillStatus()).state, 'signedOut')
       console.log('Real venv installation, dependency doctor and unsigned profile checks passed.')
     }
-    settings.gflowPython = process.env.FLOW_TEST_PYTHON || processTools.execFileSync('python', ['-I', '-c', 'import sys;print(sys.executable)'], { encoding: 'utf8' }).trim()
+    settings.gflowPython = process.env.FLOW_TEST_PYTHON || (process.argv.includes('--install')
+      ? path.join(global.__flowCheckData, 'tools/flow-skill/runtime', process.platform === 'win32' ? 'Scripts/python.exe' : 'bin/python')
+      : processTools.execFileSync(process.platform === 'win32' ? 'python' : 'python3', ['-I', '-c', 'import sys;print(sys.executable)'], { encoding: 'utf8' }).trim())
     assert.equal((await service.skillStatus()).state, 'signedOut')
     const ffmpeg = require('ffmpeg-static')
     processTools.execFileSync(ffmpeg, ['-hide_banner', '-loglevel', 'error', '-f', 'lavfi', '-i', 'color=c=blue:s=320x180:r=24:d=1', '-c:v', 'libx264', fixture])

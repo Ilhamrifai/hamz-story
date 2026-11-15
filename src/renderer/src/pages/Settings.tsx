@@ -681,6 +681,7 @@ function GflowCard({ settings, onSettings }: { settings: AppSettings; onSettings
             </Field>
           </div>
           <p className="text-[13px] leading-relaxed text-ink-2">Runtime bawaan dikunci ke kode yang diaudit. Sesi disimpan di profil Chrome khusus; tidak ada salinan cookie JSON atau rekaman browser. Gunakan profil ini hanya untuk Flow.</p>
+          <p className="text-[13px] leading-relaxed text-muted">Siapkan Python 3.10–3.14 dan Google Chrome di komputer kamu, lalu klik Siapkan runtime. Mendukung Windows x64 serta macOS Intel dan Apple Silicon.</p>
         </>
       )}
       {status && <p className={cx('text-[13px] leading-relaxed', status.state === 'ready' ? 'text-ok-ink' : 'text-sun-ink')}>
