@@ -17,14 +17,15 @@ import {
 } from '@shared/captions'
 import { cameraAt, cameraCss, cropCss, transitionSecOf } from '@shared/motion'
 import { animationPoster } from '@shared/animation'
-import { anchorOffset, contrastColor, overlayVisible, sceneLabelOverlays, textEffects } from '@shared/overlays'
+import { gameplayBackground, gameplayFocus, gameplaySourceSec } from '@shared/gameplay'
+import { anchorOffset, contrastColor, overlayPop, overlayVisible, sceneLabelOverlays, textEffects } from '@shared/overlays'
 import type { AspectRatio, Asset, EditorSettings, Overlay } from '@shared/types'
 import { IconButton, cx } from '../../../components/ui'
 import { timecode } from '../../../lib/format'
 import { shotStyles } from '../../../lib/shots'
 import { useProject } from '../../../store/project'
 import { saveShots } from '../ClipShots'
-import { auditionWindow, itemAt, updateOverlay, useAudition, useOverlayUi, usePlayback, useTransitionSoundAudition, type TimelineItem } from './engine'
+import { auditionWindow, itemAt, updateOverlay, useAudition, useOverlayUi, useOverlays, usePlayback, useTransitionSoundAudition, type TimelineItem } from './engine'
 import { transitionStyles } from './transitionStyle'
 
 function hexA(hex: string, a: number): string {
@@ -90,7 +91,17 @@ function Shots({ item, local, playing }: { item: TimelineItem; local: number; pl
   )
 }
 
-function Frame({ item, local, playing, style }: { item: TimelineItem; local: number; playing: boolean; style?: CSSProperties }) {
+/** The gameplay recording behind a Roblox Story, at the same second of the recording the export shows. */
+function GameplayLayer({ editor, assets, t, playing }: { editor: EditorSettings; assets: Record<string, Asset>; t: number; playing: boolean }) {
+  const ref = useRef<HTMLVideoElement>(null)
+  const bg = gameplayBackground(editor)
+  const asset = bg ? assets[bg.assetId] : undefined
+  useVideoSync(ref, bg && asset ? gameplaySourceSec(bg, asset.durationMs, t) : 0, playing && !!asset)
+  if (!bg || !asset) return <div className="absolute inset-0 flex items-center justify-center bg-sand p-6 text-center text-sm text-muted">Pilih rekaman gameplay di tab Latar</div>
+  return <video ref={ref} src={asset.url} muted playsInline preload="auto" className="absolute inset-0 size-full object-cover" style={{ objectPosition: cropCss(gameplayFocus(bg)) }} />
+}
+
+function Frame({ item, local, playing, style, gameplay = false }: { item: TimelineItem; local: number; playing: boolean; style?: CSSProperties; gameplay?: boolean }) {
   const video = useRef<HTMLVideoElement>(null)
   // One AI video for the whole clip; with further pictures the video is picture 1 of Shots instead.
   const useVideo = item.clip.motionType === 'video' && !!item.video && item.shots.length === 0
@@ -100,6 +111,9 @@ function Frame({ item, local, playing, style }: { item: TimelineItem; local: num
   const own = item.clip.durationMs / 1000
   const p = Math.min(1, local / own)
   const videoCam = cameraAt(item.clip.videoCamera ?? 'static', item.clip.videoStrength ?? 'halus', p, local)
+  // In a Roblox Story a clip without its own picture lets the gameplay underneath show through.
+  const seeThrough = gameplay && !useVideo && item.shots.length === 0
+  if (seeThrough) return <div data-clip={item.clip.id} className="absolute inset-0" style={style} />
   return (
     <div data-clip={item.clip.id} className="absolute inset-0 overflow-hidden bg-sand" style={style}>
       {useVideo ? (
@@ -321,7 +335,7 @@ const clamp01 = (v: number): number => Math.min(1, Math.max(0, v))
  * One logo or text drawn over the preview at the same spot the export uses. While the Overlay tab is open
  * it can be picked and dragged; otherwise it ignores the mouse so clicks still play and pause.
  */
-function OverlayItem({ o, asset, box, editable }: { o: Overlay; asset: Asset | null; box: { w: number; h: number }; editable: boolean }) {
+function OverlayItem({ o, asset, box, editable, t = 0 }: { o: Overlay; asset: Asset | null; box: { w: number; h: number }; editable: boolean; t?: number }) {
   const selected = useOverlayUi((s) => s.selectedId === o.id)
   const select = useOverlayUi((s) => s.select)
   const drag = useRef<{ px: number; py: number; x: number; y: number } | null>(null)
@@ -360,8 +374,10 @@ function OverlayItem({ o, asset, box, editable }: { o: Overlay; asset: Asset | n
 
   if (o.kind === 'image') {
     if (!asset) return null
+    // A popping picture rises into place and fades in, on the curve the export uses (shared/overlays overlayPop).
+    const pop = overlayPop(o, t)
     return (
-      <div {...handlers} className={cx('select-none', ring)} style={{ ...place, width: o.width * box.w, opacity: o.opacity }}>
+      <div {...handlers} className={cx('select-none', ring)} style={{ ...place, top: `calc(${o.y * 100}% + ${pop.dy * box.h}px)`, width: o.width * box.w, opacity: o.opacity * pop.alpha }}>
         <img src={asset.url} alt="" draggable={false} className="block w-full" />
       </div>
     )
@@ -467,7 +483,9 @@ export function Player({
   const inTransition = !!prev && trSec > 0 && local < trSec
   const fx = inTransition && prevClip ? transitionStyles(prevClip.transition, local / trSec) : null
 
-  const shown = (editor.overlays ?? []).filter((o) => overlayVisible(o, viewT, total))
+  const gameplay = !!editor.gameplay
+  const resolved = useOverlays()
+  const shown = resolved.filter((o) => overlayVisible(o, viewT, total))
   // Scene labels come from the clips' titles, so they are drawn like overlay text but cannot be dragged.
   const labels = useMemo(
     () => (editor.sceneLabels ? sceneLabelOverlays(items.map((it) => ({ clipId: it.clip.id, title: it.clip.title, start: it.start, end: it.end })), ratio) : []),
@@ -496,17 +514,19 @@ export function Player({
           and the clip just played stays at its last frame for the transition.
         */}
         <div className="absolute inset-0 isolate">
+          {gameplay && <GameplayLayer editor={editor} assets={assets} t={viewT} playing={viewPlaying} />}
           {prev && (
             <Frame
               key={prev.clip.id}
+              gameplay={gameplay}
               item={prev}
               local={prev.end - prev.start}
               playing={false}
               style={fx ? { ...fx.prev, zIndex: 2 } : { opacity: 0, zIndex: 0 }}
             />
           )}
-          {cur && <Frame key={cur.clip.id} item={cur} local={local} playing={viewPlaying} style={{ ...fx?.cur, zIndex: 1 }} />}
-          {next && <Frame key={next.clip.id} item={next} local={0} playing={false} style={{ opacity: 0, zIndex: 0 }} />}
+          {cur && <Frame key={cur.clip.id} gameplay={gameplay} item={cur} local={local} playing={viewPlaying} style={{ ...fx?.cur, zIndex: 1 }} />}
+          {next && <Frame key={next.clip.id} gameplay={gameplay} item={next} local={0} playing={false} style={{ opacity: 0, zIndex: 0 }} />}
           {fx?.veil && <div className="pointer-events-none absolute inset-0" style={{ ...fx.veil, zIndex: 3 }} />}
         </div>
         {editCrop && cur && !audition && <CropDrag item={cur} local={local} box={box} onClick={toggle} />}
@@ -514,7 +534,7 @@ export function Player({
         {shown
           .filter((o) => o.kind === 'image')
           .map((o) => (
-            <OverlayItem key={o.id} o={o} asset={o.kind === 'image' ? (assets[o.assetId] ?? null) : null} box={box} editable={editOverlays} />
+            <OverlayItem key={o.id} o={o} asset={o.kind === 'image' ? (assets[o.assetId] ?? null) : null} box={box} editable={editOverlays} t={viewT} />
           ))}
         <Caption chunks={chunks} t={viewT} editor={editor} width={box.w} height={box.h} editable={editCaption && !audition} />
         {editCaption && !audition && (

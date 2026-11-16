@@ -16,6 +16,7 @@ import {
   useAudition,
   useCaptionUi,
   useOverlayUi,
+  useOverlays,
   usePlayback,
   usePlaybackEngine,
   useSoundEffectUi,
@@ -24,6 +25,7 @@ import {
   type TimelineItem
 } from './editor/engine'
 import { INSPECTOR_TABS, Inspector, type InspectorTab } from './editor/Inspector'
+import { gameplayBackground } from '@shared/gameplay'
 import { Player } from './editor/Player'
 import { Timeline, overlayLanes, type TimelinePick, type TimelineSelection } from './editor/Timeline'
 
@@ -31,7 +33,8 @@ export function EditorStep() {
   const { project, assets, selectedClipId, select, clips, updateClip, updateEditor, removeClip, flush, load } = useProject()
   const { toast } = useApp()
   const { items, total, chunks } = useTimeline()
-  const [tab, setTab] = useState<InspectorTab>('klip')
+  // A Roblox Story opens on its gameplay background, which every clip shows.
+  const [tab, setTab] = useState<InspectorTab>(project?.editor.gameplay ? 'latar' : 'klip')
   /** The clip whose transition into the next clip the Transisi panel shows. */
   const [transitionId, setTransitionId] = useState<string | null>(null)
   const selectedOverlayId = useOverlayUi((s) => s.selectedId)
@@ -69,6 +72,12 @@ export function EditorStep() {
     () => items.map((it) => (it.audio && fxUrls[it.audio.id] ? { ...it, audio: { ...it.audio, url: fxUrls[it.audio.id] } } : it)),
     [items, fxUrls]
   )
+  const bgSetting = project ? gameplayBackground(project.editor) : null
+  const bgAsset = bgSetting ? assets[bgSetting.assetId] : undefined
+  const gameplayBed = useMemo(
+    () => (bgSetting && bgAsset?.meta.hasAudio === true ? { url: bgAsset.url, db: bgSetting.volumeDb, inMs: bgSetting.inMs, durationMs: bgAsset.durationMs } : null),
+    [bgSetting?.volumeDb, bgSetting?.inMs, bgAsset?.url, bgAsset?.durationMs, bgAsset?.meta.hasAudio]
+  )
   usePlaybackEngine(
     playItems,
     total,
@@ -78,7 +87,8 @@ export function EditorStep() {
     project?.editor.voiceVolumeDb ?? 0,
     musicRange,
     musicFades(project?.editor ?? {}, musicRange ? musicRange.endSec - musicRange.startSec : 0),
-    effects
+    effects,
+    gameplayBed
   )
 
   // Keyboard actions use the latest handlers, which are set on every render below.
@@ -121,7 +131,7 @@ export function EditorStep() {
   // ... and when the panel switches to something else. Cleanup runs before the next panel starts its own loop.
   useEffect(() => () => useAudition.getState().stop(), [tab, selectedClipId, transitionId])
 
-  const overlays = project?.editor.overlays ?? []
+  const overlays = useOverlays()
   /** What "Potong" cuts at the playhead: the selected overlay when the playhead is inside it, else the clip there. */
   const splitTarget = (t: number): { kind: 'overlay'; id: string } | { kind: 'effect'; id: string } | { kind: 'clip'; item: TimelineItem } | null => {
     // A motion sound is one short event: the cut goes to the clip under it.
@@ -143,7 +153,7 @@ export function EditorStep() {
   const sel = selIndex >= 0 ? clips[selIndex] : null
 
   // Every extra overlay row makes the timeline taller, up to about half the window.
-  const timelineHeight = 368 + (Math.max(1, overlayLanes(project.editor.overlays ?? [], total).length) - 1
+  const timelineHeight = 368 + (Math.max(1, overlayLanes(overlays, total).length) - 1
     + Math.max(0, soundEffectLanes(allEffects, assets, total).length - 1)) * 38
 
   // The timeline marks whatever the open panel is editing, so only one thing ever looks selected.
@@ -178,7 +188,8 @@ export function EditorStep() {
       const at = Math.round(t * 100) / 100
       const second = crypto.randomUUID()
       updateEditor({
-        overlays: overlays.flatMap((o) => (o.id === target.id ? [{ ...o, end: at }, { ...o, id: second, start: at }] : [o]))
+        // Both halves lose their sentence pin: each now has its own place in time.
+        overlays: overlays.flatMap((o) => (o.id === target.id ? [{ ...o, end: at, cue: undefined }, { ...o, id: second, start: at, cue: undefined }] : [o]))
       })
       selectOverlay(second)
       return
@@ -262,7 +273,7 @@ export function EditorStep() {
     <div className="grid h-full grid-cols-[minmax(0,1fr)]" style={{ gridTemplateRows: `minmax(0,1fr) min(${timelineHeight}px, 46vh)` }}>
       <div className="grid min-h-0 grid-cols-[84px_minmax(0,1fr)_360px]">
         <nav aria-label="Panel editor" className="scroll-thin flex min-h-0 flex-col items-center gap-1 overflow-y-auto border-r border-line bg-surface py-3">
-          {INSPECTOR_TABS.map((t) => {
+          {INSPECTOR_TABS.filter((t) => !t.gameplay || !!project.editor.gameplay).map((t) => {
             const Icon = t.icon
             const on = tab === t.id
             return (

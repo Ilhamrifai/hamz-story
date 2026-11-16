@@ -28,9 +28,10 @@ import { getVoiceFx } from '@shared/voiceFx'
 import { audioFadeFilters, musicFades, soundEffectLanes } from '@shared/audioMix'
 import { allSoundEffects } from '@shared/motionSound'
 import { hikmahExportProblem } from '@shared/hikmahCheck'
+import { gameplayBackground, gameplayFocus, gameplaySourceSec } from '@shared/gameplay'
 import { duckPoints, duckVolumeExpr, musicDuckSpans, soundKindOf } from '@shared/ducking'
 import { SHOT_FADE_SEC, clipCaptionWords, clipShots, musicSpan, usesShots, voiceSpan } from '@shared/timeline'
-import { anchorOffset, contrastColor, overlayEnd, sceneLabelOverlays, textEffects } from '@shared/overlays'
+import { anchorOffset, contrastColor, overlayEnd, overlayPopYExpr, OVERLAY_POP_SEC, resolveOverlayCues, sceneLabelOverlays, textEffects } from '@shared/overlays'
 import type { Asset, CameraFocus, Clip, ExportOptions, ImageOverlay, Job, ProjectBundle, TextOverlay } from '@shared/types'
 import { emit } from './events'
 import { runJob, type TaskCtx } from './jobs'
@@ -411,6 +412,15 @@ async function renderSegment(
   const words = audio ? clipCaptionWords(clip, audio.meta.words ?? [], audio.durationMs ?? UNKNOWN_AUDIO_MS).words : []
   const shots = clipShots(clip, words)
   const name = `Klip ${String(index + 1).padStart(2, '0')} (“${clip.title}”)`
+  // A Roblox Story clip without its own picture shows the gameplay recording, continuing where the last clip left it.
+  const bg = gameplayBackground(bundle.project.editor)
+  const bgAsset = bg ? assetOf(bundle, bg.assetId) : undefined
+  if (!shots.length && bg && bgAsset) {
+    const from = gameplaySourceSec(bg, bgAsset.durationMs, seg.start)
+    const vf = cameraChain(null, size, size, [`fps=${opts.fps}`], gameplayFocus(bg))
+    await runFfmpeg(['-stream_loop', '-1', '-ss', from.toFixed(3), '-i', assetAbsPath(bundle.project.id, bgAsset.localPath), '-vf', vf, '-frames:v', String(outputFrames), ...enc, out], tmp, signal)
+    return out
+  }
   if (!shots.length) throw new Error(`${name} belum punya gambar.`)
   const ownFrames = Math.max(2, Math.round(seg.own * opts.fps))
   const fadeF = Math.max(1, Math.round(SHOT_FADE_SEC * opts.fps))
@@ -743,7 +753,8 @@ async function renderProject(ctx: TaskCtx, projectId: string, opts: ExportOption
           size.w / size.h
         )
       : []
-    const overlays = [...(bundle.project.editor.overlays ?? []), ...labels]
+    // Pictures pinned to a sentence move to where that sentence is spoken now (same words as the captions above).
+    const overlays = resolveOverlayCues([...(bundle.project.editor.overlays ?? []), ...labels], spoken.map((x, i) => ({ id: segs[i].clip.id, start: x.start, words: x.words })))
     const texts = overlays.filter((o): o is TextOverlay => o.kind === 'text' && !!o.text.trim() && o.start < total)
     const images = overlays
       .filter((o): o is ImageOverlay => o.kind === 'image' && o.start < total)
@@ -774,15 +785,17 @@ async function renderProject(ctx: TaskCtx, projectId: string, opts: ExportOption
     let v = transitions.output
     // Logos and watermarks sit on the picture, under captions and overlay text.
     images.forEach(({ o, asset }, k) => {
+      const end = overlayEnd(o, total)
+      // A popping picture fades in over time, so its still image becomes a stream that lasts until it leaves.
+      if (o.pop) args.push('-loop', '1', '-framerate', String(opts.fps), '-t', (end + 0.5).toFixed(3))
       args.push('-i', assetAbsPath(projectId, asset.localPath))
       const iw = Math.max(2, Math.round((o.width * size.w) / 2) * 2)
       const ih = Math.max(2, Math.round((iw * (asset.height || iw)) / (asset.width || iw) / 2) * 2)
       const { ax, ay } = anchorOffset(o.anchor)
       const x = Math.round(o.x * size.w - ax * iw)
       const y = Math.round(o.y * size.h - ay * ih)
-      const end = overlayEnd(o, total)
-      graph.push(`[${videoParts.length + k}:v]format=rgba,scale=${iw}:${ih},colorchannelmixer=aa=${o.opacity.toFixed(2)}[ov${k}]`)
-      graph.push(`${v}[ov${k}]overlay=x=${x}:y=${y}:enable='between(t,${o.start.toFixed(3)},${end.toFixed(3)})'[vo${k}]`)
+      graph.push(`[${videoParts.length + k}:v]format=rgba,scale=${iw}:${ih},colorchannelmixer=aa=${o.opacity.toFixed(2)}${o.pop ? `,fade=t=in:st=${o.start.toFixed(3)}:d=${OVERLAY_POP_SEC}:alpha=1` : ''}[ov${k}]`)
+      graph.push(`${v}[ov${k}]overlay=x=${x}:y=${o.pop ? `'${overlayPopYExpr(o, y, size.h)}'` : y}:enable='between(t,${o.start.toFixed(3)},${end.toFixed(3)})'[vo${k}]`)
       v = `[vo${k}]`
     })
     graph.push(`${v}${useAss ? 'ass=captions.ass:fontsdir=fonts,' : ''}format=yuv420p[vout]`)
@@ -810,16 +823,15 @@ async function renderProject(ctx: TaskCtx, projectId: string, opts: ExportOption
       aout = '[voice]'
       inputIndex++
     }
-    if (music) {
-      // The music's stretch of the timeline: it starts `inSec` into the song, loops if needed and fades out.
-      const span = musicSpan(bundle.project.editor, total)
-      const len = span.endSec - span.startSec
-      const delay = Math.round(span.startSec * 1000)
-      const fades = audioFadeFilters({ ...span, ...musicFades(bundle.project.editor, len) })
+    const bg = gameplayBackground(bundle.project.editor)
+    const bgAsset = bg ? assetOf(bundle, bg.assetId) : undefined
+    const bgSound = !!bg && !!bgAsset && bgAsset.meta.hasAudio === true
+    let duck: string | null = null
+    if (music || bgSound) {
       // The preview's dip curve, applied after adelay so its t is timeline time, in 5 ms frames so a ramp moves smoothly. It replaced a sidechain compressor, whose
       // depth followed the voice's loudness and so never matched what the preview played.
       const assets = Object.fromEntries(bundle.assets.map((a) => [a.id, a]))
-      const duck = duckVolumeExpr(duckPoints(musicDuckSpans({
+      duck = duckVolumeExpr(duckPoints(musicDuckSpans({
         voices: segs.flatMap((s) => {
           const audio = assetOf(bundle, s.clip.audioAssetId)
           const vs = audio ? voiceSpan(s.clip, audio.durationMs ?? UNKNOWN_AUDIO_MS) : null
@@ -830,6 +842,13 @@ async function renderProject(ctx: TaskCtx, projectId: string, opts: ExportOption
         duckVoice: opts.duckMusic,
         duckAmbience: opts.duckAmbience ?? bundle.project.editor.duckAmbience ?? true
       })))
+    }
+    if (music) {
+      // The music's stretch of the timeline: it starts `inSec` into the song, loops if needed and fades out.
+      const span = musicSpan(bundle.project.editor, total)
+      const len = span.endSec - span.startSec
+      const delay = Math.round(span.startSec * 1000)
+      const fades = audioFadeFilters({ ...span, ...musicFades(bundle.project.editor, len) })
       args.push('-stream_loop', '-1', '-i', assetAbsPath(projectId, music.localPath))
       graph.push(
         `[${inputIndex}:a]aresample=48000,aformat=channel_layouts=stereo,atrim=start=${span.inSec.toFixed(3)},asetpts=PTS-STARTPTS,atrim=0:${len.toFixed(3)},volume=${bundle.project.editor.musicVolumeDb}dB${fades.length ? `,${fades.join(',')}` : ''}${delay ? `,adelay=${delay}|${delay}` : ''}${duck ? `,asetnsamples=n=240,volume=volume='${duck}':eval=frame` : ''}[mus]`
@@ -839,6 +858,16 @@ async function renderProject(ctx: TaskCtx, projectId: string, opts: ExportOption
         graph.push('[voice][mus]amix=inputs=2:normalize=0:dropout_transition=0[mix]')
         aout = '[mix]'
       } else aout = '[mus]'
+    }
+    if (bgSound) {
+      // The gameplay's own sound under the story, from the same second the picture starts, dipping like the music.
+      args.push('-stream_loop', '-1', '-ss', gameplaySourceSec(bg!, bgAsset!.durationMs, 0).toFixed(3), '-i', assetAbsPath(projectId, bgAsset!.localPath))
+      graph.push(`[${inputIndex}:a]aresample=48000,aformat=channel_layouts=stereo,atrim=0:${total.toFixed(3)},asetpts=PTS-STARTPTS,volume=${bg!.volumeDb}dB${duck ? `,asetnsamples=n=240,volume=volume='${duck}':eval=frame` : ''}[game]`)
+      inputIndex++
+      if (aout) {
+        graph.push(`${aout}[game]amix=inputs=2:normalize=0:dropout_transition=0[withGame]`)
+        aout = '[withGame]'
+      } else aout = '[game]'
     }
     // Effects are mixed after ducking so a whoosh never turns the background music down.
     if (soundEffects) {

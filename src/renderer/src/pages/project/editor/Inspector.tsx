@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
-import { AudioLines, Check, Clapperboard, Copy, ExternalLink, Film, Layers, Mic, Move, Music, Play, RefreshCw, Sparkles, Type, Volume2, Wand2, X } from 'lucide-react'
+import { AudioLines, Check, Clapperboard, Gamepad2, ImagePlus, Copy, ExternalLink, Film, Layers, Mic, Move, Music, Play, RefreshCw, Sparkles, Type, Volume2, Wand2, X } from 'lucide-react'
 import {
   CAPTION_FONTS,
   CAPTION_POSITIONS,
   CAPTION_STYLES,
   CAPTION_WORD_CHOICES,
+  CAPTION_SENTENCE,
   captionNeedsSync,
   captionScaleOf,
   captionWordsOf,
@@ -36,12 +37,18 @@ import { OverlayPanel } from './OverlayPanel'
 import { TransitionPanel } from './TransitionPanel'
 import { AnimationMaker } from '../AnimationMaker'
 import { FadeControl, SoundEffectsPanel } from './SoundEffectsPanel'
+import { AudioReferencePanel } from './AudioReferencePanel'
+import { GameplayPanel } from '../GameplayPanel'
+import { SentencePanel } from './SentencePanel'
 import { useSoundEffectUi } from './engine'
 
 /** 'transisi' has no button on the rail; it opens from the round buttons between clips on the timeline. */
-export type InspectorTab = 'klip' | 'suara' | 'caption' | 'overlay' | 'musik' | 'transisi'
+export type InspectorTab = 'latar' | 'kalimat' | 'klip' | 'suara' | 'caption' | 'overlay' | 'musik' | 'transisi'
 
-export const INSPECTOR_TABS: { id: InspectorTab; label: string; icon: typeof Move }[] = [
+/** gameplay: shown only in Roblox Story projects. */
+export const INSPECTOR_TABS: { id: InspectorTab; label: string; icon: typeof Move; gameplay?: boolean }[] = [
+  { id: 'latar', label: 'Latar', icon: Gamepad2, gameplay: true },
+  { id: 'kalimat', label: 'Kalimat', icon: ImagePlus, gameplay: true },
   { id: 'klip', label: 'Klip', icon: Move },
   { id: 'suara', label: 'Suara', icon: Mic },
   { id: 'caption', label: 'Caption', icon: Type },
@@ -732,9 +739,9 @@ function CaptionTab() {
         <Segmented
           value={String(captionWordsOf(e))}
           onChange={(v) => updateEditor({ captionWords: Number(v) })}
-          options={CAPTION_WORD_CHOICES.map((n) => ({ id: String(n), label: n === 1 ? '1 kata' : String(n) }))}
+          options={[...CAPTION_WORD_CHOICES.map((n) => ({ id: String(n), label: n === 1 ? '1 kata' : String(n) })), { id: String(CAPTION_SENTENCE), label: 'Kalimat' }]}
         />
-        <span className="text-xs text-muted">1 kata cocok untuk video pendek yang cepat: caption berganti tiap kata diucapkan.</span>
+        <span className="text-xs text-muted">1 kata cocok untuk video pendek yang cepat: caption berganti tiap kata diucapkan. Kalimat menampilkan satu kalimat utuh, seperti cerita di atas gameplay.</span>
       </Section>
       <Section title="Ukuran caption" className="border-b-0">
         <label className="flex items-center gap-3 text-[13px]">
@@ -901,6 +908,7 @@ function MusicTab({ total }: { total: number }) {
           musicControls.current?.scrollIntoView({ block: 'start' })
         }}>Pilih musik</button>
       </div>
+      <AudioReferencePanel total={total} />
       <SoundEffectsPanel total={total} />
       <div ref={musicControls} />
       <MusicPromptSection />
@@ -1063,6 +1071,8 @@ export function Inspector({
   return (
     <aside className="scroll-thin flex min-h-0 flex-col overflow-y-auto border-l border-line bg-surface">
       <NarrationSync />
+      {tab === 'latar' && <div className="p-4"><GameplayPanel /></div>}
+      {tab === 'kalimat' && <SentencePanel />}
       {tab === 'klip' && (clip ? <ClipTab clip={clip} index={index} /> : <p className="p-5 text-sm text-muted">Pilih klip di timeline.</p>)}
       {tab === 'suara' && (clip ? <VoiceTab clip={clip} index={index} /> : <p className="p-5 text-sm text-muted">Pilih suara klip di timeline.</p>)}
       {tab === 'caption' && <CaptionTab />}

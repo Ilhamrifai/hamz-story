@@ -4,9 +4,11 @@ import { captionWordsOf, timelineChunks, type CaptionChunk } from '@shared/capti
 import { transitionSecOf } from '@shared/motion'
 import { audioEnvelope, soundEffectSpan, type AudioSpan } from '@shared/audioMix'
 import { duckDbAt, type DuckPoint } from '@shared/ducking'
+import { gameplaySourceSec } from '@shared/gameplay'
+import { resolveOverlayCues, type CueClip } from '@shared/overlays'
 import { TRANSITION_SOUNDS, allSoundEffects } from '@shared/motionSound'
 import { clipCaptionWords, clipShots, usesShots, voiceSpan, type ShotSpan } from '@shared/timeline'
-import type { Asset, Clip, EditorSettings, Overlay, SoundEffect, TransitionId } from '@shared/types'
+import type { Asset, Clip, EditorSettings, Overlay, SoundEffect, TransitionId, WordTiming } from '@shared/types'
 import { useProject } from '../../../store/project'
 
 export interface TimelineItem {
@@ -65,7 +67,8 @@ export function useAllSoundEffects(): SoundEffect[] {
   const assets = useProject((s) => s.assets)
   const soundEffects = useProject((s) => s.project?.editor.soundEffects)
   const motionSound = useProject((s) => s.project?.editor.motionSound)
-  return useMemo(() => allSoundEffects({ soundEffects, motionSound }, clips, assets), [soundEffects, motionSound, clips, assets])
+  const overlays = useProject((s) => s.project?.editor.overlays)
+  return useMemo(() => allSoundEffects({ soundEffects, motionSound, overlays }, clips, assets), [soundEffects, motionSound, overlays, clips, assets])
 }
 
 /**
@@ -166,7 +169,9 @@ export function addOverlay(o: Overlay): void {
 }
 
 export function updateOverlay(id: string, patch: Partial<Overlay>): void {
-  useProject.getState().updateEditor({ overlays: overlaysNow().map((o) => (o.id === id ? ({ ...o, ...patch } as Overlay) : o)) })
+  // Moving a picture in time unpins it from its sentence; otherwise the pin would pull it straight back.
+  const unpin = 'start' in patch ? { cue: undefined } : {}
+  useProject.getState().updateEditor({ overlays: overlaysNow().map((o) => (o.id === id ? ({ ...o, ...patch, ...(o.kind === 'image' ? unpin : {}) } as Overlay) : o)) })
 }
 
 export function removeOverlay(id: string): void {
@@ -174,7 +179,7 @@ export function removeOverlay(id: string): void {
   if (useOverlayUi.getState().selectedId === id) useOverlayUi.getState().select(null)
 }
 
-export function useTimeline(): { items: TimelineItem[]; total: number; chunks: CaptionChunk[] } {
+export function useTimeline(): { items: TimelineItem[]; total: number; chunks: CaptionChunk[]; cueClips: (CueClip & { words: WordTiming[] })[] } {
   const clips = useProject((s) => s.clips)
   const assets = useProject((s) => s.assets)
   const captionWords = useProject((s) => (s.project ? captionWordsOf(s.project.editor) : undefined))
@@ -202,16 +207,23 @@ export function useTimeline(): { items: TimelineItem[]; total: number; chunks: C
       }
     })
     // Captions follow each clip's voice as trimmed and placed on the timeline (as in the export).
-    const chunks = timelineChunks(
-      items.map((it) => {
-        if (!it.audio) return { start: it.start, words: [] }
-        const shown = clipCaptionWords(it.clip, it.audio.meta.words ?? [], it.audio.durationMs ?? UNKNOWN_AUDIO_MS)
-        return { start: it.start, words: shown.words, key: it.audio.id, offset: shown.offset }
-      }),
-      captionWords
-    )
-    return { items, total: acc, chunks }
+    const spoken = items.map((it) => {
+      if (!it.audio) return { start: it.start, words: [] }
+      const shown = clipCaptionWords(it.clip, it.audio.meta.words ?? [], it.audio.durationMs ?? UNKNOWN_AUDIO_MS)
+      return { start: it.start, words: shown.words, key: it.audio.id, offset: shown.offset }
+    })
+    const chunks = timelineChunks(spoken, captionWords)
+    // The same words pin pictures to sentences (resolveOverlayCues), as the export does.
+    const cueClips = spoken.map((s, i) => ({ id: items[i].clip.id, start: s.start, words: s.words }))
+    return { items, total: acc, chunks, cueClips }
   }, [clips, assets, captionWords])
+}
+
+/** The project's overlays with sentence-pinned pictures moved to where their sentence is spoken now. */
+export function useOverlays(): Overlay[] {
+  const overlays = useProject((s) => s.project?.editor.overlays)
+  const { cueClips } = useTimeline()
+  return useMemo(() => resolveOverlayCues(overlays ?? [], cueClips), [overlays, cueClips])
 }
 
 /** An audio length to assume when an older asset never recorded its duration. */
@@ -248,10 +260,25 @@ export function usePlaybackEngine(
   voiceDb = 0,
   musicRange: { startSec: number; endSec: number; inSec: number } = { startSec: 0, endSec: Infinity, inSec: 0 },
   fades: { fadeInSec: number; fadeOutSec: number } = { fadeInSec: 0, fadeOutSec: 0 },
-  effects: PlaybackEffect[] = NO_EFFECTS
+  effects: PlaybackEffect[] = NO_EFFECTS,
+  /** A Roblox Story's gameplay sound (shared/gameplay.ts): its file, level, in-point and length. */
+  bed: { url: string; db: number; inMs: number; durationMs: number | null } | null = null
 ): void {
   const voices = useRef(new Map<string, HTMLAudioElement>())
   const musicEl = useRef<HTMLAudioElement | null>(null)
+  const bedEl = useRef<HTMLAudioElement | null>(null)
+
+  useEffect(() => {
+    bedEl.current?.pause()
+    if (!bed?.url) {
+      bedEl.current = null
+      return
+    }
+    const a = new Audio(bed.url)
+    a.preload = 'auto'
+    bedEl.current = a
+    return () => a.pause()
+  }, [bed?.url])
   const effectEls = useRef(new Map<string, { url: string; audio: HTMLAudioElement }>())
 
   useEffect(() => {
@@ -305,7 +332,7 @@ export function usePlaybackEngine(
     let raf = 0
     let last = performance.now()
     const voiceGain = (it: TimelineItem): number => dbToGain(voiceDb + (it.clip.voiceGainDb ?? 0))
-    const loudest = Math.max(1, dbToGain(musicDb), ...effects.map((e) => dbToGain(e.span.volumeDb)), ...items.filter((it) => it.audio).map(voiceGain))
+    const loudest = Math.max(1, dbToGain(musicDb), ...(bed ? [dbToGain(bed.db)] : []), ...effects.map((e) => dbToGain(e.span.volumeDb)), ...items.filter((it) => it.audio).map(voiceGain))
     const sync = (t: number, playing: boolean): void => {
       items.forEach((it) => {
         const w = voiceWindow(it)
@@ -333,6 +360,17 @@ export function usePlaybackEngine(
             void m.play().catch(() => {})
           } else if (Math.abs(m.currentTime - target) > 0.4 && m.duration - Math.abs(m.currentTime - target) > 0.4) m.currentTime = target
         } else if (!m.paused) m.pause()
+      }
+      const g = bedEl.current
+      if (g && bed) {
+        g.volume = Math.min(1, (bed.db <= -60 ? 0 : dbToGain(bed.db) * dbToGain(duckDbAt(duck, t))) / loudest)
+        if (playing) {
+          const target = gameplaySourceSec(bed, bed.durationMs, t)
+          if (g.paused) {
+            g.currentTime = target
+            void g.play().catch(() => {})
+          } else if (Math.abs(g.currentTime - target) > 0.4) g.currentTime = target
+        } else if (!g.paused) g.pause()
       }
       for (const e of effects) {
         let entry = effectEls.current.get(e.id)
@@ -378,9 +416,10 @@ export function usePlaybackEngine(
       cancelAnimationFrame(raf)
       for (const a of voices.current.values()) a.pause()
       musicEl.current?.pause()
+      bedEl.current?.pause()
       for (const entry of effectEls.current.values()) entry.audio.pause()
     }
-  }, [items, total, musicDb, duck, voiceDb, musicRange.startSec, musicRange.endSec, musicRange.inSec, fades.fadeInSec, fades.fadeOutSec, effects])
+  }, [bed?.url, bed?.db, bed?.inMs, bed?.durationMs, items, total, musicDb, duck, voiceDb, musicRange.startSec, musicRange.endSec, musicRange.inSec, fades.fadeInSec, fades.fadeOutSec, effects])
 
   useEffect(() => () => usePlayback.setState({ playing: false }), [])
 }

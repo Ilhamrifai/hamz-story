@@ -119,6 +119,9 @@ node_modules\electron\dist\electron.exe .
 | `main: "flowExport"` + `exportTo` | *Video manual › Siapkan untuk Flow* tanpa dialog folder: menulis folder gambar + prompt di `exportTo` |
 | `main: "flowImport"` + `files` | *Impor video sekaligus* tanpa dialog file: memasangkan `files` (MP4) seperti tebakan dialog, lalu mengimpornya; hasilnya masuk `STUDIO_LOG` |
 | `main: "styleRefs"` + `styleId`, `files` | menambah gambar contoh gaya (PNG/JPG) tanpa dialog file, seperti *Tambah contoh* di pemilih gaya |
+| `main: "editor"` + `patch` | menulis pengaturan editor proyek demo, misalnya hasil analisis tersimpan (`audioReference`) untuk menguji tampilannya tanpa memanggil model |
+| `main: "gameplay"` + `file`, `durationMs` | menjadikan proyek demo Roblox Story: gambar klipnya dilepas dan `file` dipasang sebagai rekaman gameplay (seperti tombol Pilih rekaman, termasuk konversi MKV), mulai dari `durationMs` |
+| `main: "clipboard"` + `file` | menaruh gambar PNG di clipboard sistem, untuk menguji tombol Tempel dan Ctrl+V |
 | `main: "key"` + `provider`, `ok` | menyimpan kunci palsu dengan status tes lulus/gagal |
 | `main: "hikmahRender"` + `file`, `exportTo`, `hadith` | merender badan kode Canvas dari `file` dengan kit Hikmah hadis dan kartu hadis `hadith` (id di `shared/hadith.ts`), tanpa AI; jumlah frame masuk `STUDIO_LOG` |
 | `main: "export"` + `exportTo`, `projectId` | mengekspor proyek demo (atau proyek tertentu) ke folder |

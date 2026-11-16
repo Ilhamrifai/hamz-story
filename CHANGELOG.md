@@ -9,6 +9,25 @@ Cara menaikkan versi ada di [docs/pengembangan.md](docs/pengembangan.md#versi-da
 ## [Belum dirilis]
 
 ### Ditambahkan
+- **Roblox Story: saran gambar AI, perpustakaan meme, dan bunyi pop.** Di tab Kalimat, "Saran gambar dari AI" memilih kalimat yang
+  paling terbantu oleh gambar dan memberi idenya. Tiap ide bisa dicari gratis di Google Gambar (salin, lalu Tempel) atau dibuat dengan AI
+  gambar; hasilnya otomatis menempel ke kalimatnya. Tombol Meme membuka perpustakaan meme pribadimu yang berlaku untuk semua proyek
+  (tambah file sekali, atau simpan gambar tempelan dengan tombol bintang). Setiap gambar yang muncul kini berbunyi pop, dan bunyinya
+  bisa digeser atau dihapus di jalur Efek suara seperti efek otomatis lain.
+- **Roblox Story: gambar per kalimat dan caption sekalimat.** Tab Kalimat di Editor menampilkan narasi kalimat demi kalimat dengan
+  detiknya. Tiap kalimat bisa diberi gambar atau meme (pilih file, tombol Tempel, atau Ctrl+V untuk kalimat yang sedang diputar) yang
+  muncul di tengah layar dengan animasi naik dan memudar, tampil 1 sampai 3 kalimat, dan ikut bergeser kalau narasi direkam ulang.
+  Pilihan "Kata per caption" mendapat opsi Kalimat: satu kalimat utuh per caption, bawaan untuk proyek Roblox Story.
+- **Format Roblox Story.** Tab baru di beranda: AI menulis naskah bercerita, narator membacakannya, caption tampil di atas dengan huruf
+  kartun tebal, dan rekaman gameplay-mu diputar di belakang seluruh video. Rekaman dipilih di Storyboard atau Editor › Latar (MP4, MKV
+  dari OBS, MOV, WebM; format yang tidak bisa diputar langsung diubah ke MP4 sekali), lalu atur mulai dari detik berapa, volume suara
+  game (ikut turun saat narator bicara), dan bagian mana dari rekaman lebar yang tampil di video vertikal. Rekaman berlanjut dari klip ke
+  klip dan diulang kalau lebih pendek dari narasinya; klip yang punya gambar sendiri tetap menampilkannya.
+- **Referensi audio.** Di Editor › Musik, pilih video atau file audio yang audionya ingin kamu tiru. Gemini mendengarkannya seperti
+  sound designer: karakter vokal (kejernihan, intonasi, tempo, jeda, penekanan, kompresi/EQ/reverb), musik latar (genre, BPM, instrumen,
+  perubahan intensitas per detik), daftar efek suara beserta fungsinya, mixing dan ducking, serta psikologi suaranya. Loudness diukur
+  langsung oleh aplikasi (LUFS, rentang, puncak). Hasilnya bisa diterapkan per bagian: gaya narator (termasuk gaya baca baru
+  "Referensi" yang ditulis dari suara narator video itu), prompt musik untuk Suno, volume musik dan ducking, serta kepadatan efek suara.
 - **Kamera "Ikuti target" per shot di Motion kartun.** Di daftar shot ada pilihan "Ikuti <tokoh>" dengan mode Dari
   belakang, Dari depan, Dari samping, atau Lewat bahu.
   - Kamera berjalan bersama tokoh selama shot. Arahnya mengikuti arah jalan tokoh, atau arah hadapnya kalau tokoh

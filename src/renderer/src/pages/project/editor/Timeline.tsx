@@ -11,7 +11,7 @@ import { cx } from '../../../components/ui'
 import { errorText, timecode } from '../../../lib/format'
 import { useApp } from '../../../store/app'
 import { useProject } from '../../../store/project'
-import { UNKNOWN_AUDIO_MS, updateOverlay, useAllSoundEffects, usePlayback, voiceWindow, type TimelineItem } from './engine'
+import { UNKNOWN_AUDIO_MS, updateOverlay, useAllSoundEffects, useOverlays, usePlayback, voiceWindow, type TimelineItem } from './engine'
 import { TransitionButton } from './TransitionButton'
 import { Waveform } from './Waveform'
 
@@ -149,6 +149,7 @@ export function Timeline({
   onDelete: () => void
 }) {
   const scroller = useRef<HTMLDivElement>(null)
+  const resolvedOverlays = useOverlays()
   const [width, setWidth] = useState(1000)
   const [zoom, setZoom] = useState(1)
   const seek = usePlayback((s) => s.seek)
@@ -174,7 +175,7 @@ export function Timeline({
   const step = TICK_STEPS.find((s) => s * pps >= 70) ?? 120
   const ticks: number[] = []
   for (let s = 0; s <= total + 0.001; s += step) ticks.push(s)
-  const lanes = overlayLanes(editor.overlays ?? [], total)
+  const lanes = overlayLanes(resolvedOverlays, total)
   const effectLanes = soundEffectLanes(allEffects, assets, total)
   const ms = musicSpan(editor, total)
 

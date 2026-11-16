@@ -1,4 +1,8 @@
 import { importCartoonReferences } from './cartoonReferences'
+import { analyzeAudioReference, AUDIO_REFERENCE_EXTENSIONS } from './audioReference'
+import { importGameplay, suggestSentencePictures } from './gameplay'
+import { addMemeFromAsset, addMemes, listMemes, removeMeme, useMeme } from './memes'
+import { GAMEPLAY_EXTENSIONS } from '@shared/gameplay'
 import { randomInt, randomUUID } from 'node:crypto'
 import { copyFileSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { basename, dirname, extname, join } from 'node:path'
@@ -42,6 +46,7 @@ import {
   generateMissingVideos,
   generateMissingTts,
   generateThumbnailImage,
+  generateOverlayImage,
   IMPORT_EXTENSIONS,
   importClipMedia,
   setActiveAsset,
@@ -171,6 +176,27 @@ export function registerIpc(): void {
     return result.canceled || !result.filePaths[0] ? null : importReferenceVideo(projectId, result.filePaths[0])
   })
   handle('affiliate:analyzeReference', analyzeReferenceVideo)
+  // The file is only read to send its soundtrack to Gemini; nothing is copied into the project.
+  handle('gameplay:suggestPictures', (projectId: string) => suggestSentencePictures(projectId))
+  handle('generate:overlayImage', (projectId: string, prompt: string) => generateOverlayImage(projectId, prompt))
+  handle('memes:list', () => listMemes())
+  handle('memes:add', async () => {
+    const result = await dialog.showOpenDialog(BrowserWindow.getFocusedWindow()!, { title: 'Tambah meme ke perpustakaan', filters: [{ name: 'Gambar', extensions: ['png', 'jpg', 'jpeg', 'webp', 'gif'] }], properties: ['openFile', 'multiSelections'] })
+    return result.canceled ? listMemes() : addMemes(result.filePaths)
+  })
+  handle('memes:addAsset', (projectId: string, assetId: string, name: string) => addMemeFromAsset(projectId, assetId, name))
+  handle('memes:remove', (id: string) => removeMeme(id))
+  handle('memes:use', (projectId: string, id: string) => useMeme(projectId, id))
+  handle('gameplay:pick', async (projectId: string) => {
+    getProject(projectId)
+    const result = await dialog.showOpenDialog(BrowserWindow.getFocusedWindow()!, { title: 'Pilih rekaman gameplay', filters: [{ name: 'Video', extensions: GAMEPLAY_EXTENSIONS }], properties: ['openFile'] })
+    return result.canceled || !result.filePaths[0] ? null : importGameplay(projectId, result.filePaths[0])
+  })
+  handle('audioReference:analyze', async (projectId: string) => {
+    getProject(projectId)
+    const result = await dialog.showOpenDialog(BrowserWindow.getFocusedWindow()!, { title: 'Pilih video atau audio referensi', filters: [{ name: 'Video atau audio', extensions: AUDIO_REFERENCE_EXTENSIONS }], properties: ['openFile'] })
+    return result.canceled || !result.filePaths[0] ? null : analyzeAudioReference(projectId, result.filePaths[0])
+  })
   handle('affiliate:cancelReference', cancelReferenceAnalysis)
   handle('affiliate:applyReference', applyReferenceShots)
   handle('affiliate:saveReferenceGuide', saveReferenceGuide)
@@ -500,6 +526,26 @@ export function registerIpc(): void {
       width: size.width,
       height: size.height
     })
+  })
+  // A picture copied in a browser or screenshot tool, saved as PNG; the renderer cannot read images from the clipboard itself.
+  handle('assets:pasteImage', async (projectId: string) => {
+    getProject(projectId)
+    const empty = 'Clipboard belum berisi gambar. Salin gambarnya dulu (klik kanan › Salin gambar), lalu tempel lagi.'
+    const picture = (t: string): boolean => /^image\/(png|jpeg|webp|gif|bmp)$/.test(t)
+    const item = (await clipboard.read()).find((i) => i.types.some(picture))
+    const type = item?.types.find(picture)
+    if (!item || !type) throw new Error(empty)
+    const blob = await item.getType(type)
+    const bytes = blob instanceof Blob ? Buffer.from(await blob.arrayBuffer()) : Buffer.alloc(0)
+    if (!bytes.length || bytes.length > 40 * 1024 * 1024) throw new Error(bytes.length ? 'Gambar di clipboard terlalu besar.' : empty)
+    const ext = type === 'image/jpeg' ? 'jpg' : type.slice(6)
+    const rel = `overlays/${randomUUID()}.${ext}`
+    const abs = assetAbsPath(projectId, rel)
+    mkdirSync(dirname(abs), { recursive: true })
+    writeFileSync(abs, bytes)
+    const size = await probeSize(abs).catch(() => null)
+    if (!size) throw new Error('Gambar di clipboard tidak bisa dibaca. Simpan sebagai PNG lalu pilih filenya.')
+    return insertAsset({ projectId, kind: 'overlay', provider: 'local', prompt: 'Gambar tempelan', localPath: rel, width: size.width, height: size.height })
   })
 
   handle('settings:get', () => getSettings())

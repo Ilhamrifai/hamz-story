@@ -63,7 +63,13 @@ export const VOICE_STYLES: { id: VoiceStyleId; label: string; desc: string; styl
   }
 ]
 
-export function voiceStyleOf(editor: { voiceStyle?: string }): (typeof VOICE_STYLES)[number] {
+/** A narrator style copied from an audio reference (shared/audioReference.ts): its direction is written from what was heard. */
+export const REFERENCE_VOICE_STYLE = 'reference'
+
+export function voiceStyleOf(editor: { voiceStyle?: string; audioReference?: { apply: { voiceDirection: string } } }): { id: VoiceStyleId | typeof REFERENCE_VOICE_STYLE; label: string; desc: string; style: string } {
+  const direction = editor.audioReference?.apply.voiceDirection?.trim()
+  if (editor.voiceStyle === REFERENCE_VOICE_STYLE && direction)
+    return { id: REFERENCE_VOICE_STYLE, label: 'Dari referensi audio', desc: 'Ditulis dari suara narator video referensimu.', style: direction }
   return VOICE_STYLES.find((s) => s.id === editor.voiceStyle) ?? VOICE_STYLES[0]
 }
 

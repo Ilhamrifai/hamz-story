@@ -4,7 +4,8 @@ import { actorFootsteps, performanceSegments } from './cartoonPerformance'
 import type { MotionKey, MotionLayer, MotionProperty, MotionScene } from './motionScene'
 import { transitionSecOf } from './motion'
 import { clipCaptionWords, clipShots, usesShots } from './timeline'
-import type { Asset, Clip, EditorSettings, MotionSoundEdit, SoundEffect, TransitionId } from './types'
+import { resolveOverlayCues } from './overlays'
+import type { Asset, Clip, EditorSettings, ImageOverlay, MotionSoundEdit, SoundEffect, TransitionId } from './types'
 
 // Sounds belong to the video file, not to a timeline position: a rendered motion has fixed events, so its cues follow the
 // clip through moves, trims, splits and version changes without anything being rewritten. Preview and export both read
@@ -437,7 +438,7 @@ export function transitionSoundCues(clips: Clip[]): { key: string; kind: MotionS
 }
 
 /** Everything on the effects track, shared by playback, audition and export. */
-export function allSoundEffects(editor: Pick<EditorSettings, 'soundEffects' | 'motionSound'>, clips: Clip[], assets: Record<string, Asset>): SoundEffect[] {
+export function allSoundEffects(editor: Pick<EditorSettings, 'soundEffects' | 'motionSound'> & Partial<Pick<EditorSettings, 'overlays'>>, clips: Clip[], assets: Record<string, Asset>): SoundEffect[] {
   const manual = editor.soundEffects ?? []
   if (editor.motionSound?.off) return manual
   const built = new Map<MotionSoundKind, Asset>()
@@ -535,6 +536,30 @@ export function allSoundEffects(editor: Pick<EditorSettings, 'soundEffects' | 'm
       fadeInMs: edit?.fadeInMs ?? 10, fadeOutMs: edit?.fadeOutMs ?? Math.min(60, durationMs / 3),
       auto: { key: cue.key, baseMs: cue.atMs }
     })
+  }
+  // A picture popping into a story gets its own pop the moment it appears; a sentence-pinned one follows its word.
+  const pops = (editor.overlays ?? []).filter((o): o is ImageOverlay => o.kind === 'image' && !!o.pop)
+  if (pops.length) {
+    let acc = 0
+    const cueClips = clips.map((c) => {
+      const start = acc / 1000
+      acc += c.durationMs
+      const audio = c.audioAssetId ? assets[c.audioAssetId] : undefined
+      return { id: c.id, start, words: audio ? clipCaptionWords(c, audio.meta.words ?? [], audio.durationMs ?? 10 * 60 * 1000).words : [] }
+    })
+    const sounds = soundsFor('pop')
+    for (const o of resolveOverlayCues(pops, cueClips)) {
+      const sound = sounds[hashOf(o.id) % (sounds.length || 1)]
+      const key = `overlay:${o.id}`
+      const edit = edits[key]
+      if (!sound || edit?.removed) continue
+      const atMs = Math.round(o.start * 1000)
+      derived.push({
+        id: `auto:${key}`, assetId: sound.id, startMs: Math.max(0, atMs + (edit?.shiftMs ?? 0)), inMs: edit?.inMs ?? 0,
+        durationMs: edit?.durationMs ?? sound.durationMs!, volumeDb: edit?.volumeDb ?? VOLUME_DB.pop, fadeInMs: edit?.fadeInMs ?? 0,
+        fadeOutMs: edit?.fadeOutMs ?? 0, auto: { key, baseMs: atMs }
+      })
+    }
   }
   return [...manual, ...derived]
 }

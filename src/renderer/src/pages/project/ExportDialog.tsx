@@ -7,6 +7,7 @@ import { useApp } from '../../store/app'
 import { isRunning, useProject } from '../../store/project'
 import { useElapsed } from '../../lib/progress'
 import { hikmahExportProblem } from '@shared/hikmahCheck'
+import { gameplayBackground } from '@shared/gameplay'
 import { AudioLicenseSummary, HikmahSourceCheck } from './PublishChecks'
 
 const RESOLUTIONS: { id: ExportOptions['resolution']; label: string; sub: string; mb: number }[] = [
@@ -62,7 +63,10 @@ export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => 
 
   if (!project || !opts) return null
   const totalMs = clips.reduce((n, c) => n + c.durationMs, 0)
-  const missing = clips
+  // In a Roblox Story the gameplay recording is every clip's picture, so only a missing recording blocks the export.
+  const gameplay = !!project.editor.gameplay
+  const gameplayMissing = gameplay && !gameplayBackground(project.editor)
+  const missing = gameplay ? [] : clips
     .map((c, i) => ({ c, i }))
     .filter(({ c }) => !(c.imageAssetId || (c.motionType === 'video' && c.videoAssetId)))
   const noVoice = clips.filter((c) => !c.audioAssetId).length
@@ -172,6 +176,12 @@ export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => 
         </div>
       ) : (
         <>
+          {gameplayMissing && (
+            <div className="flex items-start gap-2.5 rounded-xl border border-sun bg-sun-soft px-3.5 py-2.5 text-[13px] text-sun-ink">
+              <AlertTriangle className="mt-0.5 size-4 shrink-0" />
+              <span>Pilih rekaman gameplay dulu di Editor › Latar sebelum ekspor.</span>
+            </div>
+          )}
           {missing.length > 0 && (
             <div className="flex items-start gap-2.5 rounded-xl border border-sun bg-sun-soft px-3.5 py-2.5 text-[13px] text-sun-ink">
               <AlertTriangle className="mt-0.5 size-4 shrink-0" />
@@ -301,7 +311,7 @@ export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => 
             ) : (
               <Button onClick={onClose}>Batal</Button>
             )}
-            <Button variant="primary" size="lg" icon={<Download className="size-[18px]" />} loading={running} disabled={missing.length > 0 || !!hadithProblem} onClick={() => void start()}>
+            <Button variant="primary" size="lg" icon={<Download className="size-[18px]" />} loading={running} disabled={missing.length > 0 || gameplayMissing || !!hadithProblem} onClick={() => void start()}>
               {running ? 'Mengekspor…' : 'Mulai ekspor'}
             </Button>
           </div>

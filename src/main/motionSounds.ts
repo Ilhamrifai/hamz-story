@@ -87,6 +87,8 @@ export async function prepareMotionSounds(projectId: string): Promise<void> {
   const bundle = getBundle(projectId)
   // Prepare even for quiet joints: picking or auditioning a slide must work without reopening the editor.
   if (bundle.clips.length) for (const kind of TRANSITION_SOUND_KINDS) kinds.add(kind)
+  // Pictures that pop into a Roblox Story play a pop as they appear (allSoundEffects).
+  if ((bundle.project.editor.overlays ?? []).some((o) => o.kind === 'image' && o.pop)) kinds.add('pop')
   for (const asset of bundle.assets) {
     if (asset.kind !== 'video') continue
     let cues = asset.meta.motionSounds

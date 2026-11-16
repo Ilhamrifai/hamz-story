@@ -318,7 +318,16 @@ export const CAPTION_MAX_WORDS = 5
 /** Choices for words per caption; 1 is the fast one-word-at-a-time look of short videos. */
 export const CAPTION_WORD_CHOICES = [1, 2, 3, CAPTION_MAX_WORDS]
 
+/**
+ * "Kalimat": one caption per spoken sentence, as storytelling over gameplay shows it. Long sentences still break at
+ * SENTENCE_WORDS words, and layoutCaptionLines wraps them onto more lines.
+ */
+export const CAPTION_SENTENCE = 99
+const SENTENCE_WORDS = 16
+const SENTENCE_CHARS = 90
+
 export function captionWordsOf(editor: { captionWords?: number }): number {
+  if (editor.captionWords === CAPTION_SENTENCE) return CAPTION_SENTENCE
   const n = Math.round(editor.captionWords ?? CAPTION_MAX_WORDS)
   return Math.max(1, Math.min(CAPTION_MAX_WORDS, Number.isFinite(n) ? n : CAPTION_MAX_WORDS))
 }
@@ -353,7 +362,8 @@ export function timelineChunks(
 ): CaptionChunk[] {
   const out: CaptionChunk[] = []
   for (const item of items) {
-    for (const c of chunkWords(item.words, maxWords, undefined, item.key ?? '', item.offset ?? 0)) {
+    const sentence = maxWords >= CAPTION_SENTENCE
+    for (const c of chunkWords(item.words, sentence ? SENTENCE_WORDS : maxWords, sentence ? SENTENCE_CHARS : undefined, item.key ?? '', item.offset ?? 0)) {
       out.push({
         start: c.start + item.start,
         end: c.end + item.start,

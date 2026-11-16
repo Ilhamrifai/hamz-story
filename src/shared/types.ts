@@ -3,6 +3,8 @@ import type { Critique } from './critic'
 import type { Hadith } from './hadith'
 import type { VoiceFxId } from './voiceFx'
 import type { VoiceStyleId } from './speech'
+import type { AudioReference } from './audioReference'
+import type { GameplaySettings } from './gameplay'
 import type { StoryPreset } from './cinematic'
 import type { CartoonRoster } from './cartoon'
 import type { CartoonReference } from './cartoonReferences'
@@ -152,6 +154,8 @@ export interface EditorSettings {
    * Anime. segmentSec is the generation length the plan was timed for; a voiced clip never gets shorter than it.
    */
   geo?: { segmentSec: number }
+  /** Present only for Roblox Story projects: a long gameplay recording plays behind the narration (shared/gameplay.ts). */
+  gameplay?: GameplaySettings
   /** Present only for Hikmah hadis projects: the hadith (shared/hadith.ts) the script quotes and the video's card shows. */
   hikmah?: {
     hadithId: string
@@ -215,8 +219,10 @@ export interface EditorSettings {
   shortsThumbnail?: ThumbnailDesign
   /** Narrator voice effect (shared/voiceFx.ts); unset is natural. */
   voiceFx?: VoiceFxId
-  /** How the Gemini narrator reads (VOICE_STYLES in shared/speech.ts); unset is natural. */
-  voiceStyle?: VoiceStyleId
+  /** How the Gemini narrator reads (VOICE_STYLES in shared/speech.ts, or "reference" for audioReference); unset is natural. */
+  voiceStyle?: VoiceStyleId | 'reference'
+  /** The last audio reference analysed for this project (shared/audioReference.ts). */
+  audioReference?: AudioReference
   /** Speed-up baked into the voice file when it is made (VOICE_PACES in shared/speech.ts); unset is 1. */
   voicePace?: number
   /** The channel's follow invitation the script ends on (shared/scriptTrack.ts), e.g. "Ikuti terus Arus Kisah"; unset is a generic one. */
@@ -265,6 +271,13 @@ interface OverlayBase {
 export interface ImageOverlay extends OverlayBase {
   kind: 'image'
   assetId: string
+  /**
+   * Pinned to a spoken word (shared/overlays.ts resolveOverlayCues): `start` follows that word when the narration is
+   * re-timed, and the overlay keeps its length. Moving it on the timeline unpins it.
+   */
+  cue?: { clipId: string; word: number }
+  /** Rises and fades in over OVERLAY_POP_SEC when it appears, as a picture popping into a story. */
+  pop?: boolean
   /** Width as a fraction of the frame width. */
   width: number
   opacity: number
@@ -630,6 +643,8 @@ export interface NewProjectInput {
   cooking?: boolean
   /** Start a Peta geografi project. */
   geo?: boolean
+  /** Start a Roblox Story project: narration and captions over a gameplay recording. */
+  gameplay?: boolean
   /** Start a Hikmah hadis project on this hadith id (shared/hadith.ts). */
   hikmah?: string
   /** Visual look for that Hikmah project (HIKMAH_LOOKS id); unknown ids fall back to the default look. */
@@ -675,7 +690,7 @@ export interface PickedProductPhoto {
 /** The editor settings a channel keeps the same in every video (caption look and sound levels). */
 export type PresetEditor = Pick<
   EditorSettings,
-  'captionStyle' | 'captionPosition' | 'captionPlace' | 'captionSize' | 'captionScale' | 'captionFont' | 'captionColor' | 'captionHighlight' | 'captionBg' | 'musicVolumeDb' | 'musicFadeInMs' | 'musicFadeOutMs' | 'duckMusic' | 'duckAmbience' | 'voiceVolumeDb' | 'voiceFx' | 'voiceStyle' | 'voicePace' | 'followLine'
+  'captionStyle' | 'captionPosition' | 'captionPlace' | 'captionSize' | 'captionScale' | 'captionFont' | 'captionColor' | 'captionHighlight' | 'captionBg' | 'musicVolumeDb' | 'musicFadeInMs' | 'musicFadeOutMs' | 'duckMusic' | 'duckAmbience' | 'voiceVolumeDb' | 'voiceFx' | 'voiceStyle' | 'voicePace' | 'audioReference' | 'followLine'
 >
 
 /** A channel's look and voice, saved from a project and reused for new ones (stored in app settings). */

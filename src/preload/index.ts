@@ -34,6 +34,20 @@ const api: StudioApi = {
     remove: call('projects:remove'),
     duplicate: call('projects:duplicate')
   },
+  gameplay: {
+    pick: call('gameplay:pick'),
+    suggestPictures: call('gameplay:suggestPictures')
+  },
+  memes: {
+    list: call('memes:list'),
+    add: call('memes:add'),
+    addAsset: call('memes:addAsset'),
+    remove: call('memes:remove'),
+    use: call('memes:use')
+  },
+  audioReference: {
+    analyze: call('audioReference:analyze')
+  },
   hadiths: {
     lookup: call('hadiths:lookup'),
     list: call('hadiths:list'),
@@ -93,6 +107,7 @@ const api: StudioApi = {
     clipTts: call('generate:clipTts'),
     characterSheet: call('generate:characterSheet'),
     thumbnail: call('generate:thumbnail'),
+    overlayImage: call('generate:overlayImage'),
     missingImages: call('generate:missingImages'),
     missingVideos: call('generate:missingVideos'),
     missingTts: call('generate:missingTts'),
@@ -135,6 +150,7 @@ const api: StudioApi = {
     setLicense: call('assets:setLicense'),
     analyzeVideoSounds: call('assets:analyzeVideoSounds'),
     pickImage: call('assets:pickImage'),
+    pasteImage: call('assets:pasteImage'),
     pickCartoonReferences: call('assets:pickCartoonReferences'),
     importClip: call('assets:importClip'),
     dataUrl: call('assets:dataUrl'),

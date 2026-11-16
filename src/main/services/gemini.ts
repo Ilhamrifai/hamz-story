@@ -119,6 +119,24 @@ export async function generateJson(model: string, system: string, prompt: string
   }
 }
 
+/**
+ * Structured JSON about a piece of audio. Gemini hears audio, the other providers here do not, so this is called directly
+ * rather than through the active LLM. A narration-only setup (just the TTS key) can still use it.
+ */
+export async function listenJson(model: string, system: string, prompt: string, schema: object, audio: { mimeType: string; data: string }, signal?: AbortSignal): Promise<unknown> {
+  const key = getSecret('gemini') || getSecret('gemini-tts')
+  if (!key) throw new Error('Referensi audio butuh kunci Gemini, karena hanya Gemini yang bisa mendengar audio. Isi kuncinya di Pengaturan.')
+  const contents = [{ text: prompt }, { inlineData: { mimeType: audio.mimeType, data: audio.data } }]
+  try {
+    const res = await client(key).models.generateContent({ model, contents, config: { systemInstruction: system, responseMimeType: 'application/json', responseJsonSchema: schema, abortSignal: signal } })
+    return JSON.parse(res.text ?? '')
+  } catch (e) {
+    if (signal?.aborted) throw new Error('Analisis audio dibatalkan atau terlalu lama.')
+    if (e instanceof SyntaxError) throw new Error('Gemini mengirim jawaban yang tidak lengkap. Coba analisis lagi.')
+    throw friendly(e)
+  }
+}
+
 /** An answer written from a live Google Search: the pages Google used, and which parts of the text each one backs. */
 export interface GroundedAnswer {
   text: string

@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process'
 import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname } from 'node:path'
-import { app, type BrowserWindow } from 'electron'
+import { app, clipboard, ClipboardItem, type BrowserWindow } from 'electron'
 import ffmpegStatic from 'ffmpeg-static'
 import { estimateWordTimings } from '@shared/captions'
 import { editorialCode } from '@shared/editorial'
@@ -15,10 +15,11 @@ import { startExport } from './exporter'
 import { importFlowVideos, rememberPicked, writeFlowKit } from './flowKit'
 import { addStyleRefs } from './styleRefs'
 import { importClipMedia } from './generation'
+import { importGameplay } from './gameplay'
 import { upscaleBy } from './upscaler'
 import { assetAbsPath, binPath } from './paths'
 import { probeDurationMs } from './services/audio'
-import { activeJobFor, createProject, getBundle, insertAsset, patchClip, replaceStory, saveSnapshot, touchProject } from './repo'
+import { activeJobFor, createProject, getBundle, insertAsset, patchClip, patchEditor, replaceStory, saveSnapshot, touchProject } from './repo'
 import { recordCheck, setSecret } from './secrets'
 import type { ApiProvider, ExportOptions } from '@shared/types'
 
@@ -217,7 +218,9 @@ export function attachDevHarness(win: BrowserWindow): void {
     durationMs?: number
     /** For main "seedCartoon": the demo clip's narration and length. */
     narration?: string
-    main?: 'editorialRender' | 'hikmahRender' | 'cartoon' | 'cartoonAuto' | 'seedCartoon' | 'seed' | 'export' | 'key' | 'overlays' | 'speech' | 'videos' | 'import' | 'upscale' | 'flowExport' | 'flowImport' | 'styleRefs'
+    main?: 'editorialRender' | 'hikmahRender' | 'cartoon' | 'cartoonAuto' | 'seedCartoon' | 'seed' | 'export' | 'key' | 'overlays' | 'speech' | 'videos' | 'import' | 'upscale' | 'flowExport' | 'flowImport' | 'styleRefs' | 'editor' | 'gameplay' | 'clipboard'
+    /** For main "editor": settings written into the demo project's editor, e.g. a saved analysis to show without calling a model. */
+    patch?: Record<string, unknown>
     /**
      * For main "flowImport": video files the user would pick, matched to pictures as the import dialog guesses.
      * For main "styleRefs": example pictures for style `styleId`.
@@ -307,6 +310,17 @@ export function attachDevHarness(win: BrowserWindow): void {
           if (log) appendFileSync(log, `[harness] cartoon ${done?.status ?? '?'} ${done?.error ?? ''} ${asset ? assetAbsPath(demoId, asset.localPath!) : ''}\n`)
         }
         if (step.main === 'overlays' && demoId) addDemoOverlays(demoId)
+        if (step.main === 'editor' && demoId && step.patch) patchEditor(demoId, step.patch)
+        // Puts a PNG on the system clipboard, as copying a picture in a browser does, to test pasting it.
+        if (step.main === 'clipboard' && step.file) await clipboard.write([new ClipboardItem({ 'image/png': new Blob([readFileSync(step.file)], { type: 'image/png' }) })])
+        // Roblox Story without the file dialog: the demo becomes a gameplay project whose clips show only the recording.
+        if (step.main === 'gameplay' && demoId && step.file) {
+          patchEditor(demoId, { gameplay: {} })
+          for (const c of getBundle(demoId).clips) patchClip(c.id, { imageAssetId: null, videoAssetId: null, motionType: 'camera', shots: [] })
+          const asset = await importGameplay(demoId, step.file)
+          patchEditor(demoId, { gameplay: { background: { assetId: asset.id, inMs: step.durationMs ?? 0, volumeDb: -12, focusX: 0.5 } } })
+          if (log) appendFileSync(log, `[harness] gameplay ${asset.localPath} ${asset.durationMs}ms ${asset.width}x${asset.height} audio=${asset.meta.hasAudio}\n`)
+        }
         if (step.main === 'videos' && demoId) addDemoVideos(demoId)
         // The Storyboard's "Video manual" without its folder and file dialogs.
         if (step.main === 'flowExport' && demoId && step.exportTo) {

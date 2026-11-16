@@ -47,6 +47,73 @@ export function overlayVisible(o: Overlay, t: number, total: number): boolean {
   return t >= o.start && t < overlayEnd(o, total)
 }
 
+/** How long a popping picture takes to rise into place and fade in. */
+export const OVERLAY_POP_SEC = 0.3
+/** How far below its spot a popping picture starts, as a fraction of the frame height. */
+const POP_RISE = 0.04
+
+/** A popping picture's lift (fraction of frame height, positive is lower) and opacity factor at timeline second `t`. */
+export function overlayPop(o: Pick<ImageOverlay, 'pop' | 'start'>, t: number): { dy: number; alpha: number } {
+  if (!o.pop) return { dy: 0, alpha: 1 }
+  const u = Math.max(0, Math.min(1, (t - o.start) / OVERLAY_POP_SEC))
+  return { dy: POP_RISE * Math.pow(1 - u, 3), alpha: u }
+}
+
+/** The same rise as an FFmpeg overlay y expression, for a picture whose resting top edge is `y` px in a frame `h` px tall. */
+export function overlayPopYExpr(o: Pick<ImageOverlay, 'start'>, y: number, h: number): string {
+  return `${y}+${(POP_RISE * h).toFixed(2)}*pow(1-clip((t-${o.start.toFixed(3)})/${OVERLAY_POP_SEC},0,1),3)`
+}
+
+export interface CueClip {
+  id: string
+  /** The clip's start on the timeline, in seconds. */
+  start: number
+  /** The clip's caption words as shown, in seconds from the clip's start (shared/timeline clipCaptionWords). */
+  words: { start: number }[]
+}
+
+/**
+ * Overlays pinned to a spoken word moved onto that word's current time, keeping their length. The preview and the
+ * export both call it with the same clip words, so a re-recorded narration never leaves a picture on the old sentence.
+ */
+export function resolveOverlayCues<T extends Overlay>(overlays: T[], clips: CueClip[]): T[] {
+  const byId = new Map(clips.map((c) => [c.id, c]))
+  return overlays.map((o) => {
+    if (o.kind !== 'image' || !o.cue) return o
+    const clip = byId.get(o.cue.clipId)
+    if (!clip) return o
+    const word = clip.words[Math.min(o.cue.word, clip.words.length - 1)]
+    const start = Math.round((clip.start + (word?.start ?? 0)) * 1000) / 1000
+    const shift = start - o.start
+    return { ...o, start, end: o.end == null ? null : Math.round((o.end + shift) * 1000) / 1000 }
+  })
+}
+
+export interface StorySentence {
+  clipId: string
+  /** Index of the sentence's first word among the clip's caption words. */
+  word: number
+  start: number
+  end: number
+  text: string
+}
+
+/** The narration as sentences on the timeline, for pinning pictures to what is being said. */
+export function storySentences(clips: { id: string; start: number; words: { text: string; start: number; end: number }[] }[]): StorySentence[] {
+  const out: StorySentence[] = []
+  for (const c of clips) {
+    let from = 0
+    c.words.forEach((w, i) => {
+      const last = i === c.words.length - 1
+      if (!/[.!?…]["”')]*$/.test(w.text) && !last) return
+      const ws = c.words.slice(from, i + 1)
+      out.push({ clipId: c.id, word: from, start: c.start + ws[0].start, end: c.start + w.end, text: ws.map((x) => x.text).join(' ') })
+      from = i + 1
+    })
+  }
+  return out
+}
+
 /** Dark ink for light text and white for dark text: used for boxes and outlines. */
 export function contrastColor(hex: string): string {
   const h = hex.replace('#', '')

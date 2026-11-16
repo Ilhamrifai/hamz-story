@@ -656,6 +656,26 @@ export function generateThumbnailImage(projectId: string, prompt: string, charac
   })
 }
 
+/**
+ * A picture that pops up over a Roblox Story (shared/gameplay.ts SentenceIdea): landscape, one clear subject, no text.
+ * Like a thumbnail background it belongs to no clip; the Kalimat panel pins the finished asset to its sentence.
+ */
+export function generateOverlayImage(projectId: string, prompt: string): Job {
+  if (typeof prompt !== 'string' || !prompt.trim() || prompt.length > 1200) throw new Error('Prompt gambar kalimat ini kosong atau terlalu panjang.')
+  const project = getProject(projectId)
+  const full = `${prompt.trim()}\n\nA picture shown in the middle of a vertical storytelling video: one clear focal subject, high contrast, readable at phone size, simple background. No text, no letters, no logos, no watermark.`
+  if (usesLocalImages()) {
+    const job = insertJob({ projectId, kind: 'image', provider: getSettings().imageProvider })
+    return startLocalImage(job, async () => ({ prompt: full.slice(0, OPENAI_PROMPT_LIMIT), aspect: '16:9' }))
+  }
+  const job = insertJob({ projectId, kind: 'image', provider: 'higgsfield' })
+  return startHiggsfield(job, async () => {
+    const model = getImageModel(project.imageModel)
+    const text = full.slice(0, promptLimit(model))
+    return { endpoint: model.id, body: imageBody(model, text, '16:9', []), payload: { target: 'thumbnail', model: model.id, prompt: text } }
+  })
+}
+
 export function generateCharacterSheet(characterId: string): Job {
   const existing = activeJobFor({ characterId }, 'sheet')
   if (existing) return existing

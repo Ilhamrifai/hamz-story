@@ -1183,3 +1183,61 @@ Uji memeriksa manifold/winding/UV lambung, semua detail dalam box bersama, desai
 jawaban AI tiruan dua klip, fitting/retime/seek, framing dua kapal pada banyak sudut dan rasio layar.
 Dev harness merender tugboat, kapal kontainer, towing dan cutaway, lalu memeriksa UI, seek piksel
 identik, ekspor MP4 dan ekspor demo biasa. Semua data sementara; tidak memakai API berbayar.
+
+## Referensi audio: Gemini yang mendengar, aplikasi yang mengukur
+
+Analisis audio butuh model yang menerima audio. Dari penyedia di aplikasi ini hanya Gemini yang bisa, jadi `audioReference.ts` selalu
+memanggil Gemini langsung (kunci cerita, atau kunci TTS bila hanya itu yang ada), bukan model aktif. Audio dikirim sebagai MP3 mono
+22 kHz 48 kbps, maksimal 3 menit pertama (sekitar 1 MB), karena itu cukup untuk mendengar vokal, musik, dan efek. Loudness tidak
+diminta ke model: ffmpeg `ebur128` mengukurnya (LUFS, LRA, true peak), lalu angka itu diberikan ke model sebagai fakta untuk menilai
+mixing. File referensi hanya dibaca, tidak disalin ke proyek.
+
+Laporan sound designer tidak berguna kalau tidak bisa dipakai, jadi model juga memetakan apa yang ia dengar ke pengaturan yang memang ada:
+gaya baca (natural, mendongeng, bersemangat, atau "reference" dengan arahan TTS yang ditulis dari suara referensi), kecepatan, efek
+suara narator, suasana musik gratis, volume musik, ducking, kepadatan efek suara, dan prompt Suno. Semua nilai dibatasi ke pilihan yang
+valid sebelum disimpan, dan tidak ada yang berubah sampai pengguna menekan Terapkan. `audioReference` ikut disalin ke preset channel dan
+Shorts karena `voiceStyle: "reference"` membaca arahannya dari sana; tanpa itu gaya baca kembali ke Natural.
+
+## Roblox Story: gameplay sebagai track proyek, bukan gambar klip
+
+Rekaman gameplay satu file panjang yang harus terus berjalan melewati sambungan klip. Kalau dipasang sebagai video tiap klip, setiap klip
+mulai dari detik yang ditentukan sendiri dan gampang meloncat. Karena itu rekaman disimpan sebagai track proyek di `editor.gameplay.background`
+(seperti musik). Detik rekaman untuk detik timeline mana pun dihitung satu fungsi, `gameplaySourceSec` di `shared/gameplay.ts`: titik mulai
+ditambah waktu timeline, diulang di akhir rekaman. Pratinjau memakai satu `<video>` di bawah klip, dan klip tanpa gambar dibiarkan
+tembus pandang. Ekspor merender segmen tiap klip dari rekaman itu (`-stream_loop -1 -ss`), jadi pipeline segmen, transisi, overlay, dan
+caption tidak berubah. Transisi di antara dua potongan rekaman yang bersambung tidak terlihat karena isinya sama.
+
+Suara game dicampur seperti musik: diulang dari detik yang sama dengan gambarnya, dan turun dengan kurva ducking yang sama dengan musik
+di pratinjau maupun ekspor. File yang tidak bisa diputar Chromium (MKV bawaan OBS, WMV, H.265) diubah sekali ke H.264 MP4 saat dipilih,
+supaya pratinjau dan ekspor membaca file yang sama. Gambar per kalimat di tengah layar (P2) akan memakai overlay gambar yang sudah ada.
+
+## Gambar per kalimat: menempel ke kata, bukan ke detik
+
+Gambar yang diselipkan ke sebuah kalimat menyimpan `cue: { clipId, word }`, yaitu indeks kata pertama kalimat itu di kata caption klip.
+Waktu mulainya dihitung ulang dari kata tersebut setiap kali dibaca (`resolveOverlayCues` di `shared/overlays.ts`), dan durasinya
+dipertahankan. Kalau narasi direkam ulang atau temponya berubah, gambar tetap jatuh di kalimatnya. Pratinjau (`useOverlays`) dan ekspor
+memakai kata yang sama dengan caption, jadi keduanya selaras. Menggeser atau memotong gambar di timeline melepas `cue`-nya, karena
+pengguna sengaja memilih waktu sendiri.
+
+Animasi muncul berupa naik 4% tinggi layar dan memudar selama 0,3 detik (`overlayPop`). Animasi skala tidak dipakai, karena filter
+overlay FFmpeg tidak menerima ukuran input yang berubah tiap frame. Di ekspor, gambar pop di-loop sebagai stream supaya `fade` alpha bisa
+berjalan, dan posisi y-nya memakai ekspresi dengan kurva yang sama (`overlayPopYExpr`). Gambar dari clipboard dibaca di proses utama lewat
+API clipboard async Electron 44 (`clipboard.read()`), karena renderer tidak bisa membaca gambar dari clipboard.
+
+Caption "Kalimat" (`captionWords: 99`) memotong per kalimat sampai 16 kata atau 90 karakter, lalu `layoutCaptionLines` memecahnya
+jadi beberapa baris. Pratinjau dan ekspor memakai fungsi yang sama.
+
+## Roblox Story P3: ide dulu, gambar hanya saat diminta
+
+Saran gambar dari AI hanya satu permintaan teks: model memilih kalimat yang paling terbantu oleh gambar (maksimal setengah jumlah
+kalimat, paling banyak 15) dan menulis ide, kata kunci pencarian, serta prompt. Tidak ada gambar yang dibuat otomatis, karena gambar AI
+memakai kredit. Jalur gratisnya adalah mencari di Google Gambar lalu menempel. Ide disimpan di `editor.gameplay.ideas` bersama `jobId`
+kalau sedang dibuat, sehingga gambar yang selesai setelah aplikasi dibuka ulang tetap menempel ke kalimatnya. Job-nya memakai jalur
+thumbnail (tidak terikat klip), dan panel Kalimat yang memasang hasilnya sebagai overlay ber-`cue`. Prompt-nya tidak menyebut game, merek,
+atau karakter berhak cipta; gaya "kartun 3D dengan figur seperti mainan balok" ditulis sebagai deskripsi.
+
+Bunyi pop dibuat di `allSoundEffects` (`shared/motionSound.ts`) dari overlay `pop`, setelah posisinya disesuaikan dengan kalimatnya.
+Pratinjau, ekspor, dan daftar lisensi audio membaca daftar efek yang sama. Kuncinya `overlay:<id>`, jadi geser dan hapus di panel Efek
+suara memakai mekanisme `motionSound.edits` yang sudah ada. Perpustakaan meme ada di `memes/` di folder data, bukan di proyek, dan
+file aslinya disimpan apa adanya supaya PNG transparan tetap transparan. Memakai meme menyalinnya ke proyek, sehingga proyek tetap utuh
+walau meme dihapus dari perpustakaan.

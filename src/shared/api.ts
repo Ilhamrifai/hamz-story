@@ -15,6 +15,15 @@ import type { ReferenceGuideEdit, ReferenceShotEdit } from './videoReference'
 import type { StyleRef } from './styles'
 import type { Hadith } from './hadith'
 import type { HadithImportDraft, HadithImportEdit } from './hadithImport'
+import type { AudioReference } from './audioReference'
+import type { SentenceIdea } from './gameplay'
+
+/** A picture in the user's meme library (main/memes.ts). */
+export interface Meme {
+  id: string
+  name: string
+  thumb: string
+}
 import type {
   ApiProvider,
   AnimationIdea,
@@ -94,6 +103,28 @@ export interface StudioApi {
     /** Saves the trimmed text after checking it is only cut from the source, never changed. */
     add(query: string, edit: HadithImportEdit): Promise<Hadith>
     remove(id: string): Promise<void>
+  }
+  /** The gameplay recording behind a Roblox Story project (shared/gameplay.ts). */
+  gameplay: {
+    /** Opens a file picker and copies (or converts to MP4) the recording into the project; null when cancelled. */
+    pick(projectId: string): Promise<Asset | null>
+    /** Picture ideas for the narration's sentences; one request to the active model. */
+    suggestPictures(projectId: string): Promise<SentenceIdea[]>
+  }
+  /** The user's meme library, shared by every project (main/memes.ts). */
+  memes: {
+    list(): Promise<Meme[]>
+    /** Opens a file picker (several files at once). */
+    add(): Promise<Meme[]>
+    addAsset(projectId: string, assetId: string, name: string): Promise<Meme[]>
+    remove(id: string): Promise<Meme[]>
+    /** Copies the meme into the project as an overlay picture. */
+    use(projectId: string, id: string): Promise<Asset>
+  }
+  /** A reference video's soundtrack heard by Gemini and mapped onto this app's audio settings (shared/audioReference.ts). */
+  audioReference: {
+    /** Opens a file picker; null when the user cancels. One Gemini request. */
+    analyze(projectId: string): Promise<AudioReference | null>
   }
   /** Channel presets: a channel look and voice (and recurring characters) reused for new projects. */
   presets: {
@@ -193,6 +224,8 @@ export interface StudioApi {
     characterSheet(characterId: string): Promise<Job>
     /** A thumbnail background (16:9, or 9:16 for Shorts) from a prompt, with these characters' sheets as references; the job's result is the picture. */
     thumbnail(projectId: string, prompt: string, characterIds: string[], aspect?: AspectRatio): Promise<Job>
+    /** A landscape picture to pop up over a Roblox Story sentence; the job's result asset is the picture. */
+    overlayImage(projectId: string, prompt: string): Promise<Job>
     missingImages(projectId: string): Promise<Job[]>
     /** AI videos for the selected clips (or all when omitted), skipping existing videos. */
     missingVideos(projectId: string, clipIds?: string[]): Promise<Job[]>
@@ -267,6 +300,8 @@ export interface StudioApi {
     analyzeVideoSounds(projectId: string, again?: boolean | 'ownAudio'): Promise<{ videos: number; sounds: number; failed: number; error: string | null; videoIds: string[] }>
     /** A logo or watermark image for an overlay. */
     pickImage(projectId: string): Promise<Asset | null>
+    /** The image on the clipboard saved as an overlay picture; throws when the clipboard holds no image. */
+    pasteImage(projectId: string): Promise<Asset>
     /** Project-owned visual evidence for Motion kartun planning; does not replace clip media. */
     pickCartoonReferences(projectId: string): Promise<Asset[]>
     /** The user's own image or video file as the clip's visual (or as its further picture `shotId`); null when canceled. */

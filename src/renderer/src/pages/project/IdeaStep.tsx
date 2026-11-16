@@ -470,8 +470,9 @@ export function IdeaStep() {
                     <Segmented
                       size="sm"
                       value={voiceStyle.id}
-                      onChange={(v) => updateEditor({ voiceStyle: v })}
-                      options={VOICE_STYLES.map((s) => ({ id: s.id, label: s.label, title: s.desc }))}
+                      onChange={(v) => updateEditor({ voiceStyle: v as typeof project.editor.voiceStyle })}
+                      options={[...VOICE_STYLES.map((s): { id: string; label: string; title: string } => ({ id: s.id, label: s.label, title: s.desc })),
+                        ...(project.editor.audioReference?.apply.voiceDirection ? [{ id: 'reference', label: 'Referensi', title: 'Gaya bicara yang ditulis dari narator video referensimu (Editor › Musik › Referensi audio).' }] : [])]}
                     />
                   </div>
                 )}

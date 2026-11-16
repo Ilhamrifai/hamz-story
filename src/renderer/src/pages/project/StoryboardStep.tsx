@@ -67,6 +67,7 @@ import { DownloadMenu } from './DownloadMenu'
 import { CreativeVideoMenu } from './CreativeVideoMenu'
 import { CartoonPanel } from './CartoonMaker'
 import { CookingPanel } from './CookingPanel'
+import { GameplayPanel } from './GameplayPanel'
 import { AnimationMaker } from './AnimationMaker'
 import { MotionAdvisor } from './MotionAdvisor'
 import { referenceTime } from '@shared/videoReference'
@@ -1018,7 +1019,7 @@ export function StoryboardStep() {
                 ? `Perbarui suara narasi (${narration.stale})`
                 : 'Rekam ulang suara narasi'}
         </Button>}
-        <Button
+        {!project.editor.gameplay && <Button
           className="border-[1.5px] border-ink font-semibold"
           icon={<ImageIcon className="size-[17px]" />}
           disabled={!stats.needImg || !!project.editor.cooking || !!project.editor.geo}
@@ -1029,9 +1030,9 @@ export function StoryboardStep() {
           {credits != null && stats.needImg > 0 && (
             <span className="font-normal text-ink-2">≈ {Math.round(credits * stats.needImg * 10) / 10} kr</span>
           )}
-        </Button>
-        <FlowKitMenu />
-        {readyForVideo && (
+        </Button>}
+        {!project.editor.gameplay && <FlowKitMenu />}
+        {readyForVideo && !project.editor.gameplay && (
           <Button
             variant="primary"
             icon={<Clapperboard className="size-[17px]" />}
@@ -1064,6 +1065,7 @@ export function StoryboardStep() {
           <StoryboardReviewDialog open={reviewOpen} onClose={() => setReviewOpen(false)} />
           {project.editor.cartoon && !project.editor.affiliate && <CartoonPanel selected={sel ?? null} />}
           {(project.editor.cooking || project.editor.geo) && !project.editor.affiliate && <CookingPanel />}
+          {project.editor.gameplay && <GameplayPanel />}
           {stale > 0 && !project.editor.cartoon && !project.editor.geo && (
             <div className="flex items-center gap-3 rounded-2xl border border-sun bg-sun-soft px-4 py-3 text-sm text-sun-ink">
               <Sparkles className="size-[18px] shrink-0" />
