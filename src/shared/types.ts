@@ -137,7 +137,7 @@ export interface EditorSettings {
   affiliate?: AffiliateBrief
   /** Present only for Motion kartun 3D projects: the script follows that format and clips animate from a scene plan. */
   cartoon?: {
-    look?: 'classic' | 'daily'
+    look?: 'classic' | 'daily' | 'flat'
     /** Project-owned visual evidence, scoped to the chosen clip or picture. */
     references?: CartoonReference[]
     /** Storytelling camera preset (see shared/cinematic.ts); absent or auto reads it from the story's words. */

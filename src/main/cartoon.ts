@@ -9,14 +9,19 @@ import { allowsCartoon } from '@shared/videoCreative'
 import {
   CARTOON_CLASSIC_RULES,
   CARTOON_DAILY_RULES,
+  CARTOON_FLAT_PLAN_SCHEMA,
+  CARTOON_FLAT_RULES,
+  flatDirection,
   CARTOON_ROSTER_RULES,
   CARTOON_ROSTER_SCHEMA,
   everydayDirection,
+  readFollow,
   readSuggestedRoster,
   CLASSIC_SKIN,
   CARTOON_FRAMINGS, CARTOON_FX, CARTOON_MAX_SECONDS, CARTOON_MOVES, CARTOON_PLAN_SCHEMA, CARTOON_SETTINGS, CARTOON_VIEWS, readCartoonPlan, readCartoonRoster, retimeCartoonPlan,
   type CartoonCharacter, type CartoonRoster, type CartoonRosterPerson, type CartoonDraft, type CartoonPlan, type CartoonSet, type CartoonShotCamera
 } from '@shared/cartoon'
+import { CARTOON_EDIT_SCHEMA, applyCartoonEdit, cartoonEditRules, cartoonEditScene } from '@shared/cartoonEdit'
 import { CRITIC_HEADING, CRITIC_RUBRICS, critiqueForPlanner, withCritique, type Critique } from '@shared/critic'
 import { STORY_PRESET_INFO, autoCamera, cameraHints, directPlan, presetReason, type StorySpan } from '@shared/cinematic'
 import { LANGUAGES } from '@shared/models'
@@ -156,9 +161,9 @@ export async function suggestCartoonRoster(projectId: string): Promise<CartoonRo
     name: 'cartoon_roster',
     schema: CARTOON_ROSTER_SCHEMA,
     system: `${CARTOON_ROSTER_RULES}
-${look === 'daily' ? 'Everyday look: Indonesian workplaces and homes; prefer office, bossroom, meeting, pantry, lobby, parking and bedroom, and office clothes (shirt, batik, suit, security, hoodie, tshirt).' : look === 'classic' ? 'Classic look: a punchy history cartoon; distinct hats and period clothes, any place the story needs.' : 'Any place the story needs.'}
+${look === 'flat' ? 'Flat 2D look: ordinary Indonesian life; prefer countryside, village, town, market, room and office, everyday clothes (plain tops, tshirt, koko with peci for elders, caping for a farmer, daster at home) and warm skin colours.' : look === 'daily' ? 'Everyday look: Indonesian workplaces and homes; prefer office, bossroom, meeting, pantry, lobby, parking and bedroom, and office clothes (shirt, batik, suit, security, hoodie, tshirt).' : look === 'classic' ? 'Classic look: a punchy history cartoon; distinct hats and period clothes, any place the story needs.' : 'Any place the story needs.'}
 Write names, roles and around in ${language}.`,
-    prompt: JSON.stringify({ idea: project.synopsis.slice(0, 4000), ...(scenes ? { scenes } : {}) })
+    prompt: JSON.stringify({ idea: project.synopsis, ...(scenes ? { scenes } : {}) })
   })
   const roster = readSuggestedRoster(answer, Date.now().toString(36))
   if (!roster.places.length && !roster.cast.length) throw new Error('AI belum memberikan saran. Coba lagi atau pilih model lain di Pengaturan.')
@@ -219,7 +224,9 @@ export function getCartoonDraft(clipId: string, shotId: string | null = null): C
   const read = readCartoonPlan(raw.plan, raw.plan.duration)
   // Plans composed before the quiet faces and the background coworkers get them too, in preview and render alike; the
   // pass changes nothing on a plan that already has them.
-  const plan = project.editor?.cartoon?.look === 'daily' ? everydayDirection(read) : read
+  // The flat look is a property of the project, so switching it repaints existing scenes without composing them again.
+  const look = project.editor?.cartoon?.look
+  const plan = look === 'daily' ? everydayDirection(read) : look === 'flat' ? flatDirection(read) : { ...read, style: undefined }
   return {
     plan: Math.abs(plan.duration * 1000 - source.durationMs) > 35 ? retimeCartoonPlan(plan, source.durationMs / 1000) : plan,
     direction: typeof raw.direction === 'string' ? raw.direction : '',
@@ -228,6 +235,8 @@ export function getCartoonDraft(clipId: string, shotId: string | null = null): C
     referenceRevision: raw.referenceRevision,
     // Said beside the shot list: shots timed against estimated words can land a beat early or late until a voice exists.
     timing: source.cues.timing,
+    ...(Array.isArray(raw.edits) ? { edits: raw.edits.slice(-EDIT_TURNS) } : {}),
+    canUndo: editHistory(path).length > 0,
     ...(typeof raw.preset === 'string' ? { preset: raw.preset, presetReason: typeof raw.presetReason === 'string' ? raw.presetReason : '' } : {})
   }
 }
@@ -244,6 +253,7 @@ const PLAN_RULES = [
   'Every sentence of narration is illustrated literally: the props carry the joke. When the narration stresses a number, year, name or place, show it once on a sign or banner in the world rather than nowhere. Never show text except on a "sign" prop (a small label, at most 4 words) or a "banner" prop (a big poster on two poles for a slogan, advert, price or rule, at most 8 words, placed at least 4 m behind the action so it reads as background), in the narration language.',
   'Shots: cover the whole duration. Roughly one shot per 2 to 5 seconds, each starting 0 to 3 frames before the word it illustrates, using narrationCues. Reuse the same set between shots unless the story changes place.',
   'Camera: choose a framing word, never coordinates. extreme = the subject small in a huge world, for size and scale; wide = establishing, full, medium, closeup = a reaction (on a prop bigger than 4 m it shows one region of it, for a detail the narration names), low = looking up for drama, success and heroes, high = above eye level looking down at a person who is small, judged, mocked or struggling, pov = through a character\'s eyes at what they see (set over to that character; the camera takes their head, so they are not drawn), aerial = from above at an angle, top = straight down for positions, layouts and routes, insert = a close look at a small prop, macro = as close as the lens goes, for a tiny mechanism or one spot of a big prop. Vary framing and angle (0 is the +z side, 90 the +x side). Keep angle consistent within a beat so screen direction does not flip.',
+  'follow is null for most shots. Set follow {target, mode} when a person travels and the shot is about the journey: the camera rides with target for the whole shot. mode behind = behind them, seeing where they go (arriving, searching, a long walk); front = ahead of them looking back at their face as they come on (determination, worry on the move); side = alongside in profile (running, a race, a walk and talk); shoulder = just over their shoulder toward the shot subject or the way ahead (what they are about to face). follow replaces angle and over for that shot; framing still sets how big they are.',
   'Camera moves (move) run over the whole shot: hold = a slow creep (the default), push = a slow push in for emotion, a realisation or tension, dollyIn = push in for an important moment, reveal = start aimed beside the subject and swing onto it on the word that names it (an answer, a surprise, the source of fear), dollyOut = pull back for a conclusion or to reveal context, orbit = a 60 degree arc round the subject for its overall shape, track = slide sideways past the subject or follow it while it travels, crane = rise from low to high while aiming at the subject, for scale. cameraHints gives each narration line a recommended framing, move and view with the reason, read from its words (size, inside, parts, force, movement, layout, shape, detail, conclusion). Follow the hint of the line a shot covers unless the story clearly needs otherwise. Every change of shot needs a visual reason tied to its narration; never move or change the camera at random. reason states it in one short Indonesian sentence naming the narration words it answers.',
   'view shows the subject prop differently from viewAt (the word that names it), opening over about 1 second: cutaway slices away the half nearest the camera so its inside shows (how it works, what is inside, a hull full of air; frame it closeup so the inside is big, and the camera aims at the inner parts by itself), exploded pulls its parts apart (what it is made of, its components), xray turns its shell to glass so the parts inside glow. Only a prop subject built from parts can take a view: the built-in ships already have an inside (inner bottom, bulkheads, engine); for a custom prop add the inside as parts with inner true, placed within the shell, and set inner false on every other part. During a view keep the move hold, dollyIn or orbit, never a whip or snap. Otherwise view is normal and viewAt the shot start.',
   'arrows draw glowing diagram arrows on a target (a prop or actor id in the shot, empty for the subject) from the word that names the force: up = a push from below such as buoyancy or lift, down = weight hanging from the centre, left and right = a push toward that side of the picture, inward = pressure from both sides and below. label names the force in at most 3 words in signLanguage; color is #rrggbb or empty for the defaults (up blue, down red). Use arrows only where the narration names a force, a push, a pull or a direction, at most 3 per shot, on a hold camera so they read. labels are callout pills with a pointer line naming a part or a value the narration says (at most 4 words in signLanguage, at most 2 per shot), appearing on that word; style tag instead hangs a gold tag on a string over a person\'s head for an amount or a role that belongs to them (a salary, a price, a title), one per person, and it stays on that person in later shots by itself; y is where on the target the pointer lands as a share of its height (0 bottom, 0.5 middle, 1 top; the waterline of a built-in ship is about 0.1 and the middle of its hull about 0.08); never repeat a sign or banner. Leave arrows and labels empty otherwise.',
@@ -297,6 +307,8 @@ export async function planCartoon(clipId: string, direction: string, shotId: str
     const classic = project.editor?.cartoon?.look === 'classic'
     // The everyday look: round white heads, real clothes, office settings, tags over heads.
     const daily = project.editor?.cartoon?.look === 'daily'
+    // The flat 2D look: the same plan, painted side-on like a flat explainer cartoon.
+    const flat = project.editor?.cartoon?.look === 'flat'
     const order = clipsOf(project.id).map((c) => c.id)
     const position = order.indexOf(clipId)
     const sceneOrder = order.length <= 1 ? 'only' : position === 0 ? 'first' : position === order.length - 1 ? 'last' : 'middle'
@@ -312,8 +324,8 @@ export async function planCartoon(clipId: string, direction: string, shotId: str
       name: 'cartoon_scene',
       images: references.images.length ? references.images : undefined,
       maxOutputTokens: 16_384,
-      schema: CARTOON_PLAN_SCHEMA,
-      system: `${classic ? `${PLAN_RULES}\n${CARTOON_CLASSIC_RULES}` : daily ? `${PLAN_RULES}\n${CARTOON_DAILY_RULES}` : PLAN_RULES}\n${CARTOON_PERFORMANCE_RULES}\n${CARTOON_CHAT_RULES}\n${CARTOON_REFERENCE_RULES}\n${CARTOON_VESSEL_RULES}\n${CRITIC_AWARE}`,
+      schema: flat ? CARTOON_FLAT_PLAN_SCHEMA : CARTOON_PLAN_SCHEMA,
+      system: `${classic ? `${PLAN_RULES}\n${CARTOON_CLASSIC_RULES}` : daily ? `${PLAN_RULES}\n${CARTOON_DAILY_RULES}` : flat ? `${PLAN_RULES}\n${CARTOON_FLAT_RULES}` : PLAN_RULES}\n${CARTOON_PERFORMANCE_RULES}\n${CARTOON_CHAT_RULES}\n${CARTOON_REFERENCE_RULES}\n${CARTOON_VESSEL_RULES}\n${CRITIC_AWARE}`,
       prompt: JSON.stringify({
         videoTopic: project.synopsis,
         sceneTitle: clip.title,
@@ -360,9 +372,13 @@ export async function planCartoon(clipId: string, direction: string, shotId: str
     const kept = plan.cast.map((c) => cast.find((k) => k.id === c.id) ?? { ...c, face: c.face || seedFrom(`${project.id}|${c.id}`) })
     const merged = classic ? { ...plan, cast: kept.map((c) => ({ ...c, skin: CLASSIC_SKIN })) }
       : daily ? everydayDirection({ ...plan, cast: kept.map((c) => ({ ...c, skin: CLASSIC_SKIN, figure: 'round' as const })) })
+      // Big round heads with real skin, as in flat explainer stories.
+      : flat ? flatDirection({ ...plan, cast: kept.map((c) => ({ ...c, figure: 'round' as const, skin: c.skin === CLASSIC_SKIN ? '#e9b98c' : c.skin })) })
       : { ...plan, cast: kept }
     const draft: CartoonDraft = { plan: merged, direction, narration: clip.narration, referenceRevision: JSON.stringify(cartoonReferencesFor(project.editor.cartoon?.references, clipId, shotId)), ...(span.preset ? { preset: span.preset, presetReason: span.reason } : {}) }
     writeAtomic(draftPath(clip, shotId), draft)
+    // A new composition starts a new conversation; undo would otherwise jump back into the scene it replaced.
+    writeAtomic(historyPath(draftPath(clip, shotId)), [])
     saveCast(project.id, merged)
     return { ...draft, timing: source.cues.timing }
   } finally {
@@ -385,19 +401,84 @@ export function setCartoonShotCamera(clipId: string, shotId: string | null, inde
     const order = clipsOf(project.id).map((c) => c.id)
     const position = order.indexOf(clipId)
     const sceneOrder = order.length <= 1 ? 'only' : position === 0 ? 'first' : position === order.length - 1 ? 'last' : 'middle'
-    shot = autoCamera(draft.plan, index, animationContext(clip, project, shotId).cues.cues, sceneOrder, storySpan(project, clipId))
+    shot = { ...autoCamera(draft.plan, index, animationContext(clip, project, shotId).cues.cues, sceneOrder, storySpan(project, clipId)), follow: null }
   } else {
     if (!choice || typeof choice !== 'object') throw new Error('Pilihan kamera tidak valid.')
     const framing = CARTOON_FRAMINGS.includes(choice.framing) ? choice.framing : shot.framing
     const move = CARTOON_MOVES.includes(choice.move) ? choice.move : shot.move
     const view = CARTOON_VIEWS.includes(choice.view) ? choice.view : shot.view
-    shot = { ...shot, framing, move, view, reason: 'Dipilih manual.' }
+    const follow = choice.follow === undefined ? shot.follow ?? null : readFollow(choice.follow, shot.actors)
+    shot = { ...shot, framing, move, view, follow, reason: 'Dipilih manual.' }
   }
   // Read back through the plan reader, so a manual view on a shot without a prop subject falls back like an AI answer would.
   const plan = readCartoonPlan({ ...draft.plan, shots: draft.plan.shots.map((s, i) => (i === index ? shot : s)) }, draft.plan.duration)
-  const next: CartoonDraft = { plan, direction: draft.direction, narration: draft.narration, ...(draft.preset ? { preset: draft.preset, presetReason: draft.presetReason } : {}) }
+  const next: CartoonDraft = { plan, direction: draft.direction, narration: draft.narration, ...(draft.referenceRevision ? { referenceRevision: draft.referenceRevision } : {}), ...(draft.edits ? { edits: draft.edits } : {}), ...(draft.preset ? { preset: draft.preset, presetReason: draft.presetReason } : {}) }
   writeAtomic(draftPath(clip, shotId), next)
-  return { ...next, stale: draft.stale, timing: draft.timing }
+  return { ...next, stale: draft.stale, timing: draft.timing, canUndo: draft.canUndo }
+}
+
+/** Chat turns kept with a draft, and earlier versions kept for "Batalkan": enough for a working session, small on disk. */
+const EDIT_TURNS = 20
+const EDIT_UNDO = 12
+const historyPath = (draft: string): string => `${draft}.history.json`
+
+function editHistory(draft: string): CartoonDraft[] {
+  try {
+    const raw = JSON.parse(readFileSync(historyPath(draft), 'utf8')) as unknown
+    return Array.isArray(raw) ? (raw as CartoonDraft[]) : []
+  } catch {
+    return []
+  }
+}
+
+const editing = new Set<string>()
+
+/**
+ * "Ubah lewat chat": the model returns only the difference the instruction asks for (light, weather, decoration,
+ * props, camera per shot, backdrop, cards, effects, crowds) and the app applies it to the saved plan, so the rest of the
+ * scene is untouched. The version before is kept, so every edit can be taken back.
+ */
+export async function editCartoon(clipId: string, shotId: string | null, instruction: string): Promise<CartoonDraft & { reply: string; changes: number }> {
+  if (typeof clipId !== 'string' || !clipId || (shotId !== null && typeof shotId !== 'string') || typeof instruction !== 'string' || !instruction.trim() || instruction.length > 600) throw new Error('Tulis ubahan yang kamu mau, maksimal 600 huruf.')
+  const key = JSON.stringify([clipId, shotId])
+  if (editing.has(key) || planning.has(key)) throw new Error('Adegan ini masih diubah. Tunggu sampai selesai.')
+  const draft = getCartoonDraft(clipId, shotId)
+  if (!draft) throw new Error('Susun adegannya dulu, lalu ubah lewat chat.')
+  editing.add(key)
+  try {
+    const clip = getClip(clipId), project = getProject(clip.projectId)
+    const source = animationContext(clip, project, shotId)
+    const answer = await generateJson<{ reply?: unknown }>({
+      name: 'cartoon_edit',
+      maxOutputTokens: 4096,
+      schema: CARTOON_EDIT_SCHEMA,
+      system: cartoonEditRules(draft.plan.style === 'flat'),
+      prompt: JSON.stringify({ instruction: instruction.trim(), scene: cartoonEditScene(draft.plan), narration: source.cues.cues })
+    })
+    const { plan, changes } = applyCartoonEdit(draft.plan, answer)
+    const reply = (typeof answer?.reply === 'string' ? answer.reply.trim().slice(0, 300) : '') || (changes ? 'Sudah diubah.' : 'Belum ada yang bisa diubah dari pesan itu. Coba sebutkan suasana, dekorasi, atau kamera yang kamu mau.')
+    const path = draftPath(clip, shotId)
+    const turn = { text: instruction.trim().slice(0, 600), reply, at: Date.now(), changed: changes > 0 }
+    const { stale: _stale, timing: _timing, canUndo: _canUndo, ...saved } = draft
+    if (changes) writeAtomic(historyPath(path), [...editHistory(path), saved].slice(-EDIT_UNDO))
+    const next: CartoonDraft = { ...saved, plan: changes ? plan : draft.plan, edits: [...(draft.edits ?? []), turn].slice(-EDIT_TURNS) }
+    writeAtomic(path, next)
+    return { ...next, stale: draft.stale, timing: draft.timing, canUndo: changes > 0 || !!draft.canUndo, reply, changes }
+  } finally {
+    editing.delete(key)
+  }
+}
+
+/** Takes back the last chat edit: the version before it returns, and its turn leaves the conversation. */
+export function undoCartoonEdit(clipId: string, shotId: string | null): CartoonDraft {
+  if (typeof clipId !== 'string' || !clipId || (shotId !== null && typeof shotId !== 'string')) throw new Error('Adegan tidak valid.')
+  const clip = getClip(clipId), path = draftPath(clip, shotId)
+  const history = editHistory(path)
+  const before = history.pop()
+  if (!before) throw new Error('Tidak ada ubahan chat yang bisa dibatalkan.')
+  writeAtomic(path, before)
+  writeAtomic(historyPath(path), history)
+  return getCartoonDraft(clipId, shotId)!
 }
 
 const refining = new Set<string>()

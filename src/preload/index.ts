@@ -66,6 +66,8 @@ const api: StudioApi = {
     cartoonShotCamera: call('story:cartoonShotCamera'),
     exportCartoonRoster: call('story:exportCartoonRoster'),
     refineCartoon: call('story:refineCartoon'),
+    editCartoon: call('story:editCartoon'),
+    undoCartoonEdit: call('story:undoCartoonEdit'),
     importCartoonRoster: call('story:importCartoonRoster'),
     motionAdvice: call('story:motionAdvice'),
     musicPrompt: call('story:musicPrompt'),

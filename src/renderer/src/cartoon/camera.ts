@@ -308,6 +308,8 @@ function baseCamera(plan: CartoonPlan, shot: CartoonShot, t: number, aspect: num
   const frame = FRAMING[shot.framing]
   const start = Math.round(shot.start * CARTOON_FPS)
   const elapsed = Math.max(0, t * CARTOON_FPS - start)
+  const riding = shot.follow ? followCamera(plan, shot, t, aspect, elapsed) : null
+  if (riding) return riding.room || !clear ? riding.pose : clearLens(plan, shot, t, riding.pose)
   const subject = subjectAt(plan, shot, t)
   // A prop keeps the same headroom as a person of its height.
   const lengthwise = subject.span && (shot.framing === 'wide' || shot.framing === 'full') ? (subject.span * (shot.framing === 'wide' ? 0.95 : 0.7)) / Math.min(1, aspect) : 0
@@ -452,6 +454,61 @@ function baseCamera(plan: CartoonPlan, shot: CartoonShot, t: number, aspect: num
   const pose: CameraPose = { pos: [x, shot.framing === 'aerial' ? camY * (1 - creep) : Math.max(camY, 0.25), z], look, fov, roll: (shot.roll * Math.PI) / 180 }
   // A room's walls already bound the lens, and its props are furniture the lens is meant to look past.
   return room || !clear ? pose : clearLens(plan, shot, t, pose)
+}
+
+/**
+ * Follow target: the lens rides with one person for the whole shot, keeping its place relative to the way they go
+ * (their walk, or the way they face when they stand): behind them looking where they head, ahead of them looking back at
+ * their face, alongside in profile with room ahead, or just over their shoulder toward the shot's subject (or the road
+ * ahead). The framing word still sets how much of them fills the frame, and push or dolly moves still close in or out.
+ */
+function followCamera(plan: CartoonPlan, shot: CartoonShot, t: number, aspect: number, elapsed: number): { pose: CameraPose; room: boolean } | null {
+  const follow = shot.follow
+  const actor = follow ? shot.actors.find((a) => a.id === follow.target) : undefined
+  if (!follow || !actor) return null
+  const frame = FRAMING[shot.framing]
+  const p = actorAt(actor, t)
+  const travels = actor.toX !== actor.x || actor.toZ !== actor.z
+  const facing = (actor.facing * Math.PI) / 180
+  let hx = travels ? actor.toX - actor.x : Math.sin(facing), hz = travels ? actor.toZ - actor.z : Math.cos(facing)
+  const hl = Math.hypot(hx, hz) || 1
+  hx /= hl; hz /= hl
+  // Right of the person as seen from behind them; a negative plan angle rides on their left instead.
+  const side = shot.angle < 0 ? -1 : 1
+  const rx = -hz * side, rz = hx * side
+  const head = headOf(plan, actor.id)
+  const close = shot.framing === 'closeup' || shot.framing === 'macro'
+  const view = shot.framing === 'macro' ? 0.75 : frame.view
+  const lookY = close ? head * (frame.lookY / HEAD_Y) : shot.framing === 'wide' || shot.framing === 'extreme' || shot.framing === 'aerial' ? Math.min(frame.lookY, 1.6) : frame.lookY
+  const fov = aspect < 1 ? 40 : 30
+  const u = glide((t - shot.start) / Math.max(0.1, shot.end - shot.start))
+  const move = shot.move ?? 'hold'
+  const reach = move === 'dollyIn' ? 1.3 + (0.78 - 1.3) * u : move === 'dollyOut' ? 0.78 + (1.3 - 0.78) * u : move === 'push' ? 1.08 + (0.84 - 1.08) * u : 1
+  const creep = move === 'hold' ? Math.min(0.12, 0.0014 * elapsed) : 0
+  const dist = Math.max(MIN_REACH, (view / (2 * Math.tan((fov * Math.PI) / 360))) * reach * (1 - creep))
+  const camY = Math.max(0.6, Math.min(4, shot.framing === 'low' ? 0.4 : shot.framing === 'high' ? 3.2 : Math.max(lookY + 0.15, Math.min(frame.camY, 3))))
+  const room = plan.sets.find((s) => s.id === shot.set)?.setting === 'room'
+  const fence = (v: number): number => (room ? Math.max(-ROOM_REACH, Math.min(ROOM_REACH, v)) : v)
+  const roll = (shot.roll * Math.PI) / 180
+  if (follow.mode === 'shoulder') {
+    const target = shot.subject && shot.subject !== actor.id ? subjectAt(plan, shot, t) : null
+    if (target && Math.hypot(target.x - p.x, target.z - p.z) >= 1.5) {
+      const ots = overShoulder(shot, p, target, view, lookY, elapsed, room, aspect)
+      if (ots) return { pose: ots, room }
+    }
+    // Nobody else to look at: over the shoulder down the way they go.
+    const ahead = 6
+    const pos: V3 = [fence(p.x - hx * OTS_BACK + rx * 0.55), OTS_HEIGHT, fence(p.z - hz * OTS_BACK + rz * 0.55)]
+    const look: V3 = [p.x + hx * ahead, Math.max(1, lookY), p.z + hz * ahead]
+    const span = ahead + OTS_BACK
+    return { pose: { pos, look, fov: Math.max(30, Math.min(60, (2 * Math.atan(Math.max(view, 3) / (2 * span)) * 180) / Math.PI * 1.6)), roll }, room }
+  }
+  // Behind keeps a little of the road ahead in the frame; front and side aim at the person, side with room to walk into.
+  const lead = follow.mode === 'behind' ? view * 0.6 : follow.mode === 'side' ? view * 0.15 : 0
+  const [ox, oz] = follow.mode === 'behind' ? [-hx, -hz] : follow.mode === 'front' ? [hx, hz] : [rx, rz]
+  const pos: V3 = [fence(p.x + ox * dist), camY, fence(p.z + oz * dist)]
+  const look: V3 = [p.x + hx * lead, lookY, p.z + hz * lead]
+  return { pose: { pos, look, fov, roll }, room }
 }
 
 /**

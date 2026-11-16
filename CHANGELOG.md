@@ -9,6 +9,60 @@ Cara menaikkan versi ada di [docs/pengembangan.md](docs/pengembangan.md#versi-da
 ## [Belum dirilis]
 
 ### Ditambahkan
+- **Kamera "Ikuti target" per shot di Motion kartun.** Di daftar shot ada pilihan "Ikuti <tokoh>" dengan mode Dari
+  belakang, Dari depan, Dari samping, atau Lewat bahu.
+  - Kamera berjalan bersama tokoh selama shot. Arahnya mengikuti arah jalan tokoh, atau arah hadapnya kalau tokoh
+    diam.
+  - Mode **Dari belakang** memperlihatkan punggung tokoh dan jalan di depannya, dan tokoh digambar dari belakang.
+  - Mode **Dari depan** mendahului tokoh dan menatap wajahnya.
+  - Mode **Dari samping** berjalan sejajar dengan tokoh yang terlihat dari samping.
+  - Mode **Lewat bahu** menampilkan kepala dan bahu tokoh besar dan buram di pojok, dengan subjek shot tetap tajam,
+    atau jalan di depan kalau tidak ada subjek lain.
+  - Framing tetap mengatur besar tokoh, dan gerak push atau dolly tetap mendekat atau menjauh.
+  - Bisa juga diminta lewat chat, misalnya "shot 2 ikuti Ujang dari belakang".
+  - AI penyusun memakainya untuk shot perjalanan.
+  - Di gaya Datar 2D, kamera menggeser mengikuti tokoh.
+- **Ubah lewat chat di panel Motion kartun.** Ketik pesan singkat seperti "bikin senja keemasan", "tambah bendera
+  dan lampion", atau "shot 3 lebih dekat". Adegan yang sudah disusun langsung berubah di pratinjau, sedangkan tokoh,
+  gerak, waktu, dan shot lain tetap sama.
+  - AI tidak menyusun ulang adegan. AI hanya mengembalikan daftar ubahan kecil, yaitu cahaya per shot, cuaca,
+    dekorasi tempat, wilayah, benda baru atau dihapus, kamera per shot (framing, gerak, putar, miring, transisi),
+    panggung polos, kartu, efek, dan orang latar. Aplikasi lalu menerapkannya ke rencana yang tersimpan.
+  - Tiap pesan ditandai "Jadi" atau "Belum" (kalau permintaannya butuh Susun ulang). Riwayat chat tersimpan per klip,
+    dan "Batalkan" mengembalikan versi sebelumnya (sampai 12 langkah).
+  - Ada tombol cepat untuk suasana, dekorasi, dan kamera, pilihan "Langsung buat video setelah diubah", dan
+    "Terapkan juga ke semua klip".
+  - Berlaku untuk gaya 3D maupun Datar 2D.
+- **Gaya Datar 2D lebih hidup**, dengan hukum kartun panggung dari skill bang-motion (MIT):
+  - Dekorasi dari chat atau AI ikut dilukis: bendera, lampion yang menyala di malam hari, pohon kelapa, pisang,
+    tiang listrik, motor dan sepeda parkir, bangku, pot, lapak, dan gerobak.
+  - Cuaca juga dilukis: mendung, kabut, dan hujan.
+  - Burung lewat, debu di sorot lampu dan papan tulis, serta daun kelapa bergoyang.
+  - Senja keemasan menghangatkan seluruh tempat, tidak hanya langitnya.
+  - Pindah tempat dengan transisi glide memakai geser singkat (keluar 0,28 dtk, masuk 0,42 dtk, sekitar 5% lebar
+    layar, blur tipis).
+  - Shot wide dibuat lebih dekat, jadi tokoh sekitar sepertiga tinggi frame.
+- **Gaya Datar 2D untuk Motion kartun 3D.** Pilihan keempat di "Gaya tokoh", dibuat dari analisis video cerita
+  animasi datar.
+  - Rencana adegannya sama dengan gaya 3D (tokoh, Pemeran & tempat, bunyi, chat, label, kritikus, dan Sempurnakan
+    otomatis tetap berlaku). Bedanya, gambarnya dilukis 2D di komputer ini: panggung dilihat dari depan lewat lensa
+    panjang, tokoh berkepala bulat dengan warna kulit, dan bayangan lembut di kaki.
+  - Latar lukisan per tempat:
+    - sawah di bawah gunung;
+    - jalan kampung dengan rumah, pohon kelapa, dan marka jalan;
+    - kamar gelap dengan lampu gantung yang menyorot tokoh;
+    - kantor, pasar, kota, pantai, dan hutan.
+  - Tiap shot bisa berpindah ke panggung polos: panggung gelap bersorot lampu, papan tulis hijau, atau kertas hangat.
+  - Kartu info baru:
+    - balon ucapan dan gelembung pikiran (berisi gambar benda);
+    - label harga atau waktu ("Rp 30 JUTA", "2 TAHUN KEMUDIAN");
+    - grafik naik atau turun yang tergambar sendiri;
+    - catatan tempel, kalender musim, dan baris tulisan papan tulis;
+    - buku dengan kalimat yang dilingkari, dan perbandingan "ini, bukan itu".
+  - Transisi cut, fade, dan whip (sapuan ke samping dengan blur). Caption otomatis diatur tiga kata di sekitar 74%
+    tinggi layar.
+  - Saran ide AI dan Saran AI pemeran mengikuti gaya ini: cerita kehidupan sehari-hari dengan satu pilihan dan satu
+    benda kunci.
 - **Saran AI untuk ide, sudut pandang hadis, serta pemeran & tempat.**
   - Tombol "Saran ide dari AI" di bawah kotak ide (Cerita / edukasi dan Motion kartun 3D), di halaman depan dan di
     langkah Ide. Ada enam ide, masing-masing dengan judul, sudut unik, dan alasan penonton mau menonton sampai habis.

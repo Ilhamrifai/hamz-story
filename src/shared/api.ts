@@ -149,6 +149,10 @@ export interface StudioApi {
      * Compose, render and critique until the critic passes or the rounds run out; the best version stays on the clip.
      * Progress arrives as 'cartoonRefine' events.
      */
+    /** "Ubah lewat chat": applies a short instruction to the saved scene as a small edit; the version before can be restored. */
+    editCartoon(clipId: string, shotId: string | null, instruction: string): Promise<CartoonDraft & { reply: string; changes: number }>
+    /** Restores the scene as it was before the last chat edit. */
+    undoCartoonEdit(clipId: string, shotId: string | null): Promise<CartoonDraft>
     refineCartoon(clipId: string, direction: string, shotId?: string | null): Promise<{ rounds: { mean: number; pass: boolean; assetId: string }[]; best: { mean: number; pass: boolean; assetId: string } }>
     /** Saves places and people as a JSON file the user picks; null when the dialog is canceled. */
     exportCartoonRoster(name: string, roster: CartoonRoster): Promise<string | null>

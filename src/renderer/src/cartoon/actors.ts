@@ -275,7 +275,12 @@ function faceAt(a: CartoonActor, t: number): CartoonExpression {
   return expr
 }
 
-interface Drawing { key: string; w: number; h: number; k: number; x: number; z: number; mirror: boolean; draw: (p: Pen) => void; standing: boolean }
+/** A person for the flat painter: the drawing, its lean (radians, top toward -x when positive) and squash. */
+export interface FlatFigure { drawing: Drawing; tilt: number; stretch: number; background: boolean }
+/** An effect for the flat painter: a square drawing of `size` design units, `scale` metres wide, centred at x, y, z. */
+export interface FlatFx { key: string; size: number; draw: (p: Pen) => void; x: number; y: number; z: number; scale: number; onTop: boolean }
+
+export interface Drawing { key: string; w: number; h: number; k: number; x: number; z: number; mirror: boolean; draw: (p: Pen) => void; standing: boolean }
 
 interface Figure {
   visible?: boolean
@@ -387,7 +392,9 @@ export class Stage {
         index, outfit, outfitKey: change ? `${a.id}~${change}` : a.id, x: at.x, z: at.z, dx, dz, moving: at.moving, mode: performance.mode, background: a.role === 'background',
         expr: faceAt(a, t), lid: lidAt(t, index, swaps), phase: at.phase, gait: at.gait, performance,
         tool: performance.mode === 'saw' ? sawStroke(performance.clock, 0) : performance.mode === 'hammer' ? hammerStrike(performance.clock, 0) : 0,
-        tilt: a.tilt ?? 0, hold: a.hold ?? 'none', back: !!shot.over && a.id === shot.over,
+        tilt: a.tilt ?? 0, hold: a.hold ?? 'none',
+        // Seen from behind when the lens stands at their shoulder or rides behind them.
+        back: (!!shot.over && a.id === shot.over) || (shot.follow?.target === a.id && (shot.follow.mode === 'behind' || shot.follow.mode === 'shoulder')),
         ...cartoonActing(a, shot, t, hash(index + 7, 5))
       })
     })
@@ -443,10 +450,11 @@ export class Stage {
     return used
   }
 
-  private oneFx(f: CartoonFx, shot: CartoonShot, t: number, cam: THREE.Camera, used: number): number {
+  /** What one effect looks like at t and where it is, or null outside its time; shared by the 3D stage and the flat painter. */
+  private fxDrawing(f: CartoonFx, shot: CartoonShot, t: number, used: number): FlatFx | null {
     const span = f.kind === 'creak' || f.kind === 'notes' ? 1.4 : f.kind === 'splash' ? 1.1 : 0.6
     const u = (t - f.at) / span
-    if (u < 0 || u >= 1) return used
+    if (u < 0 || u >= 1) return null
     const target = shot.actors.find((a) => a.id === f.target)
     const prop = this.plan.sets.find((s) => s.id === shot.set)?.props.find((p) => p.id === f.target)
     const moved = prop ? propChangeAt(shot, prop.id, t) : null
@@ -462,14 +470,39 @@ export class Stage {
       creak: [300, (p) => fxCreak(p, q((t * 1.3) % 1, 30))]
     }
     const [size, draw] = kinds[f.kind]
+    return {
+      key: `${f.kind}${f.kind === 'notes' ? used % 2 : f.kind === 'creak' ? q((t * 1.3) % 1, 30) : v}`, size, draw,
+      x: at.x, y: at.y + (f.kind === 'notes' ? u : 0), z: at.z, scale: f.size * 1.4, onTop: !!prop && !target
+    }
+  }
+
+  /**
+   * The flat look paints the same people and effects in 2D: the drawings a front-on camera sees, with no mesh. The
+   * camera only decides front or side drawings, which way a walker leans, and nothing else.
+   */
+  flatItems(shot: CartoonShot, t: number, cam: THREE.PerspectiveCamera): { figures: FlatFigure[]; fx: FlatFx[] } {
+    const right = new THREE.Vector3(1, 0, 0)
+    const figures = this.figures(shot, t).filter((f) => f.visible !== false).map((f) => ({
+      drawing: this.drawing(f, cam.position, right),
+      tilt: f.mode === 'fall' ? 0.5 : -f.lean * (Math.sign(f.dx) || 1),
+      stretch: f.stretch,
+      background: !!f.background
+    }))
+    const fx = shot.fx.flatMap((f, i) => this.fxDrawing(f, shot, t, i) ?? [])
+    return { figures, fx }
+  }
+
+  private oneFx(f: CartoonFx, shot: CartoonShot, t: number, cam: THREE.Camera, used: number): number {
+    const d = this.fxDrawing(f, shot, t, used)
+    if (!d) return used
     const effect = this.effect(used)
-    effect.onTop = !!prop && !target
-    effect.request = this.pool.request(`${f.kind}${f.kind === 'notes' ? used % 2 : f.kind === 'creak' ? q((t * 1.3) % 1, 30) : v}`, size, size, 1, draw)
+    effect.onTop = d.onTop
+    effect.request = this.pool.request(d.key, d.size, d.size, 1, d.draw)
     effect.mesh.material = effect.material
     effect.mesh.visible = true
-    effect.mesh.position.set(at.x, at.y + (f.kind === 'notes' ? u : 0), at.z)
+    effect.mesh.position.set(d.x, d.y, d.z)
     effect.mesh.quaternion.copy(cam.quaternion)
-    effect.mesh.scale.set(f.size * 1.4, f.size * 1.4, 1)
+    effect.mesh.scale.set(d.scale, d.scale, 1)
     return used + 1
   }
 

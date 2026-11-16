@@ -40,7 +40,8 @@ import { HIKMAH_DURATIONS, projectHadith, hadithReference } from '@shared/hadith
 const CARTOON_LOOKS = [
   { id: 'standard', label: 'Biasa', hint: 'Tokoh kartun berwarna kulit dengan baju polos.' },
   { id: 'classic', label: 'Klasik', hint: 'Wajah putih bulat, kamera lebih dramatis, tokoh berpose dan membawa barang, spanduk slogan, dan caption satu kata. Tokohnya tetap ciptaan sendiri.' },
-  { id: 'daily', label: 'Keseharian', hint: 'Kepala bulat putih besar, baju sesuai peran (kemeja, batik, jas, seragam satpam, ojol, dokter), tanda pengenal, kantor, lobi, dan ruang rapat, ruang bos, pantry, kamar kos, parkiran, tag emas di atas kepala untuk gaji atau harga, serta ekspresi tiap tokoh di setiap ketukan.' }
+  { id: 'daily', label: 'Keseharian', hint: 'Kepala bulat putih besar, baju sesuai peran (kemeja, batik, jas, seragam satpam, ojol, dokter), tanda pengenal, kantor, lobi, dan ruang rapat, ruang bos, pantry, kamar kos, parkiran, tag emas di atas kepala untuk gaji atau harga, serta ekspresi tiap tokoh di setiap ketukan.' },
+  { id: 'flat', label: 'Datar 2D', hint: 'Kartun datar seperti video cerita animasi: tokoh kepala bulat, latar lukisan (sawah, jalan kampung, kamar bersorot lampu, pasar, kantor), panggung gelap bersorot dan papan tulis untuk hitungan, plus gelembung pikiran, balon ucapan, label harga, grafik, catatan tempel, dan kalender musim. Dirender 2D di komputer ini.' }
 ] as const
 
 /** One sample plays at a time, from the list rows or the button beside the picker. */
@@ -272,15 +273,11 @@ export function IdeaStep() {
                 id="sinopsis"
                 rows={5}
                 value={project.synopsis}
-                maxLength={4000}
                 onChange={(e) => updateProject({ synopsis: e.target.value })}
                 placeholder={geo ? 'Kenapa pesawat jarang terbang lurus di atas Tibet?' : 'Tahun 1336 di istana Majapahit. Gajah Mada bersumpah tidak akan menikmati palapa sebelum Nusantara bersatu…'}
                 className="resize-none bg-transparent text-base leading-relaxed outline-none placeholder:text-muted/70"
               />
-              <div className="flex items-center justify-between text-xs text-muted">
-                <span>Tips: tulis juga suasana yang kamu mau, misalnya tegang, lucu, atau haru.</span>
-                <span className="font-mono">{project.synopsis.length.toLocaleString('id-ID')} / 4.000</span>
-              </div>
+              <p className="text-xs text-muted">Tips: tulis juga suasana yang kamu mau, misalnya tegang, lucu, atau haru.</p>
             </div>
 
             {!project.editor.affiliate && !chain && (
@@ -334,7 +331,7 @@ export function IdeaStep() {
                       <Chip key={l.id} on={(project.editor.cartoon?.look ?? 'standard') === l.id} className="h-9 px-3" onClick={() => updateEditor(l.id === 'standard'
                         ? { cartoon: { ...project.editor.cartoon, look: undefined } }
                         // Both looks put short white captions about two thirds down the frame, the way their reference shorts do.
-                        : { cartoon: { ...project.editor.cartoon, look: l.id }, captionStyle: 'tebal', captionWords: l.id === 'daily' ? 2 : 1, captionPlace: { x: 0.5, y: l.id === 'daily' ? 0.7 : 0.68 } })}>{l.label}</Chip>
+                        : { cartoon: { ...project.editor.cartoon, look: l.id }, captionStyle: 'tebal', captionWords: l.id === 'daily' ? 2 : l.id === 'flat' ? 3 : 1, captionPlace: { x: 0.5, y: l.id === 'daily' ? 0.7 : l.id === 'flat' ? 0.74 : 0.68 } })}>{l.label}</Chip>
                     ))}
                   </div>
                 </div>

@@ -57,7 +57,7 @@ const HAIR_COLORS = ['#1d1a1a', '#3a2a20', '#6b4a2a', '#9a9aa0', '#f4f1ea', '#d2
 const SKIN_COLORS = ['#ffe2c2', '#f5c9a0', '#ecd0b6', '#c99067', '#8d5a3b']
 const MAX_PEOPLE = 8
 
-type Look = 'standard' | 'classic' | 'daily'
+type Look = 'standard' | 'classic' | 'daily' | 'flat'
 
 /** Facial hair takes the hair colour, so a grey-haired boss gets a grey moustache; a hat hides the hair, so dark brown. */
 const hairOf = (p: CartoonRosterPerson): string => (HAIRLIKE.has(p.hat) && p.hat !== 'bald' ? p.hatColor : '#2b211c')
@@ -77,7 +77,7 @@ function PersonPreview({ person, look }: { person: CartoonRosterPerson; look: Lo
     const g = canvas?.getContext('2d')
     if (!canvas || !g) return
     const white = look === 'classic' || look === 'daily'
-    const outfit = outfitOf({ ...person, name: person.name || 'Tokoh', figure: look === 'daily' ? 'round' : 'bean', skin: white ? CLASSIC_SKIN : person.skin })
+    const outfit = outfitOf({ ...person, name: person.name || 'Tokoh', figure: look === 'daily' || look === 'flat' ? 'round' : 'bean', skin: white ? CLASSIC_SKIN : person.skin })
     const k = canvas.width / 600
     g.setTransform(1, 0, 0, 1, 0, 0)
     g.clearRect(0, 0, canvas.width, canvas.height)
@@ -131,7 +131,7 @@ function PersonCard({ person, look, disabled, onChange, onRemove }: { person: Ca
         <Swatches label="Motif / dasi" colors={CLOTH_COLORS} value={person.clothColor ?? ''} onPick={(clothColor) => set({ clothColor })} />
         <Swatches label="Rambut / topi" colors={HAIR_COLORS} value={person.hatColor} onPick={(hatColor) => set({ hatColor, ...(HAIRLIKE.has(person.hat) ? { ...(person.moustache ? { moustache: hatColor } : {}), ...(person.beard ? { beard: hatColor } : {}) } : {}) })} />
         <Swatches label={person.dress ? 'Rok' : 'Celana'} colors={CLOTH_COLORS} value={person.dress || person.pants} onPick={(c) => set(person.dress ? { dress: c } : { pants: c })} />
-        {look === 'standard' && <Swatches label="Kulit" colors={SKIN_COLORS} value={person.skin} onPick={(skin) => set({ skin })} />}
+        {(look === 'standard' || look === 'flat') && <Swatches label="Kulit" colors={SKIN_COLORS} value={person.skin} onPick={(skin) => set({ skin })} />}
         <div className="flex flex-wrap gap-1.5">
           <Chip className="h-8 px-3 text-[13px]" disabled={disabled} on={person.lanyard} onClick={() => set({ lanyard: !person.lanyard })}>Tanda pengenal</Chip>
           <Chip className="h-8 px-3 text-[13px]" disabled={disabled} on={!!person.beard} onClick={() => set({ beard: person.beard ? '' : hairOf(person) })}>Jenggot</Chip>

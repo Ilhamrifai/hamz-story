@@ -848,6 +848,75 @@ Keputusannya:
   sampai 12 m dan memotret tutup gerobak dari atas.
 - **Semak latar depan dihapus.** Semak itu meniru referensi, tetapi di frame vertikal jadi gumpalan hijau di tengah gambar.
 
+## Motion kartun: kamera ikuti target
+
+- `CartoonShot.follow` (`{target, mode}` atau null) dibaca oleh `readFollow`. Target wajib orang yang ada di shot;
+  selain itu dianggap tidak mengikuti.
+- **3D.** `followCamera` (`renderer/cartoon/camera.ts`) dipanggil paling awal di `baseCamera` dan menggantikan angle
+  serta over-the-shoulder shot itu.
+  - Arah tokoh diambil dari garis jalannya (`x → toX`), atau dari `facing` kalau diam. Arah ini tidak dihaluskan
+    karena gerak tokoh sudah mulus, jadi kamera tidak tertinggal di belokan.
+  - Mode lewat bahu memakai `overShoulder` yang sudah ada kalau ada subjek lain minimal 1,5 m dari tokoh. Kalau
+    tidak, kamera melihat 6 m ke depan arah jalan.
+  - Pose tetap lewat `clearLens`, kecuali di `room` yang sudah dibatasi dinding.
+  - Di mode behind dan shoulder, tokoh target digambar dengan `back`.
+- **Datar 2D.** Panggung selalu dilihat dari depan, jadi follow berarti kamera menggeser mengikuti tokoh (seperti
+  `track`), apa pun modenya.
+- **Pilihan Otomatis** di daftar shot menghapus follow, karena kamera otomatis tidak tahu niat perjalanan.
+  `CartoonShotCamera.follow` yang tidak diisi berarti follow shot itu tetap.
+
+## Motion kartun: ubah lewat chat
+
+- **Selisih, bukan rencana baru.** Model yang diminta menulis ulang seluruh rencana ikut menggeser tokoh, posisi,
+  waktu, wajah, dan shot yang tidak disebut. Jadi `editCartoon` hanya meminta `CARTOON_EDIT_SCHEMA`, berisi daftar
+  ubahan dengan nilai `same` atau kosong untuk bagian yang tidak diubah.
+- **Penerapan di data bersama.** `applyCartoonEdit` (`shared/cartoonEdit.ts`) menerapkan ubahan, lalu hasilnya dibaca
+  ulang lewat `readCartoonPlan`. Akibatnya:
+  - jenis benda yang tidak dikenal, waktu di luar shot, dan balon untuk tokoh yang tidak ada di shot dibuang;
+  - set yang tidak dikenal dan nomor shot di luar rentang diabaikan;
+  - jumlah ubahan yang benar-benar terpasang dikembalikan, supaya jawaban kosong ditandai "Belum", bukan "Jadi".
+- **Konteks yang dikirim ke model.** Model hanya melihat `cartoonEditScene`: set, benda, dan shot dalam bentuk
+  ringkas (sekitar 2,5 KB untuk 8 shot), ditambah kata narasi beserta waktunya.
+- **Riwayat dan batal.**
+  - Versi sebelumnya disimpan di `<draft>.history.json` (12 terakhir), dan percakapannya di `draft.edits`
+    (20 terakhir).
+  - "Batalkan" mengembalikan versi itu.
+  - Susun ulang mengosongkan riwayat, supaya batal tidak melompat ke komposisi lama.
+- **Semua klip.** "Terapkan juga ke semua klip" mengirim pesan yang sama ke tiap klip lain yang sudah disusun dan
+  belum basi, satu per satu (satu permintaan model per klip).
+
+## Motion kartun: gaya Datar 2D
+
+- **Satu rencana, dua pelukis.** `look: 'flat'` tidak membuat format baru.
+  - `flatDirection` (shared) menandai rencana dengan `style: 'flat'` dan memaksa kamera lurus dari depan (angle 0,
+    roll 0, tanpa over-shoulder, pov, aerial, orbit, atau crane).
+  - `makeCartoonEngine` memilih `FlatEngine` (Canvas 2D) atau `CartoonEngine` (three.js). Pratinjau Storyboard dan
+    jendela ekspor memakai fungsi yang sama, jadi hasilnya tetap identik.
+  - Gaya diterapkan di `getCartoonDraft`, jadi mengganti gaya proyek langsung melukis ulang adegan lama tanpa susun
+    ulang.
+- **Tokoh tidak digambar dua kali.** `Stage.flatItems` memberi gambar kartu `toon.ts` yang sama (wajah, kedip,
+  langkah, aksi, bawaan, kerumunan) dan efeknya tanpa mesh. `FlatEngine` menyimpannya di cache per skala.
+- **Latar adalah satu gambar datar di kedalaman tokoh.** Dengan tanah 3D yang menjauh, close-up hanya menyisakan
+  langit, karena garis tanah jatuh keluar bingkai. Sekarang latar membesar bersama tokoh seperti zoom pada gambar 2D,
+  dengan cakrawala setinggi pinggang (`HORIZON`, `WALL_FOOT`). Awan dan gunung hanya bergeser lebih lambat (parallax),
+  tidak mengecil.
+- **Papan tulis dan kertas memusatkan kartu.** Shot dengan backdrop `board` atau `paper` yang punya kartu non-balon
+  memakai kamera lebar di tengah panggung, jadi tokoh berdiri kecil di sisinya dan tidak tertutup grafik.
+- **Kartu ada di data bersama** (`shared/cartoonCards.ts`).
+  - Dibaca dan dibatasi seperti chat: maksimal 4 per shot, waktu dijepit ke shot, balon wajib punya pembicara yang
+    ada di shot, dan ikut di-retime.
+  - Kartu digambar sesudah callout oleh kedua mesin, dan dijaga tetap di atas sepertiga bawah layar (area caption).
+  - Skema kartu dan backdrop hanya dikirim ke model untuk gaya datar (`CARTOON_FLAT_PLAN_SCHEMA`), supaya gaya 3D
+    tetap memakai skema yang sudah disetel.
+- **Hidup seperti kartun panggung** (bang-motion `references/kartun-panggung.md`, MIT).
+  - Dekorasi set (`dressing`) dan cuaca dilukis di gambar datar. Ditambah burung, debu di berkas cahaya, dan daun
+    yang bergoyang, supaya panggung tidak terasa seperti gambar diam.
+  - Glide antar-tempat memakai geser singkat dengan angka dari skill itu: keluar `-d*q^2` 0,28 dtk, masuk
+    `+d*(1-q)^3` 0,42 dtk, d sekitar 5% lebar, blur tipis.
+  - Frame tanpa geser tetap digambar di bawah salinan yang bergeser, supaya tepi layar tidak hitam.
+- **Benda datar terbatas.** Hanya jenis di `CARTOON_FLAT_PROPS` yang dilukis. Benda 3D khusus (kapal detail,
+  bagian custom) tidak tampil di gaya datar.
+
 ## Saran AI: ide, sudut pandang hadis, serta pemeran & tempat
 
 - **Ide selalu baru.** Kalau diminta "ide" dua kali, model cenderung mengembalikan topik terkenal yang sama.

@@ -350,7 +350,7 @@ export function shotTags(plan: CartoonPlan, index: number): { target: string; te
 }
 
 /** How high the top of a person's head stands, for the string of their tag. */
-function headTop(plan: CartoonPlan, id: string): number {
+export function headTop(plan: CartoonPlan, id: string): number {
   const c = plan.cast.find((x) => x.id === id)
   const round = c?.figure === 'round'
   return c?.build === 'kid' ? (round ? 1.3 : 1.2) : c?.build === 'tall' ? (round ? 1.98 : 1.9) : round ? 1.8 : 1.72

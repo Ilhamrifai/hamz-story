@@ -328,7 +328,6 @@ export function Home() {
             <textarea
               id="ide"
               rows={kind === 'affiliate' || kind === 'hikmah' ? 2 : 3}
-              maxLength={4000}
               value={synopsis}
               onChange={(e) => setSynopsis(e.target.value)}
               placeholder={kind === 'hikmah' ? 'Contoh: untuk anak muda yang capek kerja dan sering membandingkan diri di media sosial' : kind === 'geo' ? 'Contoh: kenapa pesawat jarang terbang lurus di atas Tibet?' : kind === 'cooking' ? 'Contoh: lele goreng + nasi hangat + sambal ulek' : kind === 'motion' ? 'Contoh: kenapa langit berwarna biru, tapi senja berwarna jingga…' : kind === 'cartoon' ? 'Contoh: 74 tentara merobohkan jembatan besi hanya dengan berbaris di atasnya…' : kind === 'affiliate' ? 'Contoh: gaya santai, buka dengan masalah membawa botol yang merepotkan, fokus ke bentuk dan cara pakainya.' : 'Contoh: Gajah Mada bersumpah tidak akan menikmati palapa sebelum Nusantara bersatu. Para menteri menertawakannya, tapi dia membuktikannya…'}

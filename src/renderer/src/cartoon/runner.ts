@@ -1,9 +1,9 @@
 import { readCartoonPlan } from '@shared/cartoon'
-import { CartoonEngine } from './engine'
+import { makeCartoonEngine, type CartoonRenderer } from './engine'
 
 // Entry point of the hidden export window. It has no preload and no IPC: the main process drives it with
 // executeJavaScript and takes back one JPEG per frame.
-let engine: CartoonEngine | null = null
+let engine: CartoonRenderer | null = null
 
 declare global {
   interface Window {
@@ -18,7 +18,7 @@ window.__cartoon = {
   load(plan, duration, width, height) {
     engine?.dispose()
     // Validated again here: this window must not trust that its caller checked the plan.
-    engine = new CartoonEngine(readCartoonPlan(plan, duration), width, height)
+    engine = makeCartoonEngine(readCartoonPlan(plan, duration), width, height)
     return true
   },
   frame(t) {

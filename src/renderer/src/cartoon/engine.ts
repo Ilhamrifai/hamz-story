@@ -1,6 +1,8 @@
 import { TowLines } from './towing'
 import { isDetailedVessel, vesselFogRange } from '@shared/cartoonVessels'
 import { drawCartoonChat } from './chat'
+import { drawCartoonCards } from './cards'
+import { FlatEngine } from './flat'
 import * as THREE from 'three'
 import { BlendFunction, BloomEffect, EffectComposer, EffectPass, RenderPass, ToneMappingEffect, ToneMappingMode } from 'postprocessing'
 import { propChangeAt, type CartoonLight, type CartoonPlan, type CartoonShot } from '@shared/cartoon'
@@ -43,6 +45,18 @@ const haloTexture = (): THREE.Texture => ctex('sunHalo', 256, 256, (g) => {
   g.fillStyle = gradient
   g.fillRect(0, 0, 256, 256)
 })
+
+/** What the preview and the export window drive: a canvas that holds the frame for any time. */
+export interface CartoonRenderer {
+  readonly output: HTMLCanvasElement
+  renderAt(t: number): void
+  dispose(): void
+}
+
+/** The flat look paints the plan in 2D; every other look renders the 3D world. */
+export function makeCartoonEngine(plan: CartoonPlan, width: number, height: number): CartoonRenderer {
+  return plan.style === 'flat' ? new FlatEngine(plan, width, height) : new CartoonEngine(plan, width, height)
+}
 
 /**
  * Draws a plan frame by frame as a pure function of time. The Storyboard preview and the export window both use this
@@ -349,6 +363,11 @@ export class CartoonEngine {
   private overlay(time: number): void {
     const layers = layersAt(this.plan, time)
     drawCallouts(this.context, this.plan, layers[layers.length - 1].index, time, this.camera, this.width, this.height, this.aspect)
+    const project = (x: number, y: number, z: number): [number, number] | null => {
+      const v = new THREE.Vector3(x, y, z).project(this.camera)
+      return v.z > 1 || v.z < -1 ? null : [(v.x * 0.5 + 0.5) * this.width, (-v.y * 0.5 + 0.5) * this.height]
+    }
+    drawCartoonCards(this.context, this.plan, layers[layers.length - 1].index, time, project, this.width, this.height, false)
     drawCartoonChat(this.context, this.plan.shots[layers[layers.length - 1].index].chat, time, this.width, this.height)
   }
 

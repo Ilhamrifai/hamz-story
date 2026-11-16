@@ -6,7 +6,7 @@ import { getProject } from './repo'
 import { generateJson } from './services/llm'
 
 const KINDS = ['story', 'cartoon', 'hikmah'] as const
-const LOOKS = ['standard', 'classic', 'daily'] as const
+const LOOKS = ['standard', 'classic', 'daily', 'flat'] as const
 
 /** "Saran AI" for the idea box. Uses the active story model only; nothing is saved until the user picks an idea. */
 export async function suggestIdeas(input: IdeaRequest): Promise<IdeaSuggestion[]> {
@@ -15,7 +15,7 @@ export async function suggestIdeas(input: IdeaRequest): Promise<IdeaSuggestion[]
   const look = LOOKS.find((l) => l === raw.look)
   const language = LANGUAGES.find((l) => l.code === raw.language)?.english ?? 'Indonesian'
   const avoid = (Array.isArray(raw.avoid) ? raw.avoid : []).filter((t): t is string => typeof t === 'string').map((t) => t.slice(0, 120)).slice(-60)
-  const theme = typeof raw.theme === 'string' ? raw.theme.trim().slice(0, 1500) : ''
+  const theme = typeof raw.theme === 'string' ? raw.theme.trim() : ''
   const req: IdeaRequest = { kind, language: raw.language ?? '', look, avoid }
   let hadith: object | null = null
   if (kind === 'hikmah') {

@@ -21,7 +21,7 @@ export interface IdeaRequest {
   /** What the user already typed; ideas are built around it when it is there. */
   theme?: string
   /** The cartoon look the ideas should suit; unset mixes everyday office stories with surprising true ones. */
-  look?: 'standard' | 'classic' | 'daily'
+  look?: 'standard' | 'classic' | 'daily' | 'flat'
   hadithId?: string
   /** Lets an open project's own copy of an imported hadith be used even after it left the picker. */
   projectId?: string
@@ -48,6 +48,11 @@ const OFFICE_LENSES = [
   'payday and the end of the month', 'office rules nobody follows', 'working from home vs the office', 'an interview or a promotion',
   'the group chat at work', 'commuting and the parking lot', 'a mistake sent to the whole company', 'the boss on holiday'
 ]
+const LIFE_LENSES = [
+  'an inheritance and the choice to sell or keep it', 'a village farmer who tries a new way', 'a son and the father he lost', 'saving up versus buying now',
+  'a neighbour who laughs, then learns', 'a small shop against a big one', 'a promise kept for years', 'debt and the end of the month',
+  'leaving the village for the city', 'a habit that pays back slowly', 'a gift that was really a lesson', 'the first harvest after failing'
+]
 const HIKMAH_LENSES = [
   'students and exams', 'first jobbers and their salary', 'social media and comparing lives', 'friendship and who you sit with',
   'parents and going home', 'small habits that add up', 'money, debt and wanting more', 'tiredness and burnout',
@@ -64,7 +69,7 @@ const shuffled = <T,>(list: readonly T[], random: () => number): T[] => {
 }
 
 export function ideaLenses(kind: IdeaKind, look: IdeaRequest['look'], random: () => number = Math.random): string[] {
-  const list = kind === 'hikmah' ? HIKMAH_LENSES : kind === 'cartoon' && look === 'daily' ? OFFICE_LENSES
+  const list = kind === 'hikmah' ? HIKMAH_LENSES : kind === 'cartoon' && look === 'daily' ? OFFICE_LENSES : kind === 'cartoon' && look === 'flat' ? LIFE_LENSES
     : kind === 'cartoon' && !look ? [...OFFICE_LENSES.slice(0, 8), ...STORY_LENSES.slice(0, 8)] : STORY_LENSES
   return shuffled(list, random).slice(0, 3)
 }
@@ -91,7 +96,9 @@ export function ideaRules(req: IdeaRequest, language: string): string {
   const cartoon = req.kind === 'cartoon'
   const what = !cartoon
     ? 'You suggest ideas for short narrated YouTube videos (story, history, science, facts). Every idea must be true and well documented; no conspiracy theories, nothing unproven, no ongoing wars or tragedies. Prefer topics close to viewers of the target language.'
-    : req.look === 'daily'
+    : req.look === 'flat'
+      ? 'You suggest ideas for short narrated flat 2D cartoon stories about ordinary Indonesian life: one lead with a name, a few people around them, a real choice about money, family, work or patience, and a payoff that teaches something without preaching. The app paints rice fields, a village lane, a dark room with a lamp, a market, an office and a chalkboard for numbers; stories turn on one concrete object (a plot of land, a motorbike, a notebook) and a number the narration can show.'
+      : req.look === 'daily'
       ? 'You suggest ideas for short narrated 3D cartoon videos in an everyday office look: one lead character with coworkers, told as a relatable "what if" or POV story ("Apa yang terjadi kalau ..."). The app can show an office floor, the boss\'s room, a meeting room, a pantry, a lobby, a parking lot and a rented room at home. Every idea happens in those places, with a clear lead, a few coworkers and one concrete object the story turns on (an envelope, a payslip, a laptop, a phone, a lunchbox).'
       : req.look
         ? 'You suggest ideas for short narrated 3D cartoon videos about surprising true stories: history, science and odd events that a cartoon can show with people, places (towns, cities, villages, markets, stations, the sea, nature, space) and props. Every idea must be true and well documented.'

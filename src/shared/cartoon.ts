@@ -1,9 +1,11 @@
 import { isDetailedVessel, VESSEL_SIZE } from './cartoonVessels'
 import { readCartoonChat, retimeCartoonChat, type CartoonChat } from './cartoonChat'
+import { CARTOON_BACKDROPS, CARTOON_CARD_RULES, CARTOON_CARD_SCHEMA, readCartoonCards, retimeCartoonCards, type CartoonBackdrop, type CartoonCard } from './cartoonCards'
 // A cartoon scene is data: the model never writes code for this engine, and every value is clamped here before it
 // reaches the renderer, so a bad answer costs a weak shot rather than a broken render.
 
 import { OFFICE_ROOMS } from './cartoonBackground'
+import type { CartoonEditTurn } from './cartoonEdit'
 
 export const CARTOON_SETTINGS = ['town', 'village', 'market', 'countryside', 'forest', 'seaside', 'desert', 'snow', 'city', 'room', 'space', 'railway', 'station', 'ocean', 'underwater', 'deck', 'office', 'lobby', 'meeting', 'bossroom', 'pantry', 'bedroom', 'parking'] as const
 /**
@@ -34,6 +36,10 @@ export const CARTOON_VIEWS = ['normal', 'cutaway', 'exploded', 'xray'] as const
 /** Diagram arrows: inward is pressure pressing on the target from both sides and below. */
 export const CARTOON_ARROW_DIRS = ['up', 'down', 'left', 'right', 'inward'] as const
 export const CARTOON_TRANSITIONS = ['cut', 'glide', 'fade', 'flash', 'whip', 'snap'] as const
+/** Where a following camera rides with its target: behind them, ahead facing them, alongside, or over their shoulder. */
+export const CARTOON_FOLLOW_MODES = ['behind', 'front', 'side', 'shoulder'] as const
+export type CartoonFollowMode = (typeof CARTOON_FOLLOW_MODES)[number]
+export interface CartoonFollow { target: string; mode: CartoonFollowMode }
 /** Seconds of a whip's swing out of the old shot and into the new one; the camera and the whoosh cue both use them. */
 export const CARTOON_WHIP_OUT_SEC = 0.2
 export const CARTOON_WHIP_IN_SEC = 0.3
@@ -325,6 +331,10 @@ export interface CartoonTow {
 }
 
 export interface CartoonShot {
+  /** Speech and thought bubbles, tags, charts and notes drawn over the picture (shared/cartoonCards.ts). */
+  cards?: CartoonCard[]
+  /** The flat look's plain stages: a spotlight, a chalkboard or paper instead of the place; 'scene' or unset is the place. */
+  backdrop?: CartoonBackdrop
   /** A flexible line attached to moving vessel deck fittings. */
   tows?: CartoonTow[]
   /** Timed messaging insert, drawn by the same engine in preview and export. */
@@ -343,6 +353,8 @@ export interface CartoonShot {
    * they show as a big soft-focused back at the frame's edge. Empty for none. Never the subject.
    */
   over: string
+  /** The camera travels with this person for the whole shot (null for none); it replaces the angle and the over-the-shoulder actor. */
+  follow?: CartoonFollow | null
   /** Degrees around the subject the camera stands at: 0 is on the +z side, 90 on the +x side. */
   angle: number
   /** Degrees of dutch tilt, for emphasis. */
@@ -371,6 +383,8 @@ export interface CartoonShot {
 }
 
 export interface CartoonPlan {
+  /** 'flat' draws the plan with the 2D painter instead of the 3D world; the plan data is the same. */
+  style?: 'flat'
   title: string
   duration: number
   cast: CartoonCharacter[]
@@ -380,6 +394,10 @@ export interface CartoonPlan {
 
 /** A saved plan and the narration it was timed against, so a changed script can be told from a changed voice. */
 export interface CartoonDraft {
+  /** "Ubah lewat chat" turns since the scene was composed, oldest first. */
+  edits?: CartoonEditTurn[]
+  /** True when a chat edit can be taken back. Never saved; read from the edit history beside the draft. */
+  canUndo?: boolean
   /** Scoped reference selection at planning time; changed evidence makes the draft stale. */
   referenceRevision?: string
   plan: CartoonPlan
@@ -398,6 +416,17 @@ export interface CartoonShotCamera {
   framing: CartoonFraming
   move: CartoonMove
   view: CartoonView
+  /** Leave out to keep the shot's follow as it is; null stops following. */
+  follow?: CartoonFollow | null
+}
+
+/** A follow only makes sense on someone in the shot; anything else is no follow. */
+export function readFollow(value: unknown, actors: readonly { id: string }[]): CartoonFollow | null {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null
+  const v = value as Record<string, unknown>
+  const target = typeof v.target === 'string' ? v.target : ''
+  if (!actors.some((a) => a.id === target)) return null
+  return { target, mode: CARTOON_FOLLOW_MODES.includes(v.mode as CartoonFollowMode) ? (v.mode as CartoonFollowMode) : 'behind' }
 }
 
 export const CARTOON_MAX_SECONDS = 60
@@ -546,6 +575,8 @@ function readShots(raw: unknown, duration: number, sets: CartoonSet[], cast: Car
       end,
       activity: pick(s.activity, CARTOON_ACTIVITIES, 'auto'),
       chat: readCartoonChat(s.chat, start, end),
+      cards: readCartoonCards(s.cards, start, end, new Set(actors.map((a) => a.id))),
+      backdrop: pick(s.backdrop, CARTOON_BACKDROPS, 'scene'),
       tows: items(s.tows, 4).flatMap((link) => {
         const from = id(link.from), to = id(link.to), a = set.props.find((p) => p.id === from), b = set.props.find((p) => p.id === to)
         if (from === to || a?.kind !== 'tugboat' || !b || !isDetailedVessel(b.kind)) return []
@@ -560,6 +591,7 @@ function readShots(raw: unknown, duration: number, sets: CartoonSet[], cast: Car
       subject,
       // Only someone standing in the shot can be looked past, and nobody can be looked past at themselves.
       over: over && over !== subject && actors.some((a) => a.id === over) ? over : '',
+      follow: readFollow(s.follow, actors),
       angle: num(s.angle, -360, 360, 0),
       roll: num(s.roll, -8, 8, 0),
       punch: s.punch === true,
@@ -807,7 +839,7 @@ export function readCartoonPlan(value: unknown, duration: number): CartoonPlan {
   if (!sets.length) throw new Error('AI belum menyusun tempat untuk adegan ini. Coba lagi.')
   const shots = readShots(raw.shots, seconds, sets, cast)
   if (!shots.length) throw new Error('AI belum menyusun shot untuk adegan ini. Coba lagi.')
-  return { title: text(raw.title, 160) || 'Motion kartun 3D', duration: seconds, cast, sets, shots }
+  return { ...(raw.style === 'flat' ? { style: 'flat' as const } : {}), title: text(raw.title, 160) || 'Motion kartun 3D', duration: seconds, cast, sets, shots }
 }
 
 /** A new voice take keeps the same beats, so the shots stretch with it instead of being thrown away. */
@@ -820,6 +852,7 @@ export function retimeCartoonPlan(plan: CartoonPlan, duration: number): CartoonP
     shots: plan.shots.map((s, i) => ({
       ...s,
       chat: retimeCartoonChat(s.chat, k),
+      cards: retimeCartoonCards(s.cards, k),
       tows: (s.tows ?? []).map((link) => ({ ...link, start: at(link.start), end: at(link.end) })),
       start: at(s.start),
       end: i === plan.shots.length - 1 ? duration : at(s.end),
@@ -853,7 +886,7 @@ const PROP_SCHEMA = object({
   parts: arrayOf(object({ shape: enumOf(CARTOON_SHAPES), x: NUMBER, y: NUMBER, z: NUMBER, w: NUMBER, h: NUMBER, d: NUMBER, color: STRING, tilt: NUMBER, inner: { type: 'boolean' } }))
 })
 
-const SHOT_SCHEMA = object({
+const SHOT_PROPS = {
   activity: enumOf(CARTOON_ACTIVITIES),
   start: NUMBER, end: NUMBER, set: STRING, light: enumOf(CARTOON_LIGHTS), framing: enumOf(CARTOON_FRAMINGS), subject: STRING, over: STRING,
   angle: NUMBER, roll: NUMBER, punch: { type: 'boolean' }, transition: enumOf(CARTOON_TRANSITIONS),
@@ -874,6 +907,7 @@ const SHOT_SCHEMA = object({
     fromX: NUMBER, toX: NUMBER, fromZ: NUMBER, toZ: NUMBER
   })),
   move: enumOf(CARTOON_MOVES), view: enumOf(CARTOON_VIEWS), viewAt: NUMBER,
+  follow: { anyOf: [{ type: 'null' }, object({ target: STRING, mode: enumOf(CARTOON_FOLLOW_MODES) })] },
   arrows: arrayOf(object({ target: STRING, dir: enumOf(CARTOON_ARROW_DIRS), label: STRING, color: STRING, at: NUMBER, size: NUMBER })),
   labels: arrayOf(object({ target: STRING, text: STRING, at: NUMBER, y: NUMBER, style: enumOf(CARTOON_LABEL_STYLES) })),
   tows: arrayOf(object({ from: STRING, to: STRING, start: NUMBER, end: NUMBER, fromAnchor: enumOf(['auto', 'bow', 'stern', 'port', 'starboard']), toAnchor: enumOf(['auto', 'bow', 'stern', 'port', 'starboard']), slack: NUMBER })),
@@ -882,17 +916,57 @@ const SHOT_SCHEMA = object({
     messages: arrayOf(object({ sender: STRING, text: STRING, side: enumOf(['incoming', 'outgoing']), typingAt: NUMBER, at: NUMBER }))
   })] },
   reason: STRING
-})
+}
+const SHOT_SCHEMA = object(SHOT_PROPS)
+const SETS_SCHEMA = arrayOf(object({
+  id: STRING, setting: enumOf(CARTOON_SETTINGS), region: enumOf(CARTOON_REGIONS), weather: enumOf(CARTOON_WEATHERS), dressing: arrayOf(enumOf(CARTOON_DRESSING)),
+  scenery: { type: 'boolean' }, props: arrayOf(PROP_SCHEMA)
+}))
 
 export const CARTOON_PLAN_SCHEMA = object({
   title: STRING,
   cast: arrayOf(CHARACTER_SCHEMA),
-  sets: arrayOf(object({
-    id: STRING, setting: enumOf(CARTOON_SETTINGS), region: enumOf(CARTOON_REGIONS), weather: enumOf(CARTOON_WEATHERS), dressing: arrayOf(enumOf(CARTOON_DRESSING)),
-    scenery: { type: 'boolean' }, props: arrayOf(PROP_SCHEMA)
-  })),
+  sets: SETS_SCHEMA,
   shots: arrayOf(SHOT_SCHEMA)
 })
+
+/** The flat look asks for its cards and backdrops too; the 3D looks keep the smaller schema they were tuned with. */
+export const CARTOON_FLAT_PLAN_SCHEMA = object({
+  title: STRING,
+  cast: arrayOf(CHARACTER_SCHEMA),
+  sets: SETS_SCHEMA,
+  shots: arrayOf(object({ ...SHOT_PROPS, cards: CARTOON_CARD_SCHEMA, backdrop: enumOf(CARTOON_BACKDROPS) }))
+})
+
+/**
+ * The flat look's camera rules, applied after the model: a flat stage is always seen straight on, so a turned, rolled
+ * or over-the-shoulder camera from a 3D habit would only push people off the painted ground. Marks the plan flat.
+ */
+export function flatDirection(plan: CartoonPlan): CartoonPlan {
+  const framing = (f: CartoonFraming): CartoonFraming => (f === 'pov' || f === 'high' || f === 'low' ? 'full' : f === 'aerial' || f === 'top' ? 'wide' : f)
+  return {
+    ...plan, style: 'flat',
+    shots: plan.shots.map((s) => ({ ...s, angle: 0, roll: 0, over: '', view: 'normal' as const, framing: framing(s.framing), move: s.move === 'orbit' || s.move === 'crane' ? 'push' as const : s.move }))
+  }
+}
+
+/** Props the flat painter draws; anything else in a flat plan is left out of the picture. */
+export const CARTOON_FLAT_PROPS = ['motorbike', 'bicycle', 'car', 'table', 'desk', 'chair', 'officechair', 'bench', 'tree', 'palm', 'bush', 'plant', 'sign', 'banner', 'stall', 'foodcart', 'crate', 'lamp', 'house', 'fence', 'rock', 'bed', 'sofa', 'bookshelf', 'screen', 'dispenser'] as const
+
+/**
+ * Direction for the flat 2D look, modelled on flat explainer-story shorts: a side-on stage with painted places, big
+ * round heads, one idea per short shot and the numbers and wishes of the story written on cards.
+ */
+export const CARTOON_FLAT_RULES = [
+  'Flat 2D look: the scene is painted like a flat vector explainer cartoon and seen from the front, like a theatre stage. The camera always faces the stage straight on: angle 0, roll 0, over empty, never pov, aerial, top, orbit or crane; framing is wide, full, medium, closeup or extreme (the face), and move is hold, push, dollyIn, dollyOut or track (a sideways pan following a walker).',
+  'Staging: everyone stands on one ground line. x is left (-) to right (+), from -4 to 4; z is depth from -1.5 (back) to 1 (front, slightly bigger). Two people talking stand 1.6 to 2.6 m apart and face each other (facing 90 is toward +x, -90 toward -x); a walker goes left or right with toX. The lead is the subject of most shots.',
+  'Every place is alive: sets can carry dressing (flags, lanterns, palms, banana, poles, motorbikes, bicycles, benches, pots, stalls, carts) that the painter draws swaying and lit, and weather (cloudy, mist, rain) that greys the sky; use them when the narration sets a mood (a festival gets flags and lanterns, a sad turn gets cloud or rain).',
+  'Places are painted backdrops: countryside is rice fields under mountains (a farmer, a village story), village and town a lane of houses with palm trees and a road, market stalls, city towers, room or bedroom a dark room with a hanging lamp, office a light office wall, seaside, forest. Keep the same set for a run of shots and change place only when the story moves.',
+  `Props are few, because the place is painted: only ${CARTOON_FLAT_PROPS.join(', ')}; put them on the ground line beside people (a motorbike the story is about, a table, a sign with a short word).`,
+  'backdrop switches a shot to a plain stage: spotlight (black stage with one cone of light on the subject: a decision, a wish, a big number, a time jump), board (a green chalkboard for counting, money, plans and charts: the lead stands small at one side and cards fill the board), paper (a plain warm page for sticky notes and comparisons). Use scene for everything else. About one shot in four uses one of these.',
+  'Rhythm: one idea per shot, shots of 2 to 4 seconds following the narration line by line; transitions cut (most shots), glide into a new place (a short sideways slide), whip (a fast blurred swipe, for "besok paginya" or a sudden change) or fade (time passes). A new line of narration does not need a new place: stay in the same place and change the action (someone turns, points, the light changes) while the place still helps the story; change place only when the story moves. Camera pattern per shot: hold a moment, one move on the word that matters, hold. Closeups fill most of the frame with the face; never two wide shots in a row. Faces are simple and readable: smile, grin, smug, worried, sad, shock once on the twist, dazed when confused, relief at the end.',
+  CARTOON_CARD_RULES
+].join(' ')
 
 /** The model's answer for "Saran AI" in the roster panel: places with what is around them, and the people. */
 export const CARTOON_ROSTER_SCHEMA = object({

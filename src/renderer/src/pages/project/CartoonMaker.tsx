@@ -1,13 +1,14 @@
 import { CARTOON_SCENE_EXAMPLES } from '@shared/cartoonReferences'
 import { CartoonReferences } from './CartoonReferences'
+import { CartoonEditChat } from './CartoonEditChat'
 import { useEffect, useRef, useState } from 'react'
 import { Box, Film, Pause, Play, RefreshCw, Sparkles, Square, Wand2 } from 'lucide-react'
 import { llmName } from '@shared/models'
-import { CARTOON_ACTION_LABELS, CARTOON_FRAMINGS, CARTOON_MAX_SECONDS, CARTOON_MOVES, CARTOON_VIEWS, type CartoonDraft, type CartoonPlan, type CartoonShotCamera } from '@shared/cartoon'
+import { CARTOON_ACTION_LABELS, CARTOON_FOLLOW_MODES, CARTOON_FRAMINGS, CARTOON_MAX_SECONDS, CARTOON_MOVES, CARTOON_VIEWS, type CartoonDraft, type CartoonFollowMode, type CartoonPlan, type CartoonShotCamera } from '@shared/cartoon'
 import { FRAMING_LABELS, MOVE_LABELS, STORY_PRESET_INFO, VIEW_LABELS, type StoryPreset } from '@shared/cinematic'
 import { cartoonSoundCues } from '@shared/motionSound'
 import type { AspectRatio, Clip, LlmProvider } from '@shared/types'
-import type { CartoonEngine } from '../../cartoon/engine'
+import type { CartoonRenderer } from '../../cartoon/engine'
 import { Select } from '../../components/Select'
 import { Button, Field, Modal, Progress, confirmDialog, inputCls } from '../../components/ui'
 import { errorText, secLabel } from '../../lib/format'
@@ -18,11 +19,13 @@ import { CriticPanel } from './CriticPanel'
 import { withCritique, type Critique } from '@shared/critic'
 
 const LIGHT_LABEL = { day: 'Siang', golden: 'Senja', night: 'Malam' }
+/** Where a following camera rides; the flat look pans with the person whichever is picked. */
+const FOLLOW_LABELS: Record<CartoonFollowMode, string> = { behind: 'Dari belakang', front: 'Dari depan', side: 'Dari samping', shoulder: 'Lewat bahu' }
 
 /** Live scrubbing through the same engine the export uses, at a size that stays smooth on a normal GPU. */
 function CartoonPreview({ plan, aspect }: { plan: CartoonPlan; aspect: AspectRatio }) {
   const host = useRef<HTMLDivElement>(null)
-  const engine = useRef<CartoonEngine | null>(null)
+  const engine = useRef<CartoonRenderer | null>(null)
   const [time, setTime] = useState(0)
   const [playing, setPlaying] = useState(false)
   const [ready, setReady] = useState(false)
@@ -37,9 +40,9 @@ function CartoonPreview({ plan, aspect }: { plan: CartoonPlan; aspect: AspectRat
     setFailed(false)
     setTime(0)
     setPlaying(false)
-    void import('../../cartoon/engine').then(({ CartoonEngine: Engine }) => {
+    void import('../../cartoon/engine').then(({ makeCartoonEngine }) => {
       if (!live) return
-      const made = new Engine(plan, width, height)
+      const made = makeCartoonEngine(plan, width, height)
       engine.current = made
       made.output.className = 'h-full w-full'
       host.current?.replaceChildren(made.output)
@@ -98,6 +101,7 @@ const planningClips = new Set<string>()
 
 export function CartoonMaker({ clipId, shotId = null, open, onClose }: { clipId: string; shotId?: string | null; open: boolean; onClose: () => void }) {
   const { project, clips, jobs } = useProject()
+  const flat = project?.editor.cartoon?.look === 'flat'
   const toast = useApp((s) => s.toast)
   const clip = clips.find((c) => c.id === clipId)
   const key = `cartoon-direction:${clipId}:${shotId ?? 'primary'}`
@@ -212,7 +216,9 @@ export function CartoonMaker({ clipId, shotId = null, open, onClose }: { clipId:
   }
 
   return (
-    <Modal open={open} onClose={onClose} title="Motion kartun 3D" subtitle="Tokoh 2D di dunia 3D bergaris tinta. AI menyusun adegan, lalu komputer ini merendernya menjadi video. Efek suara geraknya otomatis ikut di Editor." width={760}>
+    <Modal open={open} onClose={onClose} title={flat ? 'Motion kartun · Datar 2D' : 'Motion kartun 3D'} subtitle={flat
+      ? 'Kartun datar 2D dengan latar lukisan, gelembung pikiran, label harga, dan papan tulis. AI menyusun adegan, lalu komputer ini merendernya menjadi video. Efek suara geraknya otomatis ikut di Editor.'
+      : 'Tokoh 2D di dunia 3D bergaris tinta. AI menyusun adegan, lalu komputer ini merendernya menjadi video. Efek suara geraknya otomatis ikut di Editor.'} width={760}>
       <div className="flex min-h-0 flex-col gap-2">
         <div className="scroll-thin flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto pr-1">
           <div className="rounded-xl bg-sand px-4 py-2 text-sm leading-relaxed">
@@ -230,7 +236,7 @@ export function CartoonMaker({ clipId, shotId = null, open, onClose }: { clipId:
           </Field>
           <div className="flex flex-wrap items-center gap-2" aria-label="Contoh arahan adegan">
             <span className="text-xs text-muted">Tambahkan contoh:</span>
-            {CARTOON_SCENE_EXAMPLES.map((example) => <Button key={example.id} size="sm" disabled={planning || running || refining} onClick={() => {
+            {CARTOON_SCENE_EXAMPLES.filter((example) => flat ? !['tugboat', 'ship'].includes(example.id) : example.id !== 'flatcards').map((example) => <Button key={example.id} size="sm" disabled={planning || running || refining} onClick={() => {
               setDirection((current) => [current.trim(), example.direction].filter(Boolean).join('\n\n').slice(0, 2000))
               directionField.current?.focus()
             }}>{example.label}</Button>)}
@@ -241,12 +247,14 @@ export function CartoonMaker({ clipId, shotId = null, open, onClose }: { clipId:
           {draft?.stale && <p className="rounded-lg bg-sun-soft px-3 py-2 text-sm text-sun-ink">Naskah atau referensi adegan sudah berubah. Susun ulang agar gambarnya mengikuti arahan terbaru.</p>}
           {draft && open && <>
             <CartoonPreview plan={draft.plan} aspect={project?.aspectRatio ?? '9:16'} />
+            <CartoonEditChat clipId={clipId} shotId={shotId} draft={draft} disabled={running || planning || refining || cameraBusy} onDraft={setDraft} onRender={render} />
             <div aria-label="Daftar shot" className="rounded-xl border border-line p-3 text-xs leading-relaxed">
               <p className="mb-1 text-sm font-semibold">{draft.plan.title} · {draft.plan.shots.length} shot · {draft.plan.cast.length} tokoh · {cartoonSoundCues(draft.plan).length} efek suara</p>
               {draft.preset && STORY_PRESET_INFO[draft.preset as StoryPreset] && <p className="mb-2 text-muted"><span className="font-semibold text-ink">Gaya kamera: {STORY_PRESET_INFO[draft.preset as StoryPreset].label}.</span> {STORY_PRESET_INFO[draft.preset as StoryPreset].hint} {draft.presetReason}</p>}
               {draft.timing !== 'caption-words' && <p className="mb-2 text-muted">Waktu shot masih perkiraan karena suara narasi belum ada atau belum sinkron. Buat suaranya dulu, lalu susun ulang supaya kamera pindah tepat pada katanya.</p>}
               {draft.plan.shots.map((s, i) => {
                 const camera = { framing: s.framing, move: s.move, view: s.view }
+                const follow = s.follow ?? null
                 const pick = (patch: Partial<CartoonShotCamera>): void => { void setCamera(i, { ...camera, ...patch }) }
                 return (
                   <div key={i} className="border-t border-line py-2 first:border-t-0 first:pt-0">
@@ -262,6 +270,14 @@ export function CartoonMaker({ clipId, shotId = null, open, onClose }: { clipId:
                         options={CARTOON_VIEWS.map((v) => ({ value: v, label: VIEW_LABELS[v] }))} />
                       <Button size="sm" disabled={cameraBusy || running} onClick={() => void setCamera(i, 'auto')}>Otomatis</Button>
                     </div>
+                    {s.actors.length > 0 && <div className="mt-1.5 grid grid-cols-[repeat(2,minmax(0,1fr))] gap-1.5">
+                      <Select size="sm" label={`Ikuti target shot ${i + 1}`} value={follow?.target ?? ''} disabled={cameraBusy || running}
+                        onChange={(target) => pick({ follow: target ? { target, mode: follow?.mode ?? 'behind' } : null })}
+                        options={[{ value: '', label: 'Kamera tidak mengikuti' }, ...s.actors.filter((a) => a.role !== 'background').map((a) => ({ value: a.id, label: `Ikuti ${draft.plan.cast.find((c) => c.id === a.id)?.name || a.id}` }))]} />
+                      <Select size="sm" label={`Mode ikuti shot ${i + 1}`} value={follow?.mode ?? 'behind'} disabled={!follow || cameraBusy || running}
+                        onChange={(mode) => follow && pick({ follow: { ...follow, mode } })}
+                        options={CARTOON_FOLLOW_MODES.map((m) => ({ value: m, label: FOLLOW_LABELS[m] }))} />
+                    </div>}
                     {s.reason && <p className="mt-1 text-muted">{s.reason}</p>}
                     <p className="mt-1 text-muted">Suasana: {({ auto: 'sesuai tempat', busy: 'ramai', quiet: 'tenang', empty: 'tanpa orang latar' } as const)[s.activity ?? 'auto']}</p>
                     {s.chat && <div className="mt-2 rounded-lg bg-sand p-2" aria-label={`Percakapan shot ${i + 1}`}>

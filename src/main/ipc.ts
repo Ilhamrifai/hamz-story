@@ -89,7 +89,7 @@ import { assetDataUrl, importThumbnailBackground, saveThumbnail } from './thumbn
 import { removeThumbnailBackground } from './thumbnailCutout'
 import { removeMediaVersion } from './mediaVersions'
 import { isIsolatedRenderer } from './isolatedRenderer'
-import { cartoonRosterFile, generateCartoon, getCartoonDraft, planCartoon, readCartoonRosterFile, refineCartoon, setCartoonShotCamera, suggestCartoonRoster } from './cartoon'
+import { cartoonRosterFile, generateCartoon, getCartoonDraft, planCartoon, readCartoonRosterFile, refineCartoon, setCartoonShotCamera, suggestCartoonRoster, editCartoon, undoCartoonEdit } from './cartoon'
 import { suggestIdeas } from './ideas'
 import type { IdeaRequest } from '@shared/ideas'
 import { makeCookingVideos } from './cooking'
@@ -255,6 +255,8 @@ export function registerIpc(): void {
   handle('story:animationIdeas', recommendAnimationIdeas)
   handle('story:animationPlan', planAnimationScene)
   handle('story:cartoonPlan', (clipId: string, direction: string, shotId?: string | null) => planCartoon(clipId, direction, shotId ?? null))
+  handle('story:editCartoon', (clipId: string, shotId: string | null, instruction: string) => editCartoon(clipId, shotId ?? null, instruction))
+  handle('story:undoCartoonEdit', (clipId: string, shotId: string | null) => undoCartoonEdit(clipId, shotId ?? null))
   handle('story:refineCartoon', (clipId: string, direction: string, shotId?: string | null) => refineCartoon(clipId, shotId ?? null, direction))
   handle('story:cartoonShotCamera', setCartoonShotCamera)
   handle('story:exportCartoonRoster', async (name: string, roster: unknown) => {
