@@ -1,3 +1,4 @@
+import { castForPicture } from '@shared/cast'
 import { randomUUID } from 'node:crypto'
 import { copyFileSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
@@ -507,7 +508,7 @@ export function generateClipImage(clipId: string, aspect?: AspectRatio): Job {
     return startLocalImage(job, async (ctx) => {
       const fresh = getClip(clipId)
       const project = getProject(fresh.projectId)
-      const chars = charactersOf(project.id).filter((c) => fresh.characterIds.includes(c.id))
+      const chars = castForPicture(charactersOf(project.id), fresh.characterIds, fresh.visualPrompt)
       const limit = await localReferenceLimit(job.provider)
       const opening = referenceFrameOf(clipId)
       if (opening && (limit < 2 || !productPhotosOf(project).length)) throw new Error('Tambahkan foto produk dan pilih model gambar yang mendukung minimal dua referensi untuk membuat versi produk kamu.')
@@ -521,7 +522,7 @@ export function generateClipImage(clipId: string, aspect?: AspectRatio): Job {
     const fresh = getClip(clipId)
     const project = getProject(fresh.projectId)
     const model = getImageModel(project.imageModel)
-    const chars = charactersOf(project.id).filter((c) => fresh.characterIds.includes(c.id))
+    const chars = castForPicture(charactersOf(project.id), fresh.characterIds, fresh.visualPrompt)
     const opening = referenceFrameOf(clipId)
     if (opening && (maxRefs(model) < 2 || !productPhotosOf(project).length)) throw new Error('Tambahkan foto produk dan pilih model gambar yang mendukung minimal dua referensi untuk membuat versi produk kamu.')
     const refs = await pictureRefs(maxRefs(model), project, chars, ctx.signal, 'higgsfield', opening, true)
@@ -565,7 +566,7 @@ export function generateShotImage(clipId: string, shotId: string): Job {
     if (!shot) throw new Error('Gambar ini sudah dihapus dari klip.')
     const fresh = getClip(clipId)
     const project = getProject(fresh.projectId)
-    const chars = charactersOf(project.id).filter((c) => fresh.characterIds.includes(c.id))
+    const chars = castForPicture(charactersOf(project.id), fresh.characterIds, shot.prompt)
     return { clip: { ...fresh, visualPrompt: shot.prompt }, project, chars }
   }
   if (usesLocalImages()) {

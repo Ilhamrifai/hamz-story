@@ -848,6 +848,22 @@ Keputusannya:
   sampai 12 m dan memotret tutup gerobak dari atas.
 - **Semak latar depan dihapus.** Semak itu meniru referensi, tetapi di frame vertikal jadi gumpalan hijau di tengah gambar.
 
+## Pemeran sinkron dengan klip
+
+- **Masalahnya.** Gambar klip hanya membawa lembar karakter dari `clip.characterIds`. Pemeran yang ditambah atau
+  diganti namanya setelah naskah jadi tidak pernah ikut ke gambar, sampai setiap klip dicentang manual.
+- **Pencocokan nama** (`shared/cast.ts`) memakai kata utuh dan tidak peka huruf besar. "Adik" cocok dengan "adik,",
+  tetapi tidak dengan "adiknya". Nama di bawah 2 huruf diabaikan.
+  - Yang dibaca hanya teks gambar (prompt visual, cerita, dan prompt gambar lanjutan), bukan narasi. Narasi sering
+    menyebut orang yang tidak tampil di gambar.
+  - Pencocokan hanya pernah menambah centang, tidak pernah melepas, jadi pilihan manual pengguna tetap dihormati.
+- **Di renderer** (`store/project.ts`), centang diperbarui saat `addCharacter`, saat `updateClip` mengubah teks
+  gambar, dan saat `renameCharacter`.
+  - `renameCharacter` dipanggil saat kolom nama ditinggalkan (blur), dengan nama sebelum diketik. Kalau dijalankan
+    per ketukan, "K", "Ka", dan seterusnya ikut mengganti teks.
+- **Di main**, `castForPicture` menyatukan pemeran yang dicentang dengan pemeran yang disebut di prompt gambar yang
+  sedang dibuat. Ini jaring pengaman untuk proyek lama dan data dari laptop lain.
+
 ## Motion kartun: kamera ikuti target
 
 - `CartoonShot.follow` (`{target, mode}` atau null) dibaca oleh `readFollow`. Target wajib orang yang ada di shot;

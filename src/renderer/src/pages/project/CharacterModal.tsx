@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { RefreshCw, Sparkles, Trash2, UserPlus } from 'lucide-react'
 import { Button, Field, Modal, Progress, confirmDialog, cx, inputCls } from '../../components/ui'
 import { errorText } from '../../lib/format'
@@ -81,7 +81,9 @@ function NewCharacter({ onClose, onCreated }: { onClose: () => void; onCreated?:
 }
 
 function EditCharacter({ characterId, onClose }: { characterId: string | null; onClose: () => void }) {
-  const { characters, assets, jobs, updateCharacter, removeCharacter, flush, clips } = useProject()
+  const { characters, assets, jobs, updateCharacter, removeCharacter, renameCharacter, flush, clips } = useProject()
+  // The name as it was when typing started: renaming in the clips waits for the whole new name, not each keystroke.
+  const nameBefore = useRef<string | null>(null)
   const { toast } = useApp()
   const c = characters.find((x) => x.id === characterId)
   if (!c) return null
@@ -140,7 +142,8 @@ function EditCharacter({ characterId, onClose }: { characterId: string | null; o
       </div>
       <div className="grid grid-cols-[220px_minmax(0,1fr)] gap-4">
         <Field label="Nama">
-          <input value={c.name} onChange={(e) => updateCharacter(c.id, { name: e.target.value })} className={cx(inputCls, 'h-11')} />
+          <input value={c.name} onChange={(e) => updateCharacter(c.id, { name: e.target.value })} className={cx(inputCls, 'h-11')}
+            onFocus={() => { nameBefore.current = c.name }} onBlur={() => { renameCharacter(c.id, nameBefore.current ?? c.name); nameBefore.current = null }} />
         </Field>
         <Field label="Penampilan" hint={LOOK_HINT}>
           <textarea

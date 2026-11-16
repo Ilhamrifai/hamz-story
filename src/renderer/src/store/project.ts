@@ -1,6 +1,7 @@
 import { create } from 'zustand'
 import type { Asset, Character, Clip, Job, Project, ProjectBundle, ProjectSnapshot } from '@shared/types'
 import { errorText } from '../lib/format'
+import { mentionedCast, renameInText } from '@shared/cast'
 
 export type SaveState = 'saved' | 'dirty' | 'saving' | 'error'
 
@@ -23,6 +24,8 @@ interface ProjectState {
   updateEditor(patch: Partial<Project['editor']>): void
   updateClip(id: string, patch: Partial<Clip>): void
   updateCharacter(id: string, patch: Partial<Character>): void
+  /** After a name was edited: the old name becomes the new one in every clip's picture texts, and clips that name them tick them. */
+  renameCharacter(id: string, previousName: string): void
   addClip(afterId: string | null): string
   removeClip(id: string): void
   moveClip(id: string, dir: -1 | 1): void
@@ -35,6 +38,13 @@ interface ProjectState {
   applyCharacter(characterId: string, patch: Partial<Character>): void
   addAsset(asset: Asset): void
   upsertJob(job: Job): void
+}
+
+/** The clip with every character its picture texts (description, story, further pictures) name ticked; never unticks. */
+function withMentioned(clip: Clip, characters: readonly Character[]): Clip {
+  const named = mentionedCast(characters, [clip.visualPrompt, clip.story, ...clip.shots.map((s) => s.prompt)])
+  const add = named.filter((id) => !clip.characterIds.includes(id))
+  return add.length ? { ...clip, characterIds: [...clip.characterIds, ...add] } : clip
 }
 
 const AUTOSAVE_MS = 1200
@@ -104,8 +114,29 @@ export const useProject = create<ProjectState>((set, get) => {
       touch()
     },
     updateClip: (id, patch) => {
-      set({ clips: get().clips.map((c) => (c.id === id ? { ...c, ...patch } : c)) })
+      // A picture text that now names a character ticks them, so their sheet goes along when the picture is drawn.
+      const texts = patch.visualPrompt !== undefined || patch.story !== undefined || patch.shots !== undefined
+      set({ clips: get().clips.map((c) => (c.id === id ? (texts ? withMentioned({ ...c, ...patch }, get().characters) : { ...c, ...patch }) : c)) })
       touch()
+    },
+    renameCharacter: (id, previousName) => {
+      const character = get().characters.find((c) => c.id === id)
+      if (!character) return
+      const to = character.name.trim(), from = previousName.trim()
+      const renamed = from && to && from.toLowerCase() !== to.toLowerCase()
+      const clips = get().clips.map((c) => {
+        const next = renamed ? {
+          ...c,
+          visualPrompt: renameInText(c.visualPrompt, from, to),
+          story: renameInText(c.story, from, to),
+          shots: c.shots.map((s) => ({ ...s, prompt: renameInText(s.prompt, from, to) }))
+        } : c
+        return withMentioned(next, [character])
+      })
+      if (clips.some((c, i) => c !== get().clips[i] && JSON.stringify(c) !== JSON.stringify(get().clips[i]))) {
+        set({ clips })
+        touch()
+      }
     },
     updateCharacter: (id, patch) => {
       set({ characters: get().characters.map((c) => (c.id === id ? { ...c, ...patch } : c)) })
@@ -177,7 +208,8 @@ export const useProject = create<ProjectState>((set, get) => {
         sheetAssetId: null,
         sort: get().characters.length
       }
-      set({ characters: [...get().characters, c] })
+      // A cast member added after the script exists joins every clip whose pictures already name them.
+      set({ characters: [...get().characters, c], clips: get().clips.map((clip) => withMentioned(clip, [c])) })
       touch()
       return c.id
     },

@@ -9,6 +9,15 @@ Cara menaikkan versi ada di [docs/pengembangan.md](docs/pengembangan.md#versi-da
 ## [Belum dirilis]
 
 ### Ditambahkan
+- **Pemeran otomatis sinkron dengan klip.**
+  - Pemeran baru langsung tercentang di "Pemeran di klip ini" pada setiap klip yang prompt visual, cerita, atau gambar
+    lanjutannya menyebut namanya.
+  - Mengganti nama pemeran mengganti nama itu di prompt visual, cerita, dan gambar lanjutan semua klip setelah kolom
+    nama ditinggalkan. Narasi tidak ikut diubah.
+  - Mengedit prompt visual yang menyebut nama pemeran juga mencentangnya.
+  - Saat gambar dibuat, setiap pemeran yang disebut di prompt gambar itu ikut dikirim sebagai referensi walau belum
+    tercentang.
+  - Centang tidak pernah dilepas otomatis.
 - **Roblox Story: saran gambar AI, perpustakaan meme, dan bunyi pop.** Di tab Kalimat, "Saran gambar dari AI" memilih kalimat yang
   paling terbantu oleh gambar dan memberi idenya. Tiap ide bisa dicari gratis di Google Gambar (salin, lalu Tempel) atau dibuat dengan AI
   gambar; hasilnya otomatis menempel ke kalimatnya. Tombol Meme membuka perpustakaan meme pribadimu yang berlaku untuk semua proyek
