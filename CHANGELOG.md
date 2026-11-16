@@ -9,6 +9,12 @@ Cara menaikkan versi ada di [docs/pengembangan.md](docs/pengembangan.md#versi-da
 ## [Belum dirilis]
 
 ### Ditambahkan
+- **Gaya visual "Stickman berisi".** Kepala putih bulat khas stickman (mata titik, alis dan mulut sederhana, tanpa
+  rambut) di atas badan kartun yang proporsional dengan baju lengkap: jaket, kaos, celana panjang atau rok, sepatu,
+  dan tangan bulat putih. Latarnya dilukis detail dengan cahaya hangat. Cocok untuk drama keluarga dan kisah
+  sehari-hari.
+  - Berbeda dengan gaya stickman lain, umur dan bentuk badan dari deskripsi pemeran (anak, ramping, gemuk, tinggi)
+    tetap dipakai, dan pemeran dibedakan dari baju serta aksesorinya.
 - **Pemeran otomatis sinkron dengan klip.**
   - Pemeran baru langsung tercentang di "Pemeran di klip ini" pada setiap klip yang prompt visual, cerita, atau gambar
     lanjutannya menyebut namanya.

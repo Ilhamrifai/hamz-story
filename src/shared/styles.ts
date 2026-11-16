@@ -21,6 +21,8 @@ export interface VisualStyle {
    * instead of the figure design.
    */
   figure?: string
+  /** The figure keeps the body build of each description (child, slim, stout, tall); only the head is stylized. */
+  keepsBuild?: boolean
 }
 
 export const STYLE_CATEGORIES: { id: StyleCategory | 'all'; label: string }[] = [
@@ -55,6 +57,24 @@ export const VISUAL_STYLES: VisualStyle[] = [
     characterHint: 'a stickman figure with a round white head and thin black line limbs, wearing role-specific costume pieces',
     figure:
       'Clothing: only small costume pieces from their outfit (hat, headcloth, sash, vest, props) in its colors, while the thin black stick body stays visible.'
+  },
+  {
+    // A stickman head on a clothed, proportioned body: the round white face keeps the stickman charm, while real
+    // clothes and normal limbs carry family and social drama, where thin stick bodies read as too abstract.
+    id: 'stickfill',
+    name: 'Stickman berisi',
+    category: '2d',
+    niche: 'Drama keluarga, kisah sehari-hari',
+    swatch: '#3F7D5A',
+    ink: '#1F1D1A',
+    prompt:
+      '2D cartoon illustration frame for a YouTube storytelling video, like a polished webcomic panel. Richly detailed, softly painted background with warm atmospheric lighting and depth (real rooms, streets and weather drawn with texture, never plain). EVERY character has the same head design: a big perfectly round plain white head with a clean black outline, small black dot eyes, short expressive eyebrow strokes, a small simple mouth, no nose, no ears and no hair, with expression shown only through eyebrows and mouth. Below the head the body is a normally proportioned cartoon body with real volume (NOT thin stick lines): shoulders, torso, full-length arms and legs filled by real clothes with folds and soft shading, such as jackets, shirts, long trousers or skirts, and shoes, plus small round white cartoon mitten hands. Clean dark outlines on characters, natural poses that act out the moment, cinematic composition. ' +
+      NO_TEXT,
+    characterHint:
+      'a cartoon figure with a big perfectly round plain white head (no hair, no nose, no ears, dot eyes, simple eyebrows and mouth) on a normally proportioned body wearing full real clothes (shirt or jacket, long trousers or skirt, shoes) and small round white mitten hands',
+    figure:
+      'Clothing: draw the FULL outfit from the description or the Wardrobe line as real clothes with volume and folds on a proportioned body: tops, jackets, long trousers or skirts, shoes and accessories (glasses, bags, helmets, headscarves), in their colors. Never thin stick arms or legs, never a bare stick body.',
+    keepsBuild: true
   },
   {
     id: 'explainer',

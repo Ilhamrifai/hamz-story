@@ -175,6 +175,12 @@ function clipPrompt(
 /** For styles that draw everyone as one stylized figure: what of the cast descriptions still applies. */
 function figureRule(style: VisualStyle): string | null {
   if (!style.figure) return null
+  // A clothed figure keeps each person's build and is told apart by the whole outfit; a stick figure only by colours.
+  if (style.keepsBuild) return (
+    `Draw EVERY character as ${style.characterHint}, exactly in the art style. The skin tone, face shape, hair and ` +
+    `facial hair in the descriptions do NOT apply to this head; their age and body build (child, slim, stout, tall) DO. ${style.figure} ` +
+    'Tell the characters apart by their outfits, build, headwear and accessories.'
+  )
   return (
     `Draw EVERY character as ${style.characterHint}, exactly in the art style. The skin tone, face shape, hair, ` +
     `facial hair and body build in the descriptions do NOT apply to this figure. ${style.figure} ` +
