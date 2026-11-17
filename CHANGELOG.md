@@ -9,6 +9,34 @@ Cara menaikkan versi ada di [docs/pengembangan.md](docs/pengembangan.md#versi-da
 ## [Belum dirilis]
 
 ### Ditambahkan
+- **Gaya visual "Stickman komik".** Komik 2D datar: garis hitam tebal yang rata, warna rata, dan latar sederhana
+  yang rapi, tanpa kesan lukisan atau realistis.
+  - Kepala putih bulat dengan alis dan mulut yang ekspresif.
+  - Rambut, kumis, dan jenggot dari deskripsi pemeran ikut digambar.
+  - Baju berwarna rata di badan dan kaki.
+  - Lengan garis hitam dengan tangan sarung putih.
+- **Menu di tombol "Generate gambar" Storyboard.** Pilihannya:
+  - **Yang belum ada:** perilaku lama.
+  - **Generate ulang semua:** prompt tetap, versi lama tetap tersimpan.
+  - **Visual kreatif semua klip, "Biar AI pilih":** AI menulis ulang visual semua klip dan memilih sendiri klip yang
+    jadi perbandingan, peta, diagram, atau angka besar (sekitar 1 dari 4), lalu semua gambar dibuat ulang.
+  - **Adegan biasa tanpa teks:** visual semua klip ditulis ulang tanpa tulisan, lalu dibuat ulang.
+- **Suara punchline (dua suara dalam satu video).** Kalimat pendek yang lucu atau dramatis bisa dibacakan suara kedua
+  yang berat, lambat, dan dramatis, seperti punchline di video cerita gameplay.
+  - Di tab Kalimat, tombol 🎭 **Berat** di tiap kalimat menandainya. "Tandai dengan AI" memilih punchline dari naskah
+    (bukan kalimat pertama, tidak dua berturut-turut, sekitar satu tiap 5–8 detik). Naskah Roblox Story baru langsung
+    ditulis AI dengan tanda punchline.
+  - Dengan Gemini, narator dan suara berat direkam dalam satu kali jalan (dua pembicara), jadi intonasinya menyambung.
+    Pilih suaranya di "Suara berat" (bawaan Algenib). Dengan ElevenLabs, punchline memakai suara narator yang sama.
+  - Setelah direkam, bagian punchline melambat seperti piringan hitam yang makin pelan: awal kalimat masih "besar",
+    akhirnya sangat berat. Bass ditebalkan dan ada gema ringan sekitar 0,3 detik setelah kalimat selesai.
+    Waktu kata caption ikut direnggangkan, jadi caption tetap pas.
+  - Mengubah tanda punchline membuat narasi perlu direkam ulang (tidak cukup disinkronkan). Tombol "Rekam ulang narasi"
+    ada di panel itu juga.
+- **Efek narator "Cepat & Tinggi".** Nada naik sedikit tanpa mengubah durasi, suara lebih renyah dan padat. Proyek
+  Roblox Story baru memakainya bersama gaya "lively" dan kecepatan 1,2×.
+- **Referensi audio mengenali suara punchline.** Kalau video referensi memakai suara kedua yang berat untuk kalimat
+  pendek, hasil analisis menyarankan suara Gemini yang paling mirip dan ikut diterapkan bersama gaya narator.
 - **Gaya visual "Stickman berisi".** Kepala putih bulat khas stickman (mata titik, alis dan mulut sederhana, tanpa
   rambut) di atas badan kartun yang proporsional dengan baju lengkap: jaket, kaos, celana panjang atau rok, sepatu,
   dan tangan bulat putih. Latarnya dilukis detail dengan cahaya hangat. Cocok untuk drama keluarga dan kisah
@@ -31,6 +59,7 @@ Cara menaikkan versi ada di [docs/pengembangan.md](docs/pengembangan.md#versi-da
   gambar; hasilnya otomatis menempel ke kalimatnya. Tombol Meme membuka perpustakaan meme pribadimu yang berlaku untuk semua proyek
   (tambah file sekali, atau simpan gambar tempelan dengan tombol bintang). Setiap gambar yang muncul kini berbunyi pop, dan bunyinya
   bisa digeser atau dihapus di jalur Efek suara seperti efek otomatis lain.
+  Gambar yang dibuat dengan AI berbentuk kotak (1:1), seperti kotak gambar di tengah video cerita gameplay.
 - **Roblox Story: gambar per kalimat dan caption sekalimat.** Tab Kalimat di Editor menampilkan narasi kalimat demi kalimat dengan
   detiknya. Tiap kalimat bisa diberi gambar atau meme (pilih file, tombol Tempel, atau Ctrl+V untuk kalimat yang sedang diputar) yang
   muncul di tengah layar dengan animasi naik dan memudar, tampil 1 sampai 3 kalimat, dan ikut bergeser kalau narasi direkam ulang.

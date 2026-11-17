@@ -4,6 +4,7 @@ import { execFile } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { statSync } from 'node:fs'
 import { basename, extname } from 'node:path'
+import { app } from 'electron'
 import ffmpegStatic from 'ffmpeg-static'
 import { AUDIO_REFERENCE_MAX_SEC, audioReferenceRules, audioReferenceSchema, readAudioReference, type AudioMeasure, type AudioReference } from '@shared/audioReference'
 import { binPath } from './paths'
@@ -14,7 +15,8 @@ import * as gemini from './services/gemini'
 
 export const AUDIO_REFERENCE_EXTENSIONS = ['mp4', 'mov', 'm4v', 'webm', 'mkv', 'mp3', 'm4a', 'wav', 'aac', 'ogg', 'flac']
 const MAX_BYTES = 1024 * 1024 * 1024
-const TIMEOUT_MS = 5 * 60 * 1000
+// Four listening attempts of up to 100 s each (services/gemini listenJson) plus the measuring before them.
+const TIMEOUT_MS = 8 * 60 * 1000
 
 function ffmpeg(args: string[], signal: AbortSignal): Promise<{ stdout: Buffer; stderr: string }> {
   if (!ffmpegStatic) return Promise.reject(new Error('FFmpeg tidak ditemukan di aplikasi.'))
@@ -59,8 +61,11 @@ export function analyzeAudioReference(projectId: string, path: string): Promise<
       file: basename(path), durationSeconds: Math.round(durationMs / 100) / 10, analyzedSeconds: seconds,
       measuredLoudness: { integratedLufs: measured.lufs, loudnessRangeLu: measured.lra, truePeakDbfs: measured.truePeak },
       note: 'Measured values are exact; use them for the mixing judgement (about -14 LUFS is a typical loud short-video mix, a loudness range under 6 LU means strong compression).'
-    }), audioReferenceSchema(), { mimeType: 'audio/mp3', data: mp3.toString('base64') }, signal)
-    return readAudioReference(answer, { id: randomUUID(), at: Date.now(), model, source: { name: basename(path), durationMs, analyzedSec: seconds }, measured })
+    }), audioReferenceSchema(), { mimeType: 'audio/mp3', data: mp3.toString('base64') }, signal,
+    // Development builds can point at a local stand-in (STUDIO_GEMINI_URL) with a short attempt limit (STUDIO_LISTEN_MS).
+    app.isPackaged ? {} : { baseUrl: process.env.STUDIO_GEMINI_URL || undefined, attemptMs: Number(process.env.STUDIO_LISTEN_MS) || undefined })
+    // The model that actually answered, which may be a spare one when the chosen model was overloaded.
+    return readAudioReference(answer.value, { id: randomUUID(), at: Date.now(), model: answer.model, source: { name: basename(path), durationMs, analyzedSec: seconds }, measured })
   })().finally(() => running.delete(projectId))
   running.set(projectId, task)
   return task

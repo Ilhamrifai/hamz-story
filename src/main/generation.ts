@@ -1,4 +1,5 @@
 import { castForPicture } from '@shared/cast'
+import { nativeImage } from 'electron'
 import { randomUUID } from 'node:crypto'
 import { copyFileSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
@@ -14,7 +15,7 @@ import { productPhotosOf } from './affiliatePhotos'
 import { getImageModel, soundRuleFor, getVideoModel, imageBody, maxRefs, promptLimit, videoBody } from '@shared/higgsfield'
 import { labelRule, textLabels } from '@shared/layouts'
 import { NO_TEXT, getStyle, type VisualStyle } from '@shared/styles'
-import type { AspectRatio, Asset, AssetMeta, Character, Clip, CreditEstimate, Job, Project, WordTiming } from '@shared/types'
+import type { AspectRatio, Asset, ImageAspect, AssetMeta, Character, Clip, CreditEstimate, Job, Project, WordTiming } from '@shared/types'
 import { getDb } from './db'
 import { emit } from './events'
 import { runJob, type TaskCtx } from './jobs'
@@ -177,9 +178,9 @@ function figureRule(style: VisualStyle): string | null {
   if (!style.figure) return null
   // A clothed figure keeps each person's build and is told apart by the whole outfit; a stick figure only by colours.
   if (style.keepsBuild) return (
-    `Draw EVERY character as ${style.characterHint}, exactly in the art style. The skin tone, face shape and facial hair ` +
-    `in the descriptions do NOT apply to this head; their hair (style and color, drawn on top of the white head), age and ` +
-    `body build (child, slim, stout, tall) DO. ${style.figure} ` +
+    `Draw EVERY character as ${style.characterHint}, exactly in the art style. The skin tone and face shape` +
+    `${style.keepsFacialHair ? '' : ' and facial hair'} in the descriptions do NOT apply to this head; their hair (style and color, drawn on top of the white head)` +
+    `${style.keepsFacialHair ? ', moustache or beard' : ''}, age and body build (child, slim, stout, tall) DO. ${style.figure} ` +
     'Tell the characters apart by their hair, outfits, build, headwear and accessories.'
   )
   return (
@@ -302,7 +303,7 @@ async function sheetDataUrl(sheet: Asset): Promise<string> {
 // ---------- finishing a Higgsfield request (also used to resume after a restart) ----------
 
 interface HfPayload {
-  target: 'clip-image' | 'sheet' | 'clip-video' | 'thumbnail'
+  target: 'clip-image' | 'sheet' | 'clip-video' | 'thumbnail' | 'overlay'
   model: string
   prompt: string
   /** Frame format of a picture; a clip picture in another format than the project's is kept as a version only. */
@@ -322,7 +323,9 @@ async function finishHiggsfield(ctx: TaskCtx, job: Job, requestId: string, paylo
   const url = isVideo ? result.video?.url : result.images?.[0]?.url
   if (!url) throw new Error('Higgsfield selesai tanpa file hasil')
   ctx.progress(0.93, 'Mengunduh hasil')
-  const { bytes, contentType } = await downloadTo(url, ctx.signal)
+  const downloaded = await downloadTo(url, ctx.signal)
+  // A pop-up picture is square even when the model drew its own default frame.
+  const { bytes, contentType } = payload.target === 'overlay' ? squareCrop(downloaded.bytes, downloaded.contentType) : downloaded
   const rel = saveFile(job.projectId, isVideo ? 'videos' : 'images', extFromType(contentType, url, isVideo ? '.mp4' : '.png'), bytes)
   const abs = assetAbsPath(job.projectId, rel)
   const size = await probeSize(abs)
@@ -375,7 +378,7 @@ function attachResult(job: Job, asset: Asset): void {
 const OPENAI_PROMPT_LIMIT = 4000
 
 /** Share prompts and result attachment across providers that return a local image. */
-function startLocalImage(job: Job, build: (ctx: TaskCtx) => Promise<{ prompt: string; aspect: AspectRatio; refs?: string[] }>): Job {
+function startLocalImage(job: Job, build: (ctx: TaskCtx) => Promise<{ prompt: string; aspect: ImageAspect; refs?: string[] }>): Job {
   emit.job(job)
   return runJob(job, job.provider === 'gflow' ? 'gflow' : 'image', async (ctx) => {
     ctx.progress(0.05, 'Menyiapkan prompt')
@@ -385,10 +388,13 @@ function startLocalImage(job: Job, build: (ctx: TaskCtx) => Promise<{ prompt: st
     const generate = async () => {
       if (job.provider !== 'gflow') return openaiImage.generate(prompt, aspect, ctx.signal, refs)
       const out = assetAbsPath(job.projectId, `images/.flow-${randomUUID()}.png`)
-      try { return await skillGenerateImage({ prompt, aspect, refs: refs ?? [], out, signal: ctx.signal }) }
+      // Flow draws only video frames; a square picture is cut from the middle of a landscape one below.
+      try { return await skillGenerateImage({ prompt, aspect: aspect === '1:1' ? '16:9' : aspect, refs: refs ?? [], out, signal: ctx.signal }) }
       finally { rmSync(out, { force: true }) }
     }
-    const { bytes, contentType, model } = await generate()
+    const made = await generate()
+    const { bytes, contentType } = aspect === '1:1' ? squareCrop(made.bytes, made.contentType) : made
+    const model = made.model
     ctx.progress(0.93, 'Menyimpan hasil')
     const rel = saveFile(job.projectId, 'images', extFromType(contentType, '', '.png'), bytes)
     const size = await probeSize(assetAbsPath(job.projectId, rel))
@@ -404,12 +410,22 @@ function startLocalImage(job: Job, build: (ctx: TaskCtx) => Promise<{ prompt: st
       localPath: rel,
       width: size.width,
       height: size.height,
-      meta: imageMeta(job, aspect)
+      meta: imageMeta(job, aspect === '1:1' ? undefined : aspect)
     })
     emit.asset(asset)
     attachResult(job, asset)
     return asset.id
   })
+}
+
+/** The middle square of a picture, as PNG; a picture that is already square, or cannot be read, is kept as it is. */
+function squareCrop(bytes: Buffer, contentType: string): { bytes: Buffer; contentType: string } {
+  const img = nativeImage.createFromBuffer(bytes)
+  if (img.isEmpty()) return { bytes, contentType }
+  const { width, height } = img.getSize()
+  if (Math.abs(width - height) <= 2) return { bytes, contentType }
+  const side = Math.min(width, height)
+  return { bytes: img.crop({ x: Math.floor((width - side) / 2), y: Math.floor((height - side) / 2), width: side, height: side }).toPNG(), contentType: 'image/png' }
 }
 
 const usesLocalImages = (): boolean => getSettings().imageProvider !== 'higgsfield'
@@ -665,22 +681,22 @@ export function generateThumbnailImage(projectId: string, prompt: string, charac
 }
 
 /**
- * A picture that pops up over a Roblox Story (shared/gameplay.ts SentenceIdea): landscape, one clear subject, no text.
+ * A picture that pops up over a Roblox Story (shared/gameplay.ts SentenceIdea): square, one clear subject, no text.
  * Like a thumbnail background it belongs to no clip; the Kalimat panel pins the finished asset to its sentence.
  */
 export function generateOverlayImage(projectId: string, prompt: string): Job {
   if (typeof prompt !== 'string' || !prompt.trim() || prompt.length > 1200) throw new Error('Prompt gambar kalimat ini kosong atau terlalu panjang.')
   const project = getProject(projectId)
-  const full = `${prompt.trim()}\n\nA picture shown in the middle of a vertical storytelling video: one clear focal subject, high contrast, readable at phone size, simple background. No text, no letters, no logos, no watermark.`
+  const full = `${prompt.trim()}\n\nA square picture (1:1) shown in a box in the middle of a vertical storytelling video: one clear focal subject filling the square, high contrast, readable at phone size, simple background. No text, no letters, no logos, no watermark.`
   if (usesLocalImages()) {
     const job = insertJob({ projectId, kind: 'image', provider: getSettings().imageProvider })
-    return startLocalImage(job, async () => ({ prompt: full.slice(0, OPENAI_PROMPT_LIMIT), aspect: '16:9' }))
+    return startLocalImage(job, async () => ({ prompt: full.slice(0, OPENAI_PROMPT_LIMIT), aspect: '1:1' }))
   }
   const job = insertJob({ projectId, kind: 'image', provider: 'higgsfield' })
   return startHiggsfield(job, async () => {
     const model = getImageModel(project.imageModel)
     const text = full.slice(0, promptLimit(model))
-    return { endpoint: model.id, body: imageBody(model, text, '16:9', []), payload: { target: 'thumbnail', model: model.id, prompt: text } }
+    return { endpoint: model.id, body: imageBody(model, text, '1:1', []), payload: { target: 'overlay', model: model.id, prompt: text } }
   })
 }
 
@@ -918,7 +934,9 @@ export function generateClipTts(clipId: string): Job {
   })
 }
 
-export async function generateMissingImages(projectId: string): Promise<Job[]> {
+/** `all` draws every picture again (a new version; the old ones stay in the clip's versions), `missing` only the empty ones. */
+export async function generateMissingImages(projectId: string, mode: 'missing' | 'all' = 'missing'): Promise<Job[]> {
+  const every = mode === 'all'
   const jobs: Job[] = []
   const project = getProject(projectId)
   // Sheets come first, but only when the image model takes them as references; clip jobs then wait for them.
@@ -931,9 +949,9 @@ export async function generateMissingImages(projectId: string): Promise<Job[]> {
   }
   for (const clip of clipsOf(projectId)) {
     const video = getAsset(clip.videoAssetId)
-    if (!clip.imageAssetId && !hasAnimationVisual(clip, video ? { [video.id]: video } : {})) jobs.push(generateClipImage(clip.id))
+    if ((every || !clip.imageAssetId) && !hasAnimationVisual(clip, video ? { [video.id]: video } : {})) jobs.push(generateClipImage(clip.id))
     // A further picture with an imported video needs no image.
-    for (const s of clip.shots) if (!s.imageAssetId && !s.videoAssetId) jobs.push(generateShotImage(clip.id, s.id))
+    for (const s of clip.shots) if ((every || !s.imageAssetId) && !s.videoAssetId) jobs.push(generateShotImage(clip.id, s.id))
   }
   return jobs
 }

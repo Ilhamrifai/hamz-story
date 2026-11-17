@@ -1214,6 +1214,17 @@ suara narator, suasana musik gratis, volume musik, ducking, kepadatan efek suara
 valid sebelum disimpan, dan tidak ada yang berubah sampai pengguna menekan Terapkan. `audioReference` ikut disalin ke preset channel dan
 Shorts karena `voiceStyle: "reference"` membaca arahannya dari sana; tanpa itu gaya baca kembali ke Natural.
 
+Panggilan dengar tidak memakai percobaan ulang bawaan SDK. Dengan cara itu, server yang sibuk atau model yang berpikir lama menyembunyikan
+semua percobaan di balik satu tunggu lima menit lalu gagal tanpa keterangan. Sekarang tiap percobaan dibatasi 100 detik (maksimal empat
+kali, jeda 3 detik saat timeout atau 5xx), model diminta `thinkingLevel: LOW` (dibuang kalau ditolak), skema JSON diganti skema-di-prompt
+kalau ditolak, dan kunci cerita yang ditolak atau habis kuotanya diganti kunci suara. Kalau semua gagal, pesan error menyebut tiap
+percobaan. Jalur ini diuji dengan server tiruan lewat `STUDIO_GEMINI_URL` dan `STUDIO_LISTEN_MS`.
+
+Model yang baru rilis sering penuh (503 "high demand", 504 "deadline expired") karena kapasitas Google dihitung per model. Setelah dua
+percobaan dengan jeda bertambah (2 lalu 6 detik, sesuai saran backoff Google), aplikasi membaca daftar model untuk kunci itu dan mencoba
+sampai tiga model Flash lain yang bisa mendengar audio. Flash biasa didahulukan sebelum Flash-Lite, lalu versi terbaru lebih dulu.
+Model TTS, image, dan pro dilewati. Model yang akhirnya menjawab disimpan di hasil analisis dan ditampilkan di panel.
+
 ## Roblox Story: gameplay sebagai track proyek, bukan gambar klip
 
 Rekaman gameplay satu file panjang yang harus terus berjalan melewati sambungan klip. Kalau dipasang sebagai video tiap klip, setiap klip
@@ -1257,3 +1268,39 @@ Pratinjau, ekspor, dan daftar lisensi audio membaca daftar efek yang sama. Kunci
 suara memakai mekanisme `motionSound.edits` yang sudah ada. Perpustakaan meme ada di `memes/` di folder data, bukan di proyek, dan
 file aslinya disimpan apa adanya supaya PNG transparan tetap transparan. Memakai meme menyalinnya ke proyek, sehingga proyek tetap utuh
 walau meme dihapus dari perpustakaan.
+
+Gambar AI untuk kalimat selalu kotak (1:1). Rasio 1:1 diminta langsung ke penyedia yang mendukungnya (GPT Image 1024x1024, atau model
+Higgsfield yang punya opsi 1:1). Google Flow hanya bisa membuat 16:9 dan 9:16, jadi gambar Flow dan gambar model yang memakai rasio
+bawaannya dipotong ke kotak tengah (`squareCrop` di `generation.ts`) sebelum disimpan. Dengan begitu kotak di video selalu sama, apa pun
+penyedianya.
+
+## Suara punchline: satu rekaman dua pembicara, efek dipasang sesudahnya
+
+Video cerita gameplay memakai dua suara: narator cepat dan suara berat untuk punchline pendek. Kalimat punchline ditandai
+`<berat>…</berat>` langsung di `clip.narration` (aturan dan penghitungnya di `shared/punchline.ts`), sehingga tanda ikut
+tersimpan, terduplikasi, dan terdeteksi basi tanpa kolom baru.
+
+- **Satu rekaman, dua pembicara.** Dengan Gemini, narasi yang punya tanda direkam lewat `multiSpeakerVoiceConfig`: pembicara
+  `Narator` dan `Punchline`, dengan `speechMetadata.style` per bagian (gaya narator, atau `PUNCH_STYLE` untuk punchline). Kalau
+  direkam terpisah lalu disambung, jeda dan intonasi di sambungan terdengar patah. Kalau model menolak mode dua pembicara,
+  `speakTake` jatuh ke satu suara (tag dibuang) supaya narasi tetap jadi. Suara punchline tidak pernah sama dengan suara
+  narator (`punchVoiceFor`).
+- **Efek dipasang setelah kata dikenali.** Whisper dan pemotongan per adegan berjalan di rekaman asli, baru kemudian
+  `bakePunchline` memotong bagian punchline dari waktu katanya (sedikit lebih awal dan lebih lama, tanpa menabrak kata
+  tetangga), lalu memperlambatnya seperti piringan hitam yang makin pelan (`tapeSlow`). Nada turun dari -2 semiton di
+  awal kalimat ke -10 semiton di akhirnya (kurva `punchRate`, pelan di awal dan makin curam ke akhir). Ini meniru video
+  referensi: kata pertama masih "besar" (sekitar 128 Hz), kata terakhir sangat berat (sekitar 50 Hz). Perlambatan
+  dihitung per sampel di JS dengan interpolasi Hermite, bukan dengan potongan `asetrate` di ffmpeg, karena potongan
+  menimbulkan sambungan yang terdengar dan nadanya melompat, bukan meluncur. Sesudah itu ffmpeg memasang `PUNCH_FILTER`:
+  bass +6 dB di 95 Hz, gema ringan 5 tap (40–290 ms), dan limiter. `aecho` memutar sisa tap setelah suaranya habis, jadi
+  ekor gema (`PUNCH_RING_SEC`) sama dengan tap terpanjang. Karena itu jangan menambah `apad`, atau jedanya jadi dobel.
+  Waktu kata di dalam punchline dan sesudahnya digeser dengan `stretchWords` (`punchPlayedSec` + ekor gema), jadi caption
+  tetap pas. Efek dilewati kalau jumlah kata hasil pengenalan tidak sama dengan naskah, karena posisi punchline tidak bisa
+  dipastikan.
+- **Pratinjau sama dengan ekspor**, karena efeknya sudah ada di file suara klip, bukan dihitung saat diputar.
+- **ElevenLabs dan TTS lain** tidak menerima tag ini: `toElevenLabsText` dan `speak()` membuangnya, lalu efek pita tetap
+  dipasang di bagian punchline, jadi tetap terdengar lebih berat walau suaranya sama.
+- **Mengubah tanda = rekam ulang.** `narrationChange` menganggap perbedaan kata di dalam tanda sebagai perubahan kata, bukan
+  sekadar tanda baca, karena sinkron teks tidak bisa mengganti suaranya.
+- Efek narator `tinggi` menaikkan nada (`asetrate` 52344/48000) lalu `atempo` 0,917 mengembalikan durasinya persis. Kecepatan
+  bicara tetap diatur `voicePace`, tidak ikut berubah karena efek.

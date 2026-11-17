@@ -78,6 +78,7 @@ $env:STUDIO_USER_DATA = "C:\temp\bangstory-dev"; npm run dev
 | `STUDIO_LOG` | file untuk menampung `console` renderer dan error harness |
 | `STUDIO_HF_BASE` | base URL Higgsfield tiruan (mock) supaya UI bisa diuji tanpa kredit |
 | `STUDIO_WHISPER_URL` | URL model Whisper alternatif (misalnya server lokal) untuk menguji unduhan |
+| `STUDIO_GEMINI_URL`, `STUDIO_LISTEN_MS` | server Gemini tiruan dan batas waktu per percobaan untuk menguji Referensi audio (hanya mode pengembangan) |
 
 ## Dev harness (pengujian otomatis)
 
@@ -122,6 +123,7 @@ node_modules\electron\dist\electron.exe .
 | `main: "editor"` + `patch` | menulis pengaturan editor proyek demo, misalnya hasil analisis tersimpan (`audioReference`) untuk menguji tampilannya tanpa memanggil model |
 | `main: "gameplay"` + `file`, `durationMs` | menjadikan proyek demo Roblox Story: gambar klipnya dilepas dan `file` dipasang sebagai rekaman gameplay (seperti tombol Pilih rekaman, termasuk konversi MKV), mulai dari `durationMs` |
 | `main: "clipboard"` + `file` | menaruh gambar PNG di clipboard sistem, untuk menguji tombol Tempel dan Ctrl+V |
+| `main: "punchBake"` + `clip`, `words?`, `exportTo` | menandai kalimat klip ke-`clip` sebagai punchline (seluruh narasi, atau `words: [dari, jumlah]`), lalu memberi efek punchline pada suara klip itu dan menyalin hasilnya ke `exportTo`. Jalankan setelah `main: "speech"`; tidak memanggil TTS |
 | `main: "key"` + `provider`, `ok` | menyimpan kunci palsu dengan status tes lulus/gagal |
 | `main: "hikmahRender"` + `file`, `exportTo`, `hadith` | merender badan kode Canvas dari `file` dengan kit Hikmah hadis dan kartu hadis `hadith` (id di `shared/hadith.ts`), tanpa AI; jumlah frame masuk `STUDIO_LOG` |
 | `main: "export"` + `exportTo`, `projectId` | mengekspor proyek demo (atau proyek tertentu) ke folder |

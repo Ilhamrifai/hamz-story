@@ -1,6 +1,6 @@
 import { importCartoonReferences } from './cartoonReferences'
 import { analyzeAudioReference, AUDIO_REFERENCE_EXTENSIONS } from './audioReference'
-import { importGameplay, suggestSentencePictures } from './gameplay'
+import { importGameplay, suggestPunchlines, suggestSentencePictures } from './gameplay'
 import { addMemeFromAsset, addMemes, listMemes, removeMeme, useMeme } from './memes'
 import { GAMEPLAY_EXTENSIONS } from '@shared/gameplay'
 import { randomInt, randomUUID } from 'node:crypto'
@@ -114,6 +114,14 @@ import { analyzeReferenceVideo, applyReferenceShots, cancelReferenceAnalysis, im
 
 type Handler = (...args: any[]) => unknown
 
+/**
+ * The window a file picker belongs to. The focused window is null when focus sits elsewhere (another monitor, a devtools
+ * pane), and a picker opened for null can stay hidden behind the app, so it falls back to the app window.
+ */
+function ownerWindow(): BrowserWindow {
+  return BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0]
+}
+
 function handle(channel: string, fn: Handler): void {
   ipcMain.handle(channel, async (_e, ...args) => {
     if (isIsolatedRenderer(_e.sender)) throw new Error('Halaman animasi tidak memiliki akses ke aplikasi.')
@@ -178,10 +186,11 @@ export function registerIpc(): void {
   handle('affiliate:analyzeReference', analyzeReferenceVideo)
   // The file is only read to send its soundtrack to Gemini; nothing is copied into the project.
   handle('gameplay:suggestPictures', (projectId: string) => suggestSentencePictures(projectId))
+  handle('gameplay:suggestPunchlines', (projectId: string) => suggestPunchlines(projectId))
   handle('generate:overlayImage', (projectId: string, prompt: string) => generateOverlayImage(projectId, prompt))
   handle('memes:list', () => listMemes())
   handle('memes:add', async () => {
-    const result = await dialog.showOpenDialog(BrowserWindow.getFocusedWindow()!, { title: 'Tambah meme ke perpustakaan', filters: [{ name: 'Gambar', extensions: ['png', 'jpg', 'jpeg', 'webp', 'gif'] }], properties: ['openFile', 'multiSelections'] })
+    const result = await dialog.showOpenDialog(ownerWindow(), { title: 'Tambah meme ke perpustakaan', filters: [{ name: 'Gambar', extensions: ['png', 'jpg', 'jpeg', 'webp', 'gif'] }], properties: ['openFile', 'multiSelections'] })
     return result.canceled ? listMemes() : addMemes(result.filePaths)
   })
   handle('memes:addAsset', (projectId: string, assetId: string, name: string) => addMemeFromAsset(projectId, assetId, name))
@@ -189,12 +198,12 @@ export function registerIpc(): void {
   handle('memes:use', (projectId: string, id: string) => useMeme(projectId, id))
   handle('gameplay:pick', async (projectId: string) => {
     getProject(projectId)
-    const result = await dialog.showOpenDialog(BrowserWindow.getFocusedWindow()!, { title: 'Pilih rekaman gameplay', filters: [{ name: 'Video', extensions: GAMEPLAY_EXTENSIONS }], properties: ['openFile'] })
+    const result = await dialog.showOpenDialog(ownerWindow(), { title: 'Pilih rekaman gameplay', filters: [{ name: 'Video', extensions: GAMEPLAY_EXTENSIONS }], properties: ['openFile'] })
     return result.canceled || !result.filePaths[0] ? null : importGameplay(projectId, result.filePaths[0])
   })
   handle('audioReference:analyze', async (projectId: string) => {
     getProject(projectId)
-    const result = await dialog.showOpenDialog(BrowserWindow.getFocusedWindow()!, { title: 'Pilih video atau audio referensi', filters: [{ name: 'Video atau audio', extensions: AUDIO_REFERENCE_EXTENSIONS }], properties: ['openFile'] })
+    const result = await dialog.showOpenDialog(ownerWindow(), { title: 'Pilih video atau audio referensi', filters: [{ name: 'Video atau audio', extensions: AUDIO_REFERENCE_EXTENSIONS }], properties: ['openFile'] })
     return result.canceled || !result.filePaths[0] ? null : analyzeAudioReference(projectId, result.filePaths[0])
   })
   handle('affiliate:cancelReference', cancelReferenceAnalysis)
@@ -325,7 +334,7 @@ export function registerIpc(): void {
   handle('generate:cookingVideos', makeCookingVideos)
   handle('generate:clipTts', (clipId: string) => generateClipTts(clipId))
   handle('generate:characterSheet', (characterId: string) => generateCharacterSheet(characterId))
-  handle('generate:missingImages', (projectId: string) => generateMissingImages(projectId))
+  handle('generate:missingImages', (projectId: string, mode?: string) => generateMissingImages(projectId, mode === 'all' ? 'all' : 'missing'))
   handle('generate:missingVideos', (projectId: string, clipIds?: string[]) => generateMissingVideos(projectId, clipIds))
   handle('generate:missingTts', (projectId: string) => generateMissingTts(projectId))
   handle('generate:narration', (projectId: string, mode: 'missing' | 'all') => generateNarration(projectId, mode === 'all' ? 'all' : 'missing'))

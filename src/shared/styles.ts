@@ -26,6 +26,8 @@ export interface VisualStyle {
    * ponytail); only the face is stylized.
    */
   keepsBuild?: boolean
+  /** With keepsBuild: moustaches and beards from the descriptions are drawn too (an uncle's moustache tells him apart). */
+  keepsFacialHair?: boolean
 }
 
 export const STYLE_CATEGORIES: { id: StyleCategory | 'all'; label: string }[] = [
@@ -78,6 +80,25 @@ export const VISUAL_STYLES: VisualStyle[] = [
     figure:
       'Clothing: draw the FULL outfit from the description or the Wardrobe line as real clothes with volume and folds on a proportioned body: tops, jackets, long trousers or skirts, shoes and accessories (glasses, bags, helmets, headscarves), in their colors. Never thin stick arms or legs, never a bare stick body.',
     keepsBuild: true
+  },
+  {
+    // Flat webcomic drama: the image models' default for "cartoon" drifts toward painted, lit, realistic frames, so this
+    // style spells out the flat look (uniform black outlines, flat fills, tidy backgrounds) and the stick arms.
+    id: 'stickcomic',
+    name: 'Stickman komik',
+    category: '2d',
+    niche: 'Drama keluarga, konflik, kisah sehari-hari',
+    swatch: '#F4C99B',
+    ink: '#1F1D1A',
+    prompt:
+      'Flat 2D webcomic illustration like a popular storytelling cartoon channel, drawn as clean vector art: thick uniform black outlines on everything (characters and background alike), flat solid colors with at most one soft shadow tone, no painterly texture, no realistic lighting, no photographic detail, no dramatic gradients. Backgrounds are simple, tidy and readable, drawn with few flat shapes: plain walls, a calendar, a potted plant, a window or open door showing a flat street and houses, a parked motorbike, never cluttered. EVERY character: a big perfectly round plain white head with a thick black outline, expressive eyebrows, black oval or dot eyes, a simple mouth that opens wide for strong feelings, no nose and no ears; hair drawn as a bold flat cartoon shape in its color (messy black, short, long, balding with grey sides for older men), and a moustache or beard only when described; real flat-colored clothes on the torso and legs (polo shirts, T-shirts, aprons, jackets, trousers, skirts, sandals) with simple patterns like stripes; the ARMS are thin black stick lines ending in white four-finger cartoon glove hands with black outlines; adult bodies proportioned like normal adults, children smaller. Expressive acting poses with clear gestures, readable silhouettes, eye-level framing like a sitcom. ' +
+      NO_TEXT,
+    characterHint:
+      'a flat webcomic figure with a big perfectly round plain white head (dot eyes, expressive eyebrows, simple mouth, no nose or ears; the described hair and facial hair drawn as bold flat cartoon shapes), real flat-colored clothes on the torso and legs, thin black stick-line arms and white four-finger glove hands',
+    figure:
+      'Clothing: draw the outfit from the description or the Wardrobe line as flat-colored clothes on the torso and legs (shirt, jacket, apron, trousers or skirt, footwear) with simple patterns, no folds rendering beyond one flat shadow. The arms always stay thin black lines with white glove hands.',
+    keepsBuild: true,
+    keepsFacialHair: true
   },
   {
     id: 'explainer',

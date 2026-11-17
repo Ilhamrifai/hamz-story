@@ -37,11 +37,26 @@ export interface GameplaySettings {
 
 export const MAX_SENTENCE_IDEAS = 15
 
+/**
+ * Storytelling over gameplay, as in the reference shorts: a fast first-person narrator and, every 5 to 8 seconds, a short
+ * comic or dramatic line read by a second, deep voice. The marks are shared/punchline.ts <berat>…</berat>.
+ */
+export const GAMEPLAY_SCRIPT_RULES = [
+  'This is storytelling over gameplay footage: a fast, playful narrator tells a short story with short punchy sentences, a hook in the first line and a twist near the end.',
+  'About once every 5 to 8 seconds of narration, wrap ONE short comic or dramatic line (2 to 9 words: a punchline, a reveal, a deadpan reaction, a dramatic understatement) in <berat>…</berat>. A second, deep movie-trailer voice reads it, so the line must land as a joke or a dramatic beat on its own. Never mark the first sentence of the video, never two marked lines in a row, and keep each mark inside one scene.'
+].join('\n')
+
 export const GAMEPLAY_DEFAULT_VOLUME_DB = -24
 export const GAMEPLAY_DEFAULT_SEC = 60
 export const GAMEPLAY_DURATIONS = [{ sec: 30, label: '30 detik' }, { sec: 60, label: '1 menit' }, { sec: 90, label: '1,5 menit' }, { sec: 180, label: '3 menit' }]
 /** A recording format the preview can play directly; anything else is converted to MP4 when it is picked. */
 export const GAMEPLAY_EXTENSIONS = ['mp4', 'mov', 'm4v', 'webm', 'mkv', 'avi', 'wmv', 'flv']
+
+/**
+ * The narrator of storytelling over gameplay: lively, 1.2× and pitched up a little, with punchlines in a second deep voice
+ * (shared/punchline.ts). Applied when a Roblox Story project is created; every setting can still be changed.
+ */
+export const GAMEPLAY_VOICE = { voiceStyle: 'lively', voicePace: 1.2, voiceFx: 'tinggi' } as const
 
 /** Captions sit at the top in big cartoon letters, as in storytelling over gameplay; the middle stays for pictures. */
 export const GAMEPLAY_CAPTIONS = { captionPosition: 'atas', captionStyle: 'tebal', captionFont: 'luckiest', captionWords: CAPTION_SENTENCE } as const

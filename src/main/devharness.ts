@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process'
-import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { appendFileSync, copyFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { app, clipboard, ClipboardItem, type BrowserWindow } from 'electron'
 import ffmpegStatic from 'ffmpeg-static'
@@ -16,6 +16,9 @@ import { importFlowVideos, rememberPicked, writeFlowKit } from './flowKit'
 import { addStyleRefs } from './styleRefs'
 import { importClipMedia } from './generation'
 import { importGameplay } from './gameplay'
+import { analyzeAudioReference } from './audioReference'
+import { bakePunchline } from './narration'
+import { scriptSentences, setPunchline } from '@shared/punchline'
 import { upscaleBy } from './upscaler'
 import { assetAbsPath, binPath } from './paths'
 import { probeDurationMs } from './services/audio'
@@ -218,9 +221,11 @@ export function attachDevHarness(win: BrowserWindow): void {
     durationMs?: number
     /** For main "seedCartoon": the demo clip's narration and length. */
     narration?: string
-    main?: 'editorialRender' | 'hikmahRender' | 'cartoon' | 'cartoonAuto' | 'seedCartoon' | 'seed' | 'export' | 'key' | 'overlays' | 'speech' | 'videos' | 'import' | 'upscale' | 'flowExport' | 'flowImport' | 'styleRefs' | 'editor' | 'gameplay' | 'clipboard'
+    main?: 'editorialRender' | 'hikmahRender' | 'cartoon' | 'cartoonAuto' | 'seedCartoon' | 'seed' | 'export' | 'key' | 'overlays' | 'speech' | 'videos' | 'import' | 'upscale' | 'flowExport' | 'flowImport' | 'styleRefs' | 'editor' | 'gameplay' | 'clipboard' | 'audioReference' | 'punchBake'
     /** For main "editor": settings written into the demo project's editor, e.g. a saved analysis to show without calling a model. */
     patch?: Record<string, unknown>
+    /** For main "punchBake": [first word, count] to mark instead of a whole sentence. */
+    words?: [number, number]
     /**
      * For main "flowImport": video files the user would pick, matched to pictures as the import dialog guesses.
      * For main "styleRefs": example pictures for style `styleId`.
@@ -311,6 +316,16 @@ export function attachDevHarness(win: BrowserWindow): void {
         }
         if (step.main === 'overlays' && demoId) addDemoOverlays(demoId)
         if (step.main === 'editor' && demoId && step.patch) patchEditor(demoId, step.patch)
+        // Referensi audio without the file dialog; logs the result or the error (a key-less test folder stops at Gemini).
+        if (step.main === 'audioReference' && demoId && step.file) {
+          const started = Date.now()
+          try {
+            const r = await analyzeAudioReference(demoId, step.file)
+            if (log) appendFileSync(log, `[harness] audioReference ok ${Date.now() - started}ms model=${r.model} ${JSON.stringify(r.apply)}\n`)
+          } catch (e) {
+            if (log) appendFileSync(log, `[harness] audioReference error ${Date.now() - started}ms ${(e as Error).message}\n`)
+          }
+        }
         // Puts a PNG on the system clipboard, as copying a picture in a browser does, to test pasting it.
         if (step.main === 'clipboard' && step.file) await clipboard.write([new ClipboardItem({ 'image/png': new Blob([readFileSync(step.file)], { type: 'image/png' }) })])
         // Roblox Story without the file dialog: the demo becomes a gameplay project whose clips show only the recording.
@@ -344,6 +359,23 @@ export function attachDevHarness(win: BrowserWindow): void {
           if (log) appendFileSync(log, `[harness] style refs ${step.styleId}: ${refs.length}\n`)
         }
         if (step.main === 'speech' && demoId) await addDemoSpeech(demoId)
+        // The punchline effect on a demo voice: marks sentence 2 of clip 1 and bakes it, writing the result to exportTo.
+        if (step.main === 'punchBake' && demoId && step.exportTo) {
+          const b = getBundle(demoId)
+          const clip = b.clips[step.clip ?? 0]
+          const audio = b.assets.find((a) => a.id === clip.audioAssetId)
+          if (audio) {
+            const sentence = scriptSentences([{ id: clip.id, narration: clip.narration }])[1] ?? scriptSentences([{ id: clip.id, narration: clip.narration }])[0]
+            const [from, count] = step.words ?? [sentence.word, sentence.count]
+            const marked = { ...clip, narration: setPunchline(clip.narration, from, count, true) }
+            const seg = { clip: marked, file: assetAbsPath(demoId, audio.localPath), durationMs: audio.durationMs ?? 0, words: audio.meta.words ?? [], estimated: true }
+            const before = { ms: seg.durationMs, last: seg.words.at(-1)?.end }
+            mkdirSync(dirname(step.exportTo), { recursive: true })
+            await bakePunchline(seg, dirname(step.exportTo), new AbortController().signal)
+            copyFileSync(seg.file, step.exportTo)
+            if (log) appendFileSync(log, `[harness] punchBake narration=${JSON.stringify(marked.narration)} words=${seg.words.length} before=${JSON.stringify(before)} after=${JSON.stringify({ ms: seg.durationMs, last: seg.words.at(-1)?.end })} punch=${JSON.stringify(seg.words.map((w) => [w.text, +w.start.toFixed(2), +w.end.toFixed(2)]))}\n`)
+          }
+        }
         if (step.main === 'import' && demoId && step.file)
           await importClipMedia(getBundle(demoId).clips[step.clip ?? 0].id, step.kind ?? 'image', step.file, step.shotId)
         if (step.main === 'upscale' && demoId) {

@@ -80,7 +80,7 @@ Satu klip = satu adegan: gambar atau video, suara narasinya, dan geraknya.
 | Properti | Arti |
 |---|---|
 | `sort` | urutan di timeline (klip selalu bersambung tanpa celah) |
-| `title`, `story`, `narration` | judul adegan, alur cerita (langkah Naskah), teks narasi (VO, boleh berisi tag `<short pause>` dll.) |
+| `title`, `story`, `narration` | judul adegan, alur cerita (langkah Naskah), teks narasi (VO, boleh berisi tag `<short pause>` dll., dan `<berat>…</berat>` untuk kalimat yang dibacakan suara punchline, lihat `shared/punchline.ts`) |
 | `visualPrompt` | prompt gambar berlabel: `Setting:`, `Action:`, `Wardrobe:`, `Framing:`, `Avoid:` |
 | `visualSource` | teks naskah saat rencana visual dibuat; kalau berbeda dari naskah sekarang, adegan perlu visual baru (`needsVisual`) |
 | `characterIds` | pemeran yang tampil |
@@ -154,7 +154,8 @@ Narasi dianggap **basi** (perlu direkam ulang) kalau `asset.prompt` berbeda dari
 | `geo` | proyek Peta geografi: `{ segmentSec }`, panjang segmen yang dipakai rencana. Bernarator, tiap klip melanjutkan klip sebelumnya, dan klip bersuara tidak lebih pendek dari segmen (lihat `shared/geo.ts`) |
 | `duckAmbience` | musik dikecilkan saat efek suasana diputar (pelabuhan, bawah air, angin, hujan, mesin, air deras, ombak kecil, dengung). Tidak diisi berarti nyala. Asetnya dikenali lewat `meta.motionSound`, `meta.soundKind` (file perpustakaan yang ditaruh manual), atau nama "<label>: <file>" (lihat `shared/ducking.ts`) |
 | `motionSound` | bunyi yang mengikuti video (animasi, Higgsfield, Flow, impor): `off` mematikan semuanya, `edits` per `videoAssetId:cueId` berisi `shiftMs`, volume, fade, atau `removed` (lihat `shared/motionSound.ts`) |
-| `voiceFx` | efek suara narator: `natural` (bawaan), `jernih`, `podcast`, `dramatis` (lihat `shared/voiceFx.ts`) |
+| `voiceFx` | efek suara narator: `natural` (bawaan), `jernih`, `podcast`, `dramatis`, `tinggi` (lihat `shared/voiceFx.ts`) |
+| `punchVoice` | suara Gemini untuk kalimat bertanda `<berat>` (bawaan `Algenib`; tidak pernah sama dengan suara narator) |
 | `voiceStyle`, `voicePace` | gaya baca Gemini (`natural`, `story`, `lively`) dan percepatan suara 1/1,1/1,2 yang dipanggang ke file suara (lihat `shared/speech.ts`) |
 | `followLine` | ajakan ikuti di akhir naskah, misalnya "Ikuti terus" + nama channel. Dipakai jalur naskah yang menutup dengan ajakan (lihat `shared/scriptTrack.ts`); kosong berarti ajakan umum |
 | `overlays` | logo/gambar dan teks di atas video (`Overlay[]`) |

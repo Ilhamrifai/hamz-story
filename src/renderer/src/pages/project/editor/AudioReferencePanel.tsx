@@ -1,5 +1,5 @@
-import { useState } from 'react'
-import { AudioLines, ChevronDown, Wand2 } from 'lucide-react'
+import { useEffect, useState } from 'react'
+import { AudioLines, ChevronDown, Mic, Wand2 } from 'lucide-react'
 import { AUDIO_APPLY_PARTS, type AudioApplyPart, type AudioReference } from '@shared/audioReference'
 import { MUSIC_MOODS } from '@shared/musicMoods'
 import { getVoiceFx } from '@shared/voiceFx'
@@ -8,6 +8,7 @@ import { Button, cx } from '../../../components/ui'
 import { errorText, secLabel } from '../../../lib/format'
 import { useApp } from '../../../store/app'
 import { useProject } from '../../../store/project'
+import { useNarration } from '../../../lib/useNarration'
 
 const sec = (n: number): string => `${n.toFixed(1).replace('.', ',')} dtk`
 const DENSITY_LABEL = { calm: 'Tenang (efek hanya di aksi yang jelas)', balanced: 'Seimbang', busy: 'Ramai (efek di hampir setiap aksi)' } as const
@@ -27,12 +28,15 @@ function Group({ title, open: initial = false, children }: { title: string; open
 
 const Row = ({ label, value }: { label: string; value: string }) => value ? <p><span className="font-semibold text-ink">{label}:</span> {value}</p> : null
 
+// A reference analysed before punchline voices existed has no punchVoice at all.
+const hasPunchVoice = (a: AudioReference['apply']): boolean => !!a.punchVoice && a.punchVoice !== 'none'
+
 /** What the project will get from the reference, in words, so the user knows what "Terapkan" changes. */
 function applySummary(r: AudioReference): Record<AudioApplyPart, string> {
   const a = r.apply
   const style = a.voiceStyle === 'reference' ? 'gaya dari referensi' : VOICE_STYLES.find((s) => s.id === a.voiceStyle)?.label ?? 'Natural'
   return {
-    voice: `${style}, ${String(a.voicePace).replace('.', ',')}×, efek ${getVoiceFx(a.voiceFx).label}`,
+    voice: `${style}, ${String(a.voicePace).replace('.', ',')}×, efek ${getVoiceFx(a.voiceFx).label}${hasPunchVoice(a) ? `, punchline suara berat ${a.punchVoice}` : ''}`,
     music: a.musicStyle || 'prompt musik dari referensi',
     mix: `musik ${a.musicVolumeDb} dB, ${a.duckMusic ? 'turun saat narasi' : 'tidak diturunkan saat narasi'}`,
     sfx: DENSITY_LABEL[a.soundDensity]
@@ -48,12 +52,27 @@ export function AudioReferencePanel({ total }: { total: number }) {
   const { toast } = useApp()
   const [busy, setBusy] = useState(false)
   const [making, setMaking] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [startedAt, setStartedAt] = useState(0)
+  const [now, setNow] = useState(0)
+  // Listening takes half a minute or more; a ticking counter shows it is still working.
+  useEffect(() => {
+    if (!busy) return
+    const id = setInterval(() => setNow(Date.now()), 1000)
+    return () => clearInterval(id)
+  }, [busy])
   const [parts, setParts] = useState<AudioApplyPart[]>(['voice', 'music', 'mix', 'sfx'])
+  // After the narrator style changes, re-recording is the next step, so its button sits right here.
+  const [voiceApplied, setVoiceApplied] = useState(false)
+  const narration = useNarration()
   if (!project) return null
   const ref = project.editor.audioReference
 
   const analyze = async (): Promise<void> => {
     setBusy(true)
+    setError(null)
+    setStartedAt(Date.now())
+    setNow(Date.now())
     try {
       await flush()
       const r = await window.api.audioReference.analyze(project.id)
@@ -62,6 +81,8 @@ export function AudioReferencePanel({ total }: { total: number }) {
         toast('success', 'Audio referensi selesai dianalisis. Periksa hasilnya, lalu terapkan bagian yang kamu mau.')
       }
     } catch (e) {
+      // Kept on the panel as well: a toast is easy to miss while waiting for a long analysis.
+      setError(errorText(e))
       toast('error', errorText(e))
     } finally {
       setBusy(false)
@@ -72,13 +93,14 @@ export function AudioReferencePanel({ total }: { total: number }) {
     if (!ref) return
     const a = ref.apply
     const patch: Parameters<typeof updateEditor>[0] = {}
-    if (parts.includes('voice')) Object.assign(patch, { voiceStyle: a.voiceStyle === 'reference' && !a.voiceDirection ? 'natural' : a.voiceStyle, voicePace: a.voicePace, voiceFx: a.voiceFx })
+    if (parts.includes('voice')) Object.assign(patch, { voiceStyle: a.voiceStyle === 'reference' && !a.voiceDirection ? 'natural' : a.voiceStyle, voicePace: a.voicePace, voiceFx: a.voiceFx, ...(hasPunchVoice(a) ? { punchVoice: a.punchVoice } : {}) })
     if (parts.includes('music') && (a.musicStyle || a.musicDescription))
       patch.musicPrompt = { style: a.musicStyle, exclude: a.musicExclude, title: `Seperti ${ref.source.name}`.slice(0, 80), description: a.musicDescription,
         reason: `Ditulis dari musik video referensi ${ref.source.name}: ${ref.music.summary}`.slice(0, 600), durationSec: Math.round(total / 1000) }
     if (parts.includes('mix')) Object.assign(patch, { musicVolumeDb: a.musicVolumeDb, duckMusic: a.duckMusic })
     if (parts.includes('sfx')) patch.motionSound = { ...project.editor.motionSound, density: a.soundDensity }
     updateEditor(patch)
+    if (parts.includes('voice')) setVoiceApplied(true)
     toast('success', parts.includes('voice')
       ? 'Diterapkan. Gaya narator berlaku untuk suara yang dibuat sesudah ini: buat ulang narasi untuk mendengarnya.'
       : 'Diterapkan ke proyek ini.')
@@ -116,6 +138,7 @@ export function AudioReferencePanel({ total }: { total: number }) {
           <p className="text-[13px] text-ink-2">
             <span className="font-semibold text-ink">{ref.source.name}</span> · {secLabel(ref.source.durationMs)}
             {ref.source.analyzedSec * 1000 < ref.source.durationMs ? ` (dianalisis ${ref.source.analyzedSec} dtk pertama)` : ''}
+            <span className="text-muted"> · didengarkan {ref.model}</span>
           </p>
           <p className="rounded-lg bg-sand px-3 py-2 font-mono text-xs text-ink-2">
             Terukur: {ref.measured.lufs ?? '–'} LUFS · rentang {ref.measured.lra ?? '–'} LU · puncak {ref.measured.truePeak ?? '–'} dBFS
@@ -166,12 +189,19 @@ export function AudioReferencePanel({ total }: { total: number }) {
             )}
             <div className="flex flex-wrap gap-2 pt-1">
               <Button size="sm" variant="primary" disabled={!parts.length} onClick={apply}>Terapkan</Button>
+              {(voiceApplied || narration.running) && narration.voiced > 0 && (
+                <Button size="sm" variant="accent" icon={<Mic className="size-4" />} loading={narration.running} disabled={narration.running} onClick={() => void narration.start()}>
+                  {narration.running ? `${narration.message ?? 'Merekam'} · ${Math.round(narration.progress * 100)}%` : 'Rekam ulang narasi'}
+                </Button>
+              )}
               {mood && <Button size="sm" variant="ghost" icon={<Wand2 className="size-4" />} loading={making} onClick={() => void makeMusic()}>Buat musik gratis "{mood.label}"</Button>}
             </div>
             <p className="text-xs text-muted">Gaya narator berlaku untuk Gemini TTS. Prompt musik muncul di bagian Prompt musik AI di bawah untuk ditempel di Suno.</p>
           </div>
         </>
       )}
+      {busy && <p className="rounded-lg bg-sand px-3 py-2 text-xs leading-relaxed text-ink-2">Pilih filenya di jendela yang terbuka. Setelah itu suaranya diukur lalu didengarkan Gemini, biasanya 20 sampai 60 detik · {Math.max(0, Math.round((now - startedAt) / 1000))} dtk</p>}
+      {error && !busy && <p role="alert" className="rounded-lg bg-bad-soft px-3 py-2 text-xs leading-relaxed text-bad-ink">{error}</p>}
       <Button size="sm" variant={ref ? 'ghost' : 'accent'} className="self-start" icon={<AudioLines className="size-4" />} loading={busy} onClick={() => void analyze()}>
         {busy ? 'Mendengarkan audio…' : ref ? 'Analisis referensi lain' : 'Pilih video atau audio referensi'}
       </Button>

@@ -3,7 +3,7 @@ import { COOKING_STYLE_ID, isCookingStyle } from '@shared/cooking'
 import { GEO_STYLE_ID } from '@shared/geo'
 import { explainerSettings } from '@shared/explainer'
 import { hadithById } from '@shared/hadith'
-import { GAMEPLAY_CAPTIONS } from '@shared/gameplay'
+import { GAMEPLAY_CAPTIONS, GAMEPLAY_VOICE } from '@shared/gameplay'
 import { importedHadithById } from './hadithSource'
 import { HIKMAH_LOOKS } from '@shared/hikmahLooks'
 import { randomUUID } from 'node:crypto'
@@ -226,7 +226,7 @@ export function createProject(input: NewProjectInput, extras: ProjectExtras = {}
       extras.ttsVoice ?? (tts === 'gemini' ? 'Charon' : ''),
       extras.imageModel ?? s.imageModel,
       extras.videoModel ?? s.videoModel,
-      JSON.stringify({ ...DEFAULT_EDITOR, ...extras.editor, ...(affiliate ? { affiliate } : {}), ...(input.cooking && !affiliate ? { cooking: {}, explainer: undefined } : input.geo && !affiliate ? { geo: { segmentSec: 8 }, explainer: undefined } : input.cartoon && !affiliate ? { cartoon: {}, explainer: undefined } : input.gameplay && !affiliate ? { gameplay: {}, explainer: undefined, ...GAMEPLAY_CAPTIONS } : hadith ? { explainer: { style: 'hikmah', scenes: 'auto' }, hikmah: { hadithId: hadith.id, ...(imported ? { hadith: imported } : {}), ...(input.hikmahLook && input.hikmahLook !== HIKMAH_LOOKS[0].id && HIKMAH_LOOKS.some((l) => l.id === input.hikmahLook) ? { look: input.hikmahLook } : {}) } } : input.explainer && !affiliate ? { explainer: explainerSettings(input.explainer) } : {}) }),
+      JSON.stringify({ ...DEFAULT_EDITOR, ...extras.editor, ...(affiliate ? { affiliate } : {}), ...(input.cooking && !affiliate ? { cooking: {}, explainer: undefined } : input.geo && !affiliate ? { geo: { segmentSec: 8 }, explainer: undefined } : input.cartoon && !affiliate ? { cartoon: {}, explainer: undefined } : input.gameplay && !affiliate ? { gameplay: {}, explainer: undefined, ...GAMEPLAY_CAPTIONS, ...GAMEPLAY_VOICE } : hadith ? { explainer: { style: 'hikmah', scenes: 'auto' }, hikmah: { hadithId: hadith.id, ...(imported ? { hadith: imported } : {}), ...(input.hikmahLook && input.hikmahLook !== HIKMAH_LOOKS[0].id && HIKMAH_LOOKS.some((l) => l.id === input.hikmahLook) ? { look: input.hikmahLook } : {}) } } : input.explainer && !affiliate ? { explainer: explainerSettings(input.explainer) } : {}) }),
       now,
       now
     )

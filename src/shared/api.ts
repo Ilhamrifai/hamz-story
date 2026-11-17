@@ -110,6 +110,8 @@ export interface StudioApi {
     pick(projectId: string): Promise<Asset | null>
     /** Picture ideas for the narration's sentences; one request to the active model. */
     suggestPictures(projectId: string): Promise<SentenceIdea[]>
+    /** Script sentences worth reading in the deep punchline voice (shared/punchline.ts); one request, nothing is rewritten. */
+    suggestPunchlines(projectId: string): Promise<{ clipId: string; word: number; count: number }[]>
   }
   /** The user's meme library, shared by every project (main/memes.ts). */
   memes: {
@@ -226,7 +228,8 @@ export interface StudioApi {
     thumbnail(projectId: string, prompt: string, characterIds: string[], aspect?: AspectRatio): Promise<Job>
     /** A landscape picture to pop up over a Roblox Story sentence; the job's result asset is the picture. */
     overlayImage(projectId: string, prompt: string): Promise<Job>
-    missingImages(projectId: string): Promise<Job[]>
+    /** Pictures that are still empty, or with 'all' every picture again (old versions stay). */
+    missingImages(projectId: string, mode?: 'missing' | 'all'): Promise<Job[]>
     /** AI videos for the selected clips (or all when omitted), skipping existing videos. */
     missingVideos(projectId: string, clipIds?: string[]): Promise<Job[]>
     missingTts(projectId: string): Promise<Job[]>

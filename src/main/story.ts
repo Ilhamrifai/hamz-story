@@ -8,6 +8,7 @@ import { generateCookingPlan } from './cooking'
 import { generateGeoPlan } from './geo'
 import { EDITORIAL_MAX_SECONDS, EDITORIAL_SCRIPT_RULES } from '@shared/editorial'
 import { HIKMAH_APPROACHES, HIKMAH_CLICHES, HIKMAH_SCRIPT_RULES, projectHadith, hikmahApproach, quotesHadith } from '@shared/hadith'
+import { GAMEPLAY_SCRIPT_RULES } from '@shared/gameplay'
 import { recentHikmahScripts, type RecentHikmah } from './similarity'
 import { EXPLAINER_SCRIPT_RULES, explainerPlan, explainerSettings } from '@shared/explainer'
 import { explainerReferenceContext } from '@shared/videoReference'
@@ -327,7 +328,8 @@ export async function generateScript(projectId: string): Promise<ProjectBundle> 
     scriptTrackRules(track, project.editor.followLine),
     narrationDescription,
     'Keep facts accurate for history and science topics, and always call each character by the same name.',
-    'The narration is voiced by an expressive text-to-speech model. Where it helps the delivery, add a few English vocal tags in angle brackets inside the narration, such as <short pause>, <long pause>, <chuckles>, <sigh>, <gasp> or <whispers>. Use them sparingly, at most one or two per scene, and never other markup.',
+    `The narration is voiced by an expressive text-to-speech model. Where it helps the delivery, add a few English vocal tags in angle brackets inside the narration, such as <short pause>, <long pause>, <chuckles>, <sigh>, <gasp> or <whispers>. Use them sparingly, at most one or two per scene, and never other markup${project.editor.gameplay ? ' except the <berat>…</berat> marks described below' : ''}.`,
+    project.editor.gameplay ? GAMEPLAY_SCRIPT_RULES : '',
     `Write everything in ${lang}, except the vocal tags, which stay in English.`
   ]
   // Researched facts (Ide step) replace the model's memory for anything stated as fact: it is where scripts go wrong.

@@ -9,6 +9,7 @@ import { errorText, timecode } from '../../../lib/format'
 import { useApp } from '../../../store/app'
 import { useProject } from '../../../store/project'
 import { removeOverlay, updateOverlay, useOverlays, usePlayback, useTimeline } from './engine'
+import { PunchlineSection, PunchToggle, usePunchlines } from './PunchlinePanel'
 
 const SPANS = [1, 2, 3]
 const imageSearch = (q: string): string => `https://www.google.com/search?tbm=isch&q=${encodeURIComponent(q)}`
@@ -66,6 +67,22 @@ export function SentencePanel() {
   const sentences = useMemo(() => storySentences(cueClips), [cueClips])
   const activeIndex = sentences.findIndex((s, i) => t >= s.start && t < (sentences[i + 1]?.start ?? Infinity))
   const ideas = project?.editor.gameplay?.ideas ?? []
+  const punch = usePunchlines()
+  // A timed sentence and the script's sentence of the same clip are matched by their order in that clip; a clip whose
+  // spoken words were trimmed (fewer sentences) gets no toggle rather than a wrong one.
+  const ordinals = useMemo(() => {
+    const seen: Record<string, number> = {}
+    return sentences.map((x) => (seen[x.clipId] = (seen[x.clipId] ?? -1) + 1))
+  }, [sentences])
+  const timedCount = useMemo(() => {
+    const n: Record<string, number> = {}
+    for (const x of sentences) n[x.clipId] = (n[x.clipId] ?? 0) + 1
+    return n
+  }, [sentences])
+  const scriptOf = (i: number) => {
+    const list = punch.byClip[sentences[i].clipId]
+    return list && list.length === timedCount[sentences[i].clipId] ? list[ordinals[i]] : undefined
+  }
 
   const key = (s: StorySentence): string => `${s.clipId}:${s.word}`
   const indexOf = (clipId: string, word: number): number => sentences.findIndex((s) => s.clipId === clipId && s.word === word)
@@ -190,7 +207,19 @@ export function SentencePanel() {
   })
 
   if (!project) return null
-  if (!sentences.length) return <p className="p-5 text-sm leading-relaxed text-muted">Buat suara narasi dulu. Kalimat-kalimatnya muncul di sini lengkap dengan detiknya, lalu kamu bisa menyelipkan gambar di tiap kalimat.</p>
+  // Before any voice exists the script's sentences can already be marked as punchlines; pictures need the voice's times.
+  if (!sentences.length) return (
+    <div className="flex flex-col">
+      <PunchlineSection />
+      <p className="border-b border-line px-[18px] py-3 text-xs leading-relaxed text-muted">Tandai punchline dulu kalau mau, lalu buat suara narasi di Storyboard. Setelah ada suara, kalimat-kalimatnya muncul lengkap dengan detiknya dan bisa diberi gambar.</p>
+      {Object.values(punch.byClip).flat().map((x) => (
+        <div key={`${x.clipId}:${x.word}`} className="flex items-start gap-2 border-b border-line px-[18px] py-2.5">
+          <p className="min-w-0 flex-1 text-[13px] leading-relaxed text-ink">{x.text}</p>
+          <PunchToggle sentence={x} onToggle={punch.toggle} />
+        </div>
+      ))}
+    </div>
+  )
 
   /** Changes how many sentences a picture stays for, measured from where its sentence starts now. */
   const setSpan = (o: ImageOverlay, i: number, n: number): void => {
@@ -202,6 +231,7 @@ export function SentencePanel() {
 
   return (
     <div className="flex flex-col">
+      <PunchlineSection />
       <div className="flex flex-col gap-2 border-b border-line px-[18px] py-3">
         <p className="text-xs leading-relaxed text-muted">
           Tambahkan gambar atau meme ke kalimat mana pun. Gambar muncul di tengah layar saat kalimatnya diucapkan, dengan bunyi pop, dan ikut bergeser kalau narasi direkam ulang. Tekan <b>Ctrl+V</b> untuk menempel dari clipboard ke kalimat yang sedang diputar.
@@ -221,6 +251,7 @@ export function SentencePanel() {
                 {timecode(s.start)}
               </button>
               <p className="min-w-0 flex-1 text-[13px] leading-relaxed text-ink">{s.text}</p>
+              <PunchToggle sentence={scriptOf(i)} onToggle={punch.toggle} />
             </div>
             {own.map((idea) => {
               const job = idea.jobId ? jobs[idea.jobId] : undefined

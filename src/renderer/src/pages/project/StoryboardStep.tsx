@@ -878,7 +878,7 @@ function reviewLabel(review: StoryboardReview | undefined, clips: Clip[]): strin
 }
 
 export function StoryboardStep() {
-  const { project, clips, characters, assets, jobs, selectedClipId, select, addClip, updateProject, flush, load } = useProject()
+  const { project, clips, characters, assets, jobs, selectedClipId, select, addClip, updateProject, updateEditor, flush, load } = useProject()
   const { toast } = useApp()
   /** A character id, "new" for an unsaved one, or null. */
   const [openChar, setOpenChar] = useState<string | null>(null)
@@ -932,6 +932,40 @@ export function StoryboardStep() {
       await fn()
     } catch (e) {
       toast('error', errorText(e))
+    }
+  }
+
+  // Every picture of the storyboard: a clip's first picture and its further ones.
+  const allPictures = clips.reduce((n, c) => n + 1 + c.shots.filter((s) => !s.videoAssetId).length, 0)
+  const redrawAll = async (): Promise<void> => {
+    const ok = await confirmDialog({
+      title: `Generate ulang ${allPictures} gambar?`,
+      body: `Semua gambar dibuat ulang dengan prompt yang sekarang${credits != null ? `, sekitar ${Math.round(credits * allPictures * 10) / 10} kredit` : ''}. Gambar lama tetap ada di pilihan versi tiap klip.`,
+      confirm: 'Generate ulang'
+    })
+    if (ok) await bulk(() => window.api.generate.missingImages(project.id, 'all'))
+  }
+  const [rethinking, setRethinking] = useState(false)
+  const rethinkElapsed = useElapsed(rethinking)
+  /** Visual kreatif for the whole storyboard: the visuals are written again with explainer layouts on or off, then drawn. */
+  const rethinkAll = async (creative: boolean): Promise<void> => {
+    const ok = await confirmDialog({
+      title: creative ? 'Biar AI pilih visual semua klip?' : 'Jadikan semua klip adegan biasa?',
+      body: `Prompt visual ${clips.length} klip ditulis ulang oleh AI${creative ? ', dan AI memilih sendiri klip mana yang jadi perbandingan, peta, diagram, atau angka besar' : ' tanpa tulisan di gambar'}. Prompt yang kamu edit sendiri ikut diganti. Setelah itu semua gambar dibuat ulang${credits != null ? ` (sekitar ${Math.round(credits * allPictures * 10) / 10} kredit)` : ''}; gambar lama tetap ada di pilihan versi.`,
+      confirm: 'Mulai'
+    })
+    if (!ok) return
+    setRethinking(true)
+    try {
+      updateEditor({ creativeVisuals: creative })
+      await flush()
+      load(await window.api.story.visuals(project.id, 'all'))
+      await window.api.generate.missingImages(project.id, 'all')
+      toast('success', 'Visual semua klip sudah disusun ulang. Gambarnya sedang dibuat.')
+    } catch (e) {
+      toast('error', errorText(e))
+    } finally {
+      setRethinking(false)
     }
   }
 
@@ -1019,18 +1053,30 @@ export function StoryboardStep() {
                 ? `Perbarui suara narasi (${narration.stale})`
                 : 'Rekam ulang suara narasi'}
         </Button>}
-        {!project.editor.gameplay && <Button
+        {!project.editor.gameplay && (project.editor.cooking || project.editor.geo ? <Button
           className="border-[1.5px] border-ink font-semibold"
           icon={<ImageIcon className="size-[17px]" />}
-          disabled={!stats.needImg || !!project.editor.cooking || !!project.editor.geo}
-          title={project.editor.cooking ? 'Di Masak Anime, gambar tiap klip diambil dari frame terakhir video sebelumnya.' : project.editor.geo ? 'Di Peta geografi, gambar tiap adegan setelah yang pertama diambil dari frame terakhir video sebelumnya.' : undefined}
-          onClick={() => void bulk(() => window.api.generate.missingImages(project.id))}
+          disabled
+          title={project.editor.cooking ? 'Di Masak Anime, gambar tiap klip diambil dari frame terakhir video sebelumnya.' : 'Di Peta geografi, gambar tiap adegan setelah yang pertama diambil dari frame terakhir video sebelumnya.'}
         >
           Generate {stats.needImg} gambar
-          {credits != null && stats.needImg > 0 && (
-            <span className="font-normal text-ink-2">≈ {Math.round(credits * stats.needImg * 10) / 10} kr</span>
+        </Button> : <Menu
+          width={340}
+          maxHeight={460}
+          items={[
+            ...(stats.needImg ? [{ label: `Yang belum ada (${stats.needImg} gambar)`, heading: 'Gambar', hint: credits != null ? `Sekitar ${Math.round(credits * stats.needImg * 10) / 10} kredit.` : 'Hanya gambar yang masih kosong.', icon: <ImageIcon className="size-4" />, run: () => void bulk(() => window.api.generate.missingImages(project.id)) }] : []),
+            { label: `Generate ulang semua (${allPictures} gambar)`, ...(stats.needImg ? {} : { heading: 'Gambar' }), hint: 'Prompt tetap, semua gambar dibuat ulang. Versi lama tetap tersimpan di tiap klip.', icon: <RefreshCw className="size-4" />, run: () => void redrawAll() },
+            { label: 'Biar AI pilih', heading: 'Visual kreatif semua klip', hint: 'AI menulis ulang visual semua klip dan memilih sendiri klip yang lebih jelas sebagai perbandingan, peta, diagram, atau angka besar (sekitar 1 dari 4), lalu menggambar ulang.', icon: <Sparkles className="size-4" />, run: () => void rethinkAll(true) },
+            { label: 'Adegan biasa tanpa teks', hint: 'Visual semua klip ditulis ulang sebagai adegan biasa tanpa tulisan, lalu digambar ulang.', icon: <ImageIcon className="size-4" />, run: () => void rethinkAll(false) }
+          ]}
+          trigger={(open) => (
+            <Button className="border-[1.5px] border-ink font-semibold" icon={<ImageIcon className="size-[17px]" />} loading={rethinking} onClick={open}>
+              {rethinking ? `Menyusun visual${rethinkElapsed ? ` · ${rethinkElapsed}` : ''}` : stats.needImg ? `Generate ${stats.needImg} gambar` : 'Generate gambar'}
+              {!rethinking && credits != null && stats.needImg > 0 && <span className="font-normal text-ink-2">≈ {Math.round(credits * stats.needImg * 10) / 10} kr</span>}
+              {!rethinking && <ChevronDown className="ml-1 size-3.5" />}
+            </Button>
           )}
-        </Button>}
+        />)}
         {!project.editor.gameplay && <FlowKitMenu />}
         {readyForVideo && !project.editor.gameplay && (
           <Button

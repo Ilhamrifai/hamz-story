@@ -21,7 +21,14 @@ export function narrationChange(recorded: string, current: string): NarrationCha
   if (recorded.trim() === current.trim()) return 'same'
   const a = heard(recorded)
   const b = heard(current)
+  // A punchline mark (shared/punchline.ts) changes which voice says the words, so only a new recording carries it.
+  if (punchedWords(recorded) !== punchedWords(current)) return 'words'
   return a.length === b.length && a.every((w, i) => w === b[i]) ? 'text' : 'words'
+}
+
+/** The heard words inside <berat>…</berat> marks, one group per mark. */
+function punchedWords(text: string): string {
+  return [...text.matchAll(/<berat>([\s\S]*?)(?:<\/berat>|$)/gi)].map((m) => heard(m[1]).join(' ')).join('|')
 }
 
 /**

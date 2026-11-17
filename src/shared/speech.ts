@@ -28,6 +28,8 @@ export function tagPauseSec(text: string): number {
  * <break> pauses, so other tags are dropped there.
  */
 export function toElevenLabsText(text: string, model: string): string {
+  // ElevenLabs has no second voice for punchlines (shared/punchline.ts); their marks would otherwise become audio tags.
+  text = text.replace(/<\/?berat>/gi, ' ')
   if (/v3/i.test(model)) return text.replace(/<([^<>]{1,40})>/g, '[$1]')
   return text
     .replace(/<short pause>/gi, '<break time="0.4s" />')

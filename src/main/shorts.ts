@@ -78,6 +78,7 @@ const CAPTION_KEYS: (keyof EditorSettings)[] = [
   'voiceFx',
   'voiceStyle',
   'voicePace',
+  'punchVoice',
   // The reference voice direction travels with voiceStyle, which may point at it.
   'audioReference',
   'followLine'

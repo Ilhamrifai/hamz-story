@@ -1,4 +1,4 @@
-import type { AspectRatio, KeyTestResult, ModelOption } from '@shared/types'
+import type { ImageAspect, KeyTestResult, ModelOption } from '@shared/types'
 import { getSecret } from '../secrets'
 import { getSettings } from '../settings'
 import { downloadTo, KEY_OVER_HTTP, keyRefusal, readError, sendsKeySafely } from './http'
@@ -12,7 +12,7 @@ import { downloadTo, KEY_OVER_HTTP, keyRefusal, readError, sendsKeySafely } from
 const TIMEOUT_MS = 5 * 60 * 1000
 
 /** GPT Image sizes closest to each frame format. Preview and export crop the rest (cover), so 3:2 is fine. */
-const SIZES: Record<AspectRatio, string> = { '16:9': '1536x1024', '9:16': '1024x1536' }
+const SIZES: Record<ImageAspect, string> = { '16:9': '1536x1024', '9:16': '1024x1536', '1:1': '1024x1024' }
 
 interface Endpoint {
   base: string
@@ -200,7 +200,7 @@ async function readImage(res: Response, signal: AbortSignal): Promise<{ bytes: B
  */
 export async function generate(
   prompt: string,
-  aspect: AspectRatio,
+  aspect: ImageAspect,
   signal: AbortSignal,
   images: string[] = []
 ): Promise<{ bytes: Buffer; contentType: string; model: string }> {
@@ -246,7 +246,7 @@ export async function generate(
  * 9router takes the frame format of Gemini image models (e.g. through Antigravity) from a "-16x9" suffix on the model
  * name and ignores `size`; without it they draw squares that the video then crops. Null for every other model.
  */
-function framedModel(model: string, aspect: AspectRatio): string | null {
+function framedModel(model: string, aspect: ImageAspect): string | null {
   if (!/gemini[^/]*image/i.test(model) || /-\d+x\d+$/.test(model)) return null
   return `${model}-${aspect.replace(':', 'x')}`
 }

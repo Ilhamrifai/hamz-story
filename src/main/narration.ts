@@ -7,6 +7,7 @@ import { WHISPER_TIMING, captionNeedsSync, estimateWordTimings } from '@shared/c
 import { narrationChange, retextWords } from '@shared/narrationSync'
 import { estimateNarrationMs, minVoicedClipMs } from '@shared/script'
 import { spokenWords, stripVoiceTags, voicePaceOf, voiceStyleOf } from '@shared/speech'
+import { duoTurns, hasPunchline, punchlineFlags, punchlineSpans, PUNCH_DEFAULT_VOICE, PUNCH_FILTER, PUNCH_SAMPLE_RATE, stretchWords, tapeSlow } from '@shared/punchline'
 import type { Clip, Job, Project, WordTiming } from '@shared/types'
 import { emit } from './events'
 import { runJob, type TaskCtx } from './jobs'
@@ -40,7 +41,7 @@ import { timeScript, whisperReady } from './whisper'
 const GEMINI_PART_SEC = 240
 const ELEVEN_PART_CHARS = 2400
 
-interface Segment {
+export interface Segment {
   clip: Clip
   file: string
   durationMs: number
@@ -121,11 +122,83 @@ async function paced(take: string, pace: number, tmp: string, signal: AbortSigna
   return out
 }
 
+/** The deep second voice for punchlines; never the narrator's own voice, or the line would not stand out. */
+function punchVoiceFor(p: Project, voice: string): string {
+  const chosen = p.editor.punchVoice || PUNCH_DEFAULT_VOICE
+  return chosen === voice ? (voice === 'Gacrux' ? 'Algenib' : 'Gacrux') : chosen
+}
+
+/**
+ * The take in one request: two voices when the script marks punchlines, else the narrator alone. A TTS model without the
+ * two-speaker mode still gets the take in one voice; the baked punchline effect then sets those lines apart on its own.
+ */
+async function speakTake(p: Project, voice: string, text: string, signal: AbortSignal): Promise<Buffer> {
+  const style = voiceStyleOf(p.editor).style
+  if (!hasPunchline(text)) return gemini.speak(text, voice, p.language, signal, style)
+  try {
+    return await gemini.speakDuo(duoTurns(text), voice, punchVoiceFor(p, voice), p.language, signal, style)
+  } catch (e) {
+    if (signal.aborted || !/multi|speaker|INVALID_ARGUMENT|not supported|unsupported/i.test((e as Error).message)) throw e
+    console.warn('[narration] two-speaker voice refused, one voice instead:', (e as Error).message.slice(0, 200))
+    return gemini.speak(text, voice, p.language, signal, style)
+  }
+}
+
+/**
+ * Slows the punchline words of one scene like a record winding down, then adds bass and an echo that rings out after
+ * the line (PUNCH_FILTER), in the file itself, so the preview and the export play the same sound. The words after each
+ * punchline move later by the time it gained.
+ */
+export async function bakePunchline(s: Segment, tmp: string, signal: AbortSignal): Promise<void> {
+  const flags = punchlineFlags(s.clip.narration)
+  if (!flags.some(Boolean)) return
+  // The words must be the script's own words, one for one, or the marks would land on the wrong ones.
+  if (s.words.length !== flags.length) {
+    console.warn('[narration] punchline skipped: word count differs', s.words.length, flags.length)
+    return
+  }
+  const dur = s.durationMs / 1000
+  const spans = punchlineSpans(s.words, flags, dur)
+  if (!spans.length) return
+  // Each line is slowed in JS (shared tapeSlow) so its pitch glides down smoothly; ffmpeg then adds the bass and echo.
+  const slowed: string[] = []
+  for (const span of spans) {
+    const raw = join(tmp, `punch-${randomUUID()}.f32`)
+    await ffmpeg(['-y', '-ss', span.start.toFixed(4), '-t', (span.end - span.start).toFixed(4), '-i', s.file, '-ac', '1', '-ar', String(PUNCH_SAMPLE_RATE), '-f', 'f32le', raw], signal)
+    const bytes = readFileSync(raw)
+    const line = tapeSlow(new Float32Array(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength)))
+    writeFileSync(raw, Buffer.from(line.buffer, line.byteOffset, line.byteLength))
+    slowed.push(raw)
+  }
+  const fmt = `aformat=sample_fmts=fltp:sample_rates=${PUNCH_SAMPLE_RATE}:channel_layouts=mono`
+  const cuts = [0, ...spans.flatMap((x) => [x.start, x.end]), dur]
+  const narrator = cuts.slice(0, -1).map((from, i) => ({ from, to: cuts[i + 1] })).filter((_, i) => i % 2 === 0)
+  const order: string[] = []
+  const graph: string[] = [`[0:a]aresample=${PUNCH_SAMPLE_RATE},${fmt},asplit=${narrator.length}${narrator.map((_, i) => `[a${i}]`).join('')}`]
+  narrator.forEach((x, i) => {
+    graph.push(`[a${i}]atrim=start=${x.from.toFixed(4)}:end=${Math.max(x.from, x.to).toFixed(4)},asetpts=PTS-STARTPTS[n${i}]`)
+    order.push(`[n${i}]`)
+    if (i < spans.length) {
+      graph.push(`[${i + 1}:a]${fmt},${PUNCH_FILTER}[l${i}]`)
+      order.push(`[l${i}]`)
+    }
+  })
+  graph.push(`${order.join('')}concat=n=${order.length}:v=0:a=1[out]`)
+  const out = join(tmp, `punch-${randomUUID()}.wav`)
+  const inputs = slowed.flatMap((f) => ['-f', 'f32le', '-ar', String(PUNCH_SAMPLE_RATE), '-ac', '1', '-i', f])
+  await ffmpeg(['-y', '-i', s.file, ...inputs, '-filter_complex', graph.join(';'), '-map', '[out]', '-ac', '1', '-c:a', 'pcm_s16le', out], signal)
+  for (const f of slowed) rmSync(f, { force: true })
+  s.file = out
+  s.words = stretchWords(s.words, spans)
+  s.durationMs = await probeDurationMs(out)
+}
+
 async function geminiTake(p: Project, voice: string, group: Clip[], tmp: string, ctx: TaskCtx, note: () => void): Promise<Segment[]> {
   // A long pause between scenes gives the cutter a clear gap to find. Fast-cut pieces are parts of one sentence, so a
   // pause there would break it up; their cuts come from the word timings instead.
   const joint = p.clipSec ? ' ' : '\n<long pause>\n'
-  const wav = await gemini.speak(group.map((c) => c.narration.trim()).join(joint), voice, p.language, ctx.signal, voiceStyleOf(p.editor).style)
+  const text = group.map((c) => c.narration.trim()).join(joint)
+  const wav = await speakTake(p, voice, text, ctx.signal)
   const raw = join(tmp, `take-${randomUUID()}.wav`)
   writeFileSync(raw, wav)
   // Sped up before silences and Whisper run, so the cuts and caption timings are measured on what is played.
@@ -294,6 +367,8 @@ export function generateNarration(projectId: string, mode: 'missing' | 'all'): J
                 ctx.progress(0.05 + 0.85 * ((done + group.length * 0.6) / clips.length), 'Menyinkronkan caption dengan Whisper')
               )
         ctx.progress(0.05 + 0.85 * ((done + group.length * 0.9) / clips.length), 'Memotong suara per adegan')
+        if (segments.some((s) => hasPunchline(s.clip.narration))) ctx.progress(0.05 + 0.85 * ((done + group.length * 0.95) / clips.length), 'Memberi efek suara berat pada punchline')
+        for (const s of segments) await bakePunchline(s, tmp, ctx.signal)
         for (const s of segments) store(p, s, voice, takeId, readFileSync(s.file))
         done += group.length
       }

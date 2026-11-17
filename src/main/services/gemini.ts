@@ -1,6 +1,7 @@
-import { GoogleGenAI } from '@google/genai'
+import { GoogleGenAI, ThinkingLevel } from '@google/genai'
 import { GEMINI_LIBRARY_VOICES, GEMINI_VOICES, geminiVoiceName, geminiVoiceTone } from '@shared/models'
 import { VOICE_STYLES } from '@shared/speech'
+import { PUNCH_STYLE, stripPunchTags, type DuoTurn } from '@shared/punchline'
 import type { KeyTestResult, ModelOption, VoiceOption } from '@shared/types'
 import { getSecret, requireSecret } from '../secrets'
 import { getSettings, readCache, writeCache } from '../settings'
@@ -119,22 +120,121 @@ export async function generateJson(model: string, system: string, prompt: string
   }
 }
 
+/** Development-only overrides so the listening path can be tested against a local stand-in server. */
+export interface ListenTest { baseUrl?: string; attemptMs?: number }
+
 /**
- * Structured JSON about a piece of audio. Gemini hears audio, the other providers here do not, so this is called directly
- * rather than through the active LLM. A narration-only setup (just the TTS key) can still use it.
+ * Structured JSON about a piece of audio, and the model that answered. Gemini hears audio, the other providers here do
+ * not, so this is called directly rather than through the active LLM. A narration-only setup (just the TTS key) can
+ * still use it.
  */
-export async function listenJson(model: string, system: string, prompt: string, schema: object, audio: { mimeType: string; data: string }, signal?: AbortSignal): Promise<unknown> {
-  const key = getSecret('gemini') || getSecret('gemini-tts')
-  if (!key) throw new Error('Referensi audio butuh kunci Gemini, karena hanya Gemini yang bisa mendengar audio. Isi kuncinya di Pengaturan.')
-  const contents = [{ text: prompt }, { inlineData: { mimeType: audio.mimeType, data: audio.data } }]
-  try {
-    const res = await client(key).models.generateContent({ model, contents, config: { systemInstruction: system, responseMimeType: 'application/json', responseJsonSchema: schema, abortSignal: signal } })
-    return JSON.parse(res.text ?? '')
-  } catch (e) {
-    if (signal?.aborted) throw new Error('Analisis audio dibatalkan atau terlalu lama.')
-    if (e instanceof SyntaxError) throw new Error('Gemini mengirim jawaban yang tidak lengkap. Coba analisis lagi.')
-    throw friendly(e)
+export async function listenJson(model: string, system: string, prompt: string, schema: object, audio: { mimeType: string; data: string }, signal?: AbortSignal, test: ListenTest = {}): Promise<{ value: unknown; model: string }> {
+  // The story key may be an old one left behind after story writing moved to another provider, so a rejected or
+  // spent key hands over to the narration key instead of failing the whole analysis.
+  const keys = [...new Set([getSecret('gemini'), getSecret('gemini-tts')].filter((k): k is string => !!k))]
+  if (!keys.length) throw new Error('Referensi audio butuh kunci Gemini, karena hanya Gemini yang bisa mendengar audio. Isi kuncinya di Pengaturan.')
+  for (let i = 0; i < keys.length; i++) {
+    try {
+      return await listenWith(keys[i], model, system, prompt, schema, audio, signal, test)
+    } catch (e) {
+      // listenWith already turned the error into friendly() Indonesian: a refused key, a spent quota or a model this key lacks.
+      const msg = String((e as Error)?.message ?? '')
+      if (i === keys.length - 1 || signal?.aborted || !/ditolak|Kuota|tidak tersedia untuk kunci/i.test(msg)) throw e
+      console.warn('[audio reference] story key refused, trying the narration key')
+    }
   }
+  throw new Error('Referensi audio belum bisa memakai kunci Gemini mana pun.')
+}
+
+/** One listening attempt's limit. */
+const LISTEN_ATTEMPT_MS = 100_000
+/** Tries on one model before moving to another; Google asks for growing waits between them on a 503. */
+const TRIES_PER_MODEL = 2
+const BACKOFF_MS = [2000, 6000]
+/** Other models tried when the chosen one stays overloaded. */
+const SPARE_MODELS = 3
+
+/**
+ * Text models of this key that hear audio, other than `busy`: Gemini Flash and Flash-Lite, newest version first.
+ * Google tracks capacity per model, so a less crowded version often answers while the newest one is in high demand.
+ */
+async function spareModels(ai: GoogleGenAI, busy: string): Promise<string[]> {
+  const found: { id: string; version: number; lite: boolean }[] = []
+  try {
+    const pager = await ai.models.list({ config: { pageSize: 200 } })
+    for (const m of pager.page) {
+      const id = (m.name ?? '').replace(/^models\//, '')
+      const v = /^gemini-(\d+(?:\.\d+)?)-flash(-lite)?(?:-preview(?:-[\w-]+)?|-\d{3})?$/.exec(id)
+      if (!v || id === busy || (m.supportedActions && !m.supportedActions.includes('generateContent'))) continue
+      found.push({ id, version: Number(v[1]), lite: !!v[2] })
+    }
+  } catch (e) {
+    console.warn(`[audio reference] model list: ${((e as Error)?.message ?? '').slice(0, 200)}`)
+  }
+  // Flash before Flash-Lite, which hears less detail; then newest version first, stable names before previews.
+  return found
+    .sort((a, b) => Number(a.lite) - Number(b.lite) || b.version - a.version || Number(/preview/.test(a.id)) - Number(/preview/.test(b.id)))
+    .map((x) => x.id)
+    .slice(0, SPARE_MODELS)
+}
+
+async function listenWith(key: string, first: string, system: string, prompt: string, schema: object, audio: { mimeType: string; data: string }, signal: AbortSignal | undefined, test: ListenTest): Promise<{ value: unknown; model: string }> {
+  const contents = [{ text: prompt }, { inlineData: { mimeType: audio.mimeType, data: audio.data } }]
+  // No SDK retries here: they hid every attempt behind one silent five-minute wait. Each attempt gets its own time limit,
+  // and the attempts are listed when all of them fail, so a busy server and a slow model can be told apart.
+  const ai = new GoogleGenAI({ apiKey: key, httpOptions: { timeout: test.attemptMs ?? LISTEN_ATTEMPT_MS, ...(test.baseUrl ? { baseUrl: test.baseUrl } : {}) } })
+  let thinking = true
+  let schemaMode = true
+  const tried: string[] = []
+  const models = [first]
+  let spares: string[] | null = null
+  for (let m = 0; m < models.length; m++) {
+    const model = models[m]
+    for (let attempt = 1; attempt <= TRIES_PER_MODEL; attempt++) {
+      const started = Date.now()
+      try {
+        const res = await ai.models.generateContent({
+          model, contents,
+          config: {
+            systemInstruction: schemaMode ? system : `${system}\n\nReply with ONE JSON object only (no markdown, no commentary) that matches this JSON Schema:\n${JSON.stringify(schema)}`,
+            ...(schemaMode ? { responseMimeType: 'application/json', responseJsonSchema: schema } : {}),
+            // A short report needs little reasoning; deep thinking on three minutes of audio is what ran past the limit.
+            ...(thinking ? { thinkingConfig: { thinkingLevel: ThinkingLevel.LOW } } : {}),
+            abortSignal: signal
+          }
+        })
+        return { value: schemaMode ? JSON.parse(res.text ?? '') : extractJson(res.text ?? ''), model }
+      } catch (e) {
+        if (signal?.aborted) throw new Error('Analisis audio dibatalkan atau terlalu lama.')
+        const msg = (e as Error)?.message ?? String(e)
+        const secs = Math.round((Date.now() - started) / 1000)
+        console.warn(`[audio reference] ${model} attempt ${attempt} after ${secs}s: ${msg.slice(0, 300)}`)
+        const timedOut = /timeout|timed out|aborted|ETIMEDOUT|ECONNRESET|socket hang up/i.test(msg)
+        // The SDK passes Google's error body through as JSON; its code and message are what the user needs to see.
+        const brief = ((): string => {
+          try { const j = JSON.parse(msg.slice(msg.indexOf('{'))) as { error?: { code?: number; message?: string } }; return `${j.error?.code ?? ''} ${j.error?.message ?? ''}`.trim() } catch { return msg }
+        })()
+        tried.push(`${model}: ${timedOut ? `tidak menjawab dalam ${secs} dtk` : brief.slice(0, 90)}`)
+        // A refused option is dropped and the same try is made again without it.
+        if (thinking && /thinking/i.test(msg)) { thinking = false; attempt--; continue }
+        if (schemaMode && (e instanceof SyntaxError || /json|schema|mime|not supported|INVALID_ARGUMENT|Unexpected token|Expected/i.test(msg))) { schemaMode = false; attempt--; continue }
+        const busy = timedOut || /UNAVAILABLE|high demand|overloaded|INTERNAL|DEADLINE|\b50[0234]\b/i.test(msg)
+        const missing = /not found|404|not supported for generateContent/i.test(msg)
+        if (!busy && !missing) throw friendly(e)
+        if (busy && attempt < TRIES_PER_MODEL) {
+          await new Promise((r) => setTimeout(r, BACKOFF_MS[attempt - 1] ?? 6000))
+          continue
+        }
+        // Still overloaded (or not offered to this key): the next Gemini model that hears audio gets the request.
+        if (spares === null) {
+          spares = await spareModels(ai, first)
+          models.push(...spares)
+        }
+        break
+      }
+    }
+  }
+  throw new Error(`Server Gemini sedang penuh untuk semua model yang dicoba (${tried.join('; ')}). Ini bukan masalah kunci atau videomu; coba lagi beberapa menit lagi, atau pilih model Gemini lain di Pengaturan.`)
 }
 
 /** An answer written from a live Google Search: the pages Google used, and which parts of the text each one backs. */
@@ -186,8 +286,49 @@ export async function searchGrounded(model: string, prompt: string): Promise<Gro
   }
 }
 
+const NARRATOR = 'Narator'
+const PUNCHLINE = 'Punchline'
+
+/**
+ * Speaks a take in two voices: the narrator, and a deep second voice for the turns marked <berat> (shared/punchline.ts).
+ * One request keeps the timing between the two natural; each part carries its speaker and style as speech metadata,
+ * so no label is read out. Returns a WAV file like speak().
+ */
+export async function speakDuo(turns: DuoTurn[], voice: string, punchVoice: string, languageCode: string, signal?: AbortSignal, style = VOICE_STYLES[0].style): Promise<Buffer> {
+  try {
+    const res = await client(keyFor('tts')).models.generateContent({
+      model: getSettings().geminiTtsModel,
+      contents: [{ role: 'user', parts: turns.map((t) => ({ text: t.text, speechMetadata: { speaker: t.punch ? PUNCHLINE : NARRATOR, style: t.punch ? PUNCH_STYLE : style } })) }],
+      config: {
+        abortSignal: signal,
+        responseModalities: ['AUDIO'],
+        speechConfig: {
+          languageCode,
+          multiSpeakerVoiceConfig: {
+            speakerVoiceConfigs: [
+              { speaker: NARRATOR, voiceConfig: { prebuiltVoiceConfig: { voiceName: voice } } },
+              { speaker: PUNCHLINE, voiceConfig: { prebuiltVoiceConfig: { voiceName: punchVoice } } }
+            ]
+          }
+        }
+      }
+    })
+    const part = res.candidates?.[0]?.content?.parts?.find((p) => p.inlineData?.data)
+    if (!part?.inlineData?.data) throw new Error('Gemini tidak mengirim audio')
+    const bytes = Buffer.from(part.inlineData.data, 'base64')
+    if (isWav(bytes)) return bytes
+    const rate = Number(/rate=(\d+)/.exec(part.inlineData.mimeType ?? '')?.[1] ?? 24000)
+    return pcmToWav(bytes, rate)
+  } catch (e) {
+    if (signal?.aborted) throw new Error('Dibatalkan')
+    throw friendly(e, 'tts')
+  }
+}
+
 /** Speaks one narration line in a delivery style (VOICE_STYLES). Returns a WAV file (24 kHz mono 16-bit). */
 export async function speak(text: string, voice: string, languageCode: string, signal?: AbortSignal, style = VOICE_STYLES[0].style): Promise<Buffer> {
+  // One voice cannot read a punchline in the second voice; its marks are dropped rather than read out.
+  text = stripPunchTags(text)
   try {
     const res = await client(keyFor('tts')).models.generateContent({
       model: getSettings().geminiTtsModel,

@@ -11,6 +11,8 @@ import type { CartoonReference } from './cartoonReferences'
 
 export type ProjectStatus = 'draft' | 'script' | 'storyboard' | 'editing' | 'exported'
 export type AspectRatio = '16:9' | '9:16'
+/** A picture's own format: a video frame, or a square one (the pictures that pop up over a Roblox Story). */
+export type ImageAspect = AspectRatio | '1:1'
 export type TtsProvider = 'gemini' | 'elevenlabs'
 export type LlmProvider = 'gemini' | 'anthropic' | 'openrouter' | 'groq' | 'custom' | 'router'
 /** Who draws clip images, character sheets and thumbnail backgrounds. */
@@ -225,6 +227,8 @@ export interface EditorSettings {
   audioReference?: AudioReference
   /** Speed-up baked into the voice file when it is made (VOICE_PACES in shared/speech.ts); unset is 1. */
   voicePace?: number
+  /** The deep second Gemini voice that reads lines marked <berat>…</berat> (shared/punchline.ts); unset is PUNCH_DEFAULT_VOICE. */
+  punchVoice?: string
   /** The channel's follow invitation the script ends on (shared/scriptTrack.ts), e.g. "Ikuti terus Arus Kisah"; unset is a generic one. */
   followLine?: string
   /** The last fact check of the script (Naskah step), with the sources the user confirmed. */
@@ -690,7 +694,7 @@ export interface PickedProductPhoto {
 /** The editor settings a channel keeps the same in every video (caption look and sound levels). */
 export type PresetEditor = Pick<
   EditorSettings,
-  'captionStyle' | 'captionPosition' | 'captionPlace' | 'captionSize' | 'captionScale' | 'captionFont' | 'captionColor' | 'captionHighlight' | 'captionBg' | 'musicVolumeDb' | 'musicFadeInMs' | 'musicFadeOutMs' | 'duckMusic' | 'duckAmbience' | 'voiceVolumeDb' | 'voiceFx' | 'voiceStyle' | 'voicePace' | 'audioReference' | 'followLine'
+  'captionStyle' | 'captionPosition' | 'captionPlace' | 'captionSize' | 'captionScale' | 'captionFont' | 'captionColor' | 'captionHighlight' | 'captionBg' | 'musicVolumeDb' | 'musicFadeInMs' | 'musicFadeOutMs' | 'duckMusic' | 'duckAmbience' | 'voiceVolumeDb' | 'voiceFx' | 'voiceStyle' | 'voicePace' | 'punchVoice' | 'audioReference' | 'followLine'
 >
 
 /** A channel's look and voice, saved from a project and reused for new ones (stored in app settings). */

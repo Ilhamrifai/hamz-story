@@ -1,6 +1,7 @@
 // "Referensi audio": a model that can hear (Gemini) listens to a reference video's soundtrack like a sound designer,
 // reports what it hears, and maps it onto settings this app actually has (narrator style, pace and effect, music mood
 // and level, ducking, how many sound effects). The report is advice; nothing changes until the user applies it.
+import { GEMINI_VOICES } from './models'
 import { MUSIC_MOODS, type MusicMood } from './musicMoods'
 import { SOUND_DENSITIES, type SoundDensity } from './motionSound'
 import { VOICE_PACES } from './speech'
@@ -30,6 +31,8 @@ export interface AudioReferenceApply {
   musicVolumeDb: number
   duckMusic: boolean
   soundDensity: SoundDensity
+  /** The Gemini voice closest to a second, deeper voice that reads short punchlines in the reference; 'none' when there is none. */
+  punchVoice: string
   /** Suno-style tags and a paragraph for other music AIs. */
   musicStyle: string
   musicExclude: string
@@ -53,6 +56,7 @@ export interface AudioReference {
 const STYLE_IDS = ['natural', 'story', 'lively', 'reference'] as const
 const FX_IDS = VOICE_FX.map((f) => f.id)
 const MOOD_IDS = MUSIC_MOODS.map((m) => m.id)
+const PUNCH_IDS = ['none', ...GEMINI_VOICES.map((v) => v.id)]
 
 export function audioReferenceSchema(): object {
   const str = { type: 'string' }
@@ -73,6 +77,7 @@ export function audioReferenceSchema(): object {
       musicVolumeDb: { type: 'integer', minimum: -36, maximum: -3 },
       duckMusic: { type: 'boolean' },
       soundDensity: { type: 'string', enum: [...SOUND_DENSITIES] },
+      punchVoice: { type: 'string', enum: PUNCH_IDS },
       musicStyle: str, musicExclude: str, musicDescription: str
     })
   })
@@ -87,7 +92,7 @@ export function audioReferenceRules(): string {
     'Mixing and ducking: balance between voice, music and effects; whether the music ducks under the voice and how smoothly; any frequencies that clash.',
     'Sonic psychology: how all of it together steers the viewer’s emotion from the start to the end.',
     'Report only what you can hear. When you are unsure, say so; never invent instruments, effects or times. Times are seconds from the start of the audio you were given.',
-    `Then fill apply with the closest settings this app has, so the user can make their video sound like the reference: voiceStyle (natural = clear steady storyteller, story = warm expressive storyteller at a brisk flowing pace, lively = fast energetic short-video narrator, reference = none of these fit, use voiceDirection); voiceDirection is one English sentence directing a text-to-speech narrator to sound like the reference voice (tone, pitch, pace, pauses, energy), never naming a real person; voicePace (1, 1.1 or 1.2: how much faster than a normal narrator); voiceFx (natural, jernih = clean bright EQ, podcast = close compressed warm voice, dramatis = deep voice with a little room); musicMood (${MUSIC_MOODS.map((m) => `${m.id} = ${m.hint}`).join('; ')}); musicVolumeDb (how loud the music sits, -36 quiet to -3 loud, around -20 is a normal bed); duckMusic (true when the music clearly dips under the voice); soundDensity (calm = almost no effects, balanced = effects on clear actions, busy = an effect every second or two); musicStyle (comma-separated English style tags for Suno), musicExclude, musicDescription (one English paragraph for other music AIs, instrumental, never naming an artist or song).`,
+    `Then fill apply with the closest settings this app has, so the user can make their video sound like the reference: voiceStyle (natural = clear steady storyteller, story = warm expressive storyteller at a brisk flowing pace, lively = fast energetic short-video narrator, reference = none of these fit, use voiceDirection); voiceDirection is one English sentence directing a text-to-speech narrator to sound like the reference voice (tone, pitch, pace, pauses, energy), never naming a real person; voicePace (1, 1.1 or 1.2: how much faster than a normal narrator); voiceFx (natural, jernih = clean bright EQ, podcast = close compressed warm voice, dramatis = deep voice with a little room, tinggi = pitched a little higher and crisp, the quick narrator of gameplay stories); punchVoice (when short lines now and then switch to a second, deeper and slower voice for comedy or drama, the closest of these voices: ${GEMINI_VOICES.map((v) => `${v.id} = ${v.tone}`).join(', ')}; none when the reference has a single voice); musicMood (${MUSIC_MOODS.map((m) => `${m.id} = ${m.hint}`).join('; ')}); musicVolumeDb (how loud the music sits, -36 quiet to -3 loud, around -20 is a normal bed); duckMusic (true when the music clearly dips under the voice); soundDensity (calm = almost no effects, balanced = effects on clear actions, busy = an effect every second or two); musicStyle (comma-separated English style tags for Suno), musicExclude, musicDescription (one English paragraph for other music AIs, instrumental, never naming an artist or song).`,
     'Write every text field except voiceDirection, musicStyle, musicExclude and musicDescription in Indonesian, plainly, addressing the creator as "kamu".'
   ].join('\n')
 }
@@ -127,6 +132,7 @@ export function readAudioReference(value: unknown, base: Pick<AudioReference, 'i
       musicVolumeDb: Math.round(num(apply.musicVolumeDb, -36, -3) ?? -20),
       duckMusic: typeof apply.duckMusic === 'boolean' ? apply.duckMusic : true,
       soundDensity: pick(apply.soundDensity, SOUND_DENSITIES, 'calm'),
+      punchVoice: pick(apply.punchVoice, PUNCH_IDS, 'none'),
       musicStyle: text(apply.musicStyle, 400), musicExclude: text(apply.musicExclude, 200), musicDescription: text(apply.musicDescription, 900)
     }
   }

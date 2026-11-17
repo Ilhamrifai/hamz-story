@@ -1,5 +1,5 @@
 import catalog from './higgsfield-catalog.json'
-import type { AspectRatio, ModelOption } from './types'
+import type { AspectRatio, ModelOption, ImageAspect } from './types'
 
 /**
  * Every Higgsfield endpoint that can draw a clip image or animate one, generated from docs.higgsfield.ai
@@ -112,7 +112,7 @@ export function effectiveResolution(m: HfModel, want?: string | null): string | 
 }
 
 /** Fields every model shares: prompt, frame, quality, and switching off extras we never use. */
-function common(m: HfModel, prompt: string, aspect: AspectRatio, resolution?: string | null): Record<string, unknown> {
+function common(m: HfModel, prompt: string, aspect: ImageAspect, resolution?: string | null): Record<string, unknown> {
   const p = m.props
   const body: Record<string, unknown> = { prompt: clip(prompt, promptLimit(m)) }
   if (p.aspect_ratio) {
@@ -140,7 +140,7 @@ function checkRequired(m: HfModel, body: Record<string, unknown>): Record<string
   return body
 }
 
-export function imageBody(m: HfModel, prompt: string, aspect: AspectRatio, refs: string[]): Record<string, unknown> {
+export function imageBody(m: HfModel, prompt: string, aspect: ImageAspect, refs: string[]): Record<string, unknown> {
   const body = common(m, prompt, aspect)
   const limit = maxRefs(m)
   if (limit > 0 && refs.length && m.input.field) body[m.input.field] = refs.slice(0, limit)

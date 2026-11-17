@@ -36,7 +36,8 @@ const api: StudioApi = {
   },
   gameplay: {
     pick: call('gameplay:pick'),
-    suggestPictures: call('gameplay:suggestPictures')
+    suggestPictures: call('gameplay:suggestPictures'),
+    suggestPunchlines: call('gameplay:suggestPunchlines')
   },
   memes: {
     list: call('memes:list'),
