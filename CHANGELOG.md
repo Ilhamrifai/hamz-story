@@ -15,6 +15,8 @@ Cara menaikkan versi ada di [docs/pengembangan.md](docs/pengembangan.md#versi-da
   sehari-hari.
   - Berbeda dengan gaya stickman lain, umur dan bentuk badan dari deskripsi pemeran (anak, ramping, gemuk, tinggi)
     tetap dipakai, dan pemeran dibedakan dari baju serta aksesorinya.
+  - Rambut dari deskripsi pemeran digambar di atas kepala putih (pendek, berantakan, jabrik, panjang, kuncir, sesuai
+    warnanya). Pemeran yang deskripsinya tidak menyebut rambut tetap botak.
 - **Pemeran otomatis sinkron dengan klip.**
   - Pemeran baru langsung tercentang di "Pemeran di klip ini" pada setiap klip yang prompt visual, cerita, atau gambar
     lanjutannya menyebut namanya.

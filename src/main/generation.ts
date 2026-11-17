@@ -177,9 +177,10 @@ function figureRule(style: VisualStyle): string | null {
   if (!style.figure) return null
   // A clothed figure keeps each person's build and is told apart by the whole outfit; a stick figure only by colours.
   if (style.keepsBuild) return (
-    `Draw EVERY character as ${style.characterHint}, exactly in the art style. The skin tone, face shape, hair and ` +
-    `facial hair in the descriptions do NOT apply to this head; their age and body build (child, slim, stout, tall) DO. ${style.figure} ` +
-    'Tell the characters apart by their outfits, build, headwear and accessories.'
+    `Draw EVERY character as ${style.characterHint}, exactly in the art style. The skin tone, face shape and facial hair ` +
+    `in the descriptions do NOT apply to this head; their hair (style and color, drawn on top of the white head), age and ` +
+    `body build (child, slim, stout, tall) DO. ${style.figure} ` +
+    'Tell the characters apart by their hair, outfits, build, headwear and accessories.'
   )
   return (
     `Draw EVERY character as ${style.characterHint}, exactly in the art style. The skin tone, face shape, hair, ` +
