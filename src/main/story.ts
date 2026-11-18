@@ -4,7 +4,7 @@ import { CAMERA_PRESETS, MOTION_STRENGTHS, TRANSITIONS, isFocusPreset } from '@s
 import { affiliateBriefError, affiliateContext, AFFILIATE_SCRIPT_RULES, AFFILIATE_VISUAL_RULES, normalizeAffiliateBrief } from '@shared/affiliate'
 import { FAST_CUT_SEC, LANGUAGES, clipCountFor } from '@shared/models'
 import { CARTOON_SCENE_SEC, CARTOON_SCRIPT_RULES } from '@shared/cartoon'
-import { cartoonPresetScript } from '@shared/cinematic'
+import { cartoonScriptShape } from '@shared/cinematic'
 import { generateCookingPlan } from './cooking'
 import { generateGeoPlan } from './geo'
 import { EDITORIAL_MAX_SECONDS, EDITORIAL_SCRIPT_RULES } from '@shared/editorial'
@@ -327,7 +327,7 @@ export async function generateScript(projectId: string): Promise<ProjectBundle> 
     explainer ? 'You turn an idea into a few continuous long scenes, each with a flowing paragraph of voice-over and multiple internal visual beats.' : 'You turn an idea into a sequence of short scenes. Each scene has one line of voice-over.',
     affiliate ? AFFILIATE_SCRIPT_RULES : hadith ? HIKMAH_SCRIPT_RULES : explainer?.style === 'editorial' ? EDITORIAL_SCRIPT_RULES : explainer ? EXPLAINER_SCRIPT_RULES : cartoon ? CARTOON_SCRIPT_RULES : 'The first scene is a strong hook. The story has a clear beginning, rising tension and a satisfying ending.',
     // A camera preset chosen in the Idea step before the script exists can also shape the story (the parable's turn).
-    cartoon && !affiliate && !hadith && !explainer ? cartoonPresetScript(project.editor.cartoon?.camera) : '',
+    cartoon && !affiliate && !hadith && !explainer ? cartoonScriptShape(project.editor.cartoon) : '',
     scriptTrackRules(track, project.editor.followLine),
     narrationDescription,
     'Keep facts accurate for history and science topics, and always call each character by the same name.',

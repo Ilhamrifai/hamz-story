@@ -1376,10 +1376,11 @@ Isi preset `parable` (`STORY_PRESET_INFO` di `shared/cinematic.ts`):
   dan `CARTOON_CARD_RULES`. Kartu dipakai untuk lencana nama saat tokoh disebut pertama kali, kalender atau jam untuk
   waktu menunggu, dan hitungan seperti "3x". Mesin 3D sebelumnya memang sudah menggambar kartu, hanya skemanya yang belum
   memintanya. Preset lain dan rencana lama tidak berubah.
-- **Struktur naskah** (`script`). Kalau preset ini dipilih di langkah Ide sebelum naskah ditulis, `cartoonPresetScript`
-  menambahkan bentuk ceritanya ke aturan naskah kartun. Bentuknya: benda yang dibenci semua orang dan satu pembela yang
-  tidak bisa menjelaskan alasannya, tiga masalah yang makin besar, lalu benda itu yang menyelamatkan semua orang, lalu
-  penutup hening dengan satu pertanyaan ironis.
+- **Struktur naskah** ada di gaya narasi `parable` (lihat bagian berikutnya), bukan di preset kamera. Bentuknya: benda
+  yang dibenci semua orang dan satu pembela yang tidak bisa menjelaskan alasannya, tiga masalah yang makin besar, lalu
+  benda itu yang menyelamatkan semua orang, lalu penutup hening dengan satu pertanyaan ironis. Kalau pengguna hanya
+  memilih preset kamera `parable`, `cartoonScriptShape` tetap memakai bentuk itu, karena urutan kamera preset ini
+  mengandaikan cerita dengan urutan yang sama.
 
 Ada dua hal dari referensi yang ikut dibangun di mesin:
 - **Cuaca `storm`.** Hujan lebih gelap ditambah kilat. Waktu sambaran dihitung `lightningStrikes` di `shared/cartoon.ts`
@@ -1394,3 +1395,102 @@ Ada dua hal dari referensi yang ikut dibangun di mesin:
 Yang tidak diambil dari referensi:
 - **Simulasi lumpur.** Butuh fisika cairan, di luar kemampuan mesin.
 - **CTA "komen".** Data kanal menunjukkan ajakan komentar hampir tidak mendapat komentar, dan ajakan Ikuti lebih berguna.
+
+## Gaya narasi Motion kartun dan pendekatan "Kisah perumpamaan" di Hikmah
+
+- **Gaya narasi Motion kartun** (`CARTOON_APPROACHES` di `shared/cinematic.ts`, disimpan di `editor.cartoon.approach`).
+  Menu ini meniru pilihan Gaya narasi di Hikmah. Pilihannya: kisah perumpamaan, misteri, haru, komedi sehari-hari, dan
+  perjuangan. Kalau kosong, aturan bawaan format kartun yang dipakai (paradoks lucu, lalu ironi yang kembali ke awal).
+  Aturan gaya ditambahkan setelah `CARTOON_SCRIPT_RULES` dengan catatan bahwa gaya menang kalau berbeda. Ini lebih aman
+  daripada menulis ulang aturan bawaan per gaya.
+- **Kamera mengikuti gaya narasi.** Kalau gaya kamera Otomatis, `presetReason` memilih preset milik gaya itu
+  (`parable`, `mystery`, `sad`, atau `inspiring`) sebelum membaca kata-kata cerita. Naskah ditulis dengan gaya itu,
+  jadi kata per kata kurang bisa dipercaya untuk menebaknya. Komedi tidak punya preset, jadi kamera tetap membaca kata.
+- **Hikmah: pendekatan `kisah`** (`HIKMAH_APPROACHES` di `shared/hadith.ts`). Isinya kisah perumpamaan rekaan tentang
+  orang biasa masa kini sebelum hadis dikutip. Aturan "jangan mengarang orang atau peristiwa" diberi satu pengecualian
+  yang sempit:
+  - kisahnya harus diucapkan sebagai perumpamaan;
+  - tidak boleh berlatar zaman Nabi dan tidak boleh disebut kisah nyata;
+  - tidak boleh memberi kata-kata kepada Nabi atau sahabat;
+  - pelajarannya harus mengikuti terjemahan yang diberikan.
+
+  Pengecekan kutipan hadis kata per kata tidak berubah. Aturan gambar pendekatan ini (`visual`) dikirim ke penulis
+  konsep dan penulis kode animasi lewat `hikmahApproachVisual`. Isinya potongan cepat, tampilan dari atas, kalender
+  atau jam, lencana nama, dan penutup yang mengulang pembuka. Tokohnya tetap tanpa wajah. Motion kartun 3D tidak dibuka
+  untuk Hikmah, karena tokoh 3D berwajah dan kartu hadis hanya ada di animasi kode.
+
+## Motion kartun: sekeliling selalu diisi dan properti tidak boleh melayang
+
+Satu proyek gaya Kartun harian (kisah kurir di gang kampung) menghasilkan tokoh di dataran abu-abu kosong, dengan papan
+yang tiangnya menggantung di udara. Ada tiga penyebab, masing-masing dengan perbaikannya:
+
+- **`scenery: false` dari model.** Model mematikan isi sekeliling tanpa alasan di dua dari enam klip. `readCartoonPlan`
+  sekarang selalu membaca `scenery` sebagai `true`. Tidak ada cerita yang butuh dataran kosong sampai horizon, dan
+  rencana lama ikut membaik saat dirender ulang.
+- **Tempat `parking` untuk gang kampung.** Saran AI di gaya harian hanya menawarkan tempat kantor. Daftar tempat proyek
+  jadi berisi `parking`, lalu `placeRule` memaksa perencana memakainya. Aturan saran dan `CARTOON_DAILY_RULES` sekarang
+  menyebut `parking` hanya untuk parkiran gedung kantor. Kampung, gang, dan depan rumah memakai `village`, `town`, atau
+  `market`.
+- **`y` dipakai sebagai "tinggi bagian yang menarik".** Model mengangkat papan (`sign`) supaya setinggi mata, padahal
+  papan sudah berdiri di tiangnya sendiri. `settleProps` di `shared/cartoon.ts` menurunkan properti yang terangkat dan
+  tidak ditopang. Fungsi ini jalan di pembaca rencana, jadi berlaku untuk pratinjau, render, dan rencana lama. Properti
+  dianggap ditopang kalau:
+  - ada properti lain di bawah atau di sampingnya yang mencapai sisi bawahnya (meja, gapura);
+  - shot menganimasikannya lewat `changes`;
+  - untuk `custom`: ada tokoh berdiri di dekatnya (dipegang atau diperlihatkan), atau letaknya tinggi di langit
+    (di atas 2,6 m);
+  - untuk `sign`: tiangnya tertanam di penopang (papan di atas gapura). Dinding yang lebih tinggi dari papannya tidak
+    dihitung, dan papan yang tidak ditopang selalu kembali ke tanah.
+
+  Set laut, bawah air, dek, dan luar angkasa dilewati, karena di sana benda memang boleh mengambang.
+
+## Kartu hadis: hadis panjang tampil per halaman, bukan dikecilkan
+
+`kit.hadith` dulu mengecilkan huruf sampai seluruh teks Arab dan terjemahan muat di satu kartu. Hadis impor yang panjang
+(lebih dari sekitar 100 kata) jadi kartu hampir setinggi layar dengan huruf yang tidak terbaca di ponsel. Sekarang kartu
+pindah ke mode halaman kalau ukuran huruf hasil pengecilan turun di bawah batas terbaca (terjemahan 2,6% dan Arab 3,8%
+dari sisi pendek frame):
+
+- Huruf dikunci di ukuran terbaca. Satu halaman berisi paling banyak 7 baris terjemahan dan 5 baris Arab (6 dan 4 di
+  format lebar).
+- Halaman yang tampil adalah halaman berisi kata yang sedang diucapkan, dihitung dari `reveal`. Kalau kode animasi tidak
+  mengirim `reveal`, halaman mengikuti waktu klip.
+- Teks Arab dibagi rata ke jumlah halaman yang sama. Pembagiannya mengikuti urutan, bukan padanan kata, jadi potongan
+  Arab di satu halaman tidak selalu persis sepadan dengan terjemahannya. Teksnya tetap utuh dan berurutan.
+- Label kartu menampilkan nomor halaman ("HADIS SAHIH · 2/4"), dan tinggi kartu sama di semua halaman supaya tidak
+  melompat.
+
+Hadis pendek memakai jalur lama dan tampilannya tidak berubah. Untuk mengujinya tanpa hadis impor, langkah harness
+`hikmahRender` menerima `repeat` yang menggandakan teks hadis bawaan.
+
+## Animasi Hikmah yang hampir kosong ditulis ulang satu kali
+
+Model kadang mengembalikan animasi yang lolos semua pemeriksaan error tetapi isinya hanya latar polos dengan satu benda
+kecil. `frameEmptiness` (`main/services/editorialRender.ts`) mengukurnya dari file hasil render: delapan frame diperkecil
+jadi gambar abu-abu 96×96 dan dibagi jadi 8×8 sel. Sel dihitung kosong kalau piksel bertetangga nyaris tidak berbeda
+(warna rata atau gradasi halus). Nilainya diambil dari frame yang lebih kosong (persentil 70), karena kartu hadis mengisi
+sebagian frame hanya saat dikutip.
+
+Kalau lebih dari 60% frame kosong, `generateAnimation` meminta model menulis ulang satu kali dengan angka itu sebagai
+umpan balik, merender hasilnya, lalu memakai render yang lebih terisi. Kalau penulisan ulang gagal, render pertama tetap
+dipakai. Batasnya:
+- Hanya untuk Hikmah dan hanya untuk kode buatan model (bukan rencana layer).
+- Biayanya satu panggilan AI tambahan saat terpicu.
+- Ambang 60% belum dikalibrasi dengan banyak render nyata. Latar polos dengan kartu hadis saja terukur sekitar 50%, jadi
+  kasus itu belum tertangkap.
+
+## `kit.drift` menerima piksel, bukan hanya pecahan sisi pendek
+
+Dua proyek Hikmah menghasilkan frame satu warna polos (kuning, lalu krem) padahal kode animasinya lengkap. Penyebabnya
+satu baris: `kit.drift('dust', {size: 3, speed: 13, dir: -18})`. `size` dan `speed` di `kit.drift` adalah pecahan dari
+sisi pendek frame (bawaan 0,006), sedangkan semua pembantu lain (`clouds`, `birds`, `glow`) memakai piksel dan aturannya
+tidak menyebut satuan. Model menulis piksel, jadi tiap butir debu menjadi lingkaran selebar tiga layar yang menutup
+seluruh gambar dengan warna debunya.
+
+Sekarang kedua bacaan diterima dan dibatasi:
+- `size` 0,2 ke atas dibaca sebagai piksel, di bawahnya sebagai pecahan. Radius paling besar 3% sisi pendek.
+- `speed` 1 ke atas dibaca sebagai piksel per detik, dengan batas 30% sisi pendek per detik.
+- `dir` hanya dipakai tandanya (naik atau turun), juga di `kit.birds`.
+
+Aturan kit sekarang menyebut satuannya. Bug ini ditemukan dengan merender ulang kode proyek lewat `hikmahRender` lalu
+membuang pemanggilan kit satu per satu. Cara yang sama bisa dipakai lagi kalau ada render polos lain.

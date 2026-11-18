@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { LANGUAGES } from '@shared/models'
 import { EXPLAINER_STYLE_FONTS, animationCues, explainerSettings, explainerStyle } from '@shared/explainer'
 import { EDITORIAL_CRAFT_RULES, EDITORIAL_DIRECTION, EDITORIAL_KIT_RULES, editorialCode } from '@shared/editorial'
-import { HIKMAH_FONTS, HIKMAH_KIT_RULES, projectHadith, hikmahCode, quotesHadith, type Hadith } from '@shared/hadith'
+import { HIKMAH_FONTS, HIKMAH_KIT_RULES, hikmahApproachVisual, projectHadith, hikmahCode, quotesHadith, type Hadith } from '@shared/hadith'
 import { hikmahCraftRules, hikmahLook } from '@shared/hikmahLooks'
 import { animationDensity, animationIdeaKind, type AnimationIdeaOptions } from '@shared/animationIdeas'
 import { allowsCodeAnimation } from '@shared/videoCreative'
@@ -28,10 +28,13 @@ import { activeJobFor, clipsOf, getAsset, getClip, getProject, insertAsset, inse
 import { activeLlm, generateJson } from './services/llm'
 import { probeDurationMs, probeSize } from './services/audio'
 import { AnimationCodeError, renderAnimation } from './services/animationRender'
-import { editorialFonts, inspectEditorialVideo, renderFonts } from './services/editorialRender'
+import { editorialFonts, frameEmptiness, inspectEditorialVideo, renderFonts } from './services/editorialRender'
 import { planMotionScene } from './motionPlanner'
 import { animationReference, ANIMATION_REFERENCE_RULES } from './animationReference'
 import { CONTINUITY_RULES, IDEA_CONTINUITY_RULES, visualMemory, withMemoryImages, type VisualMemory } from './animationMemory'
+
+/** Above this share of flat picture (see frameEmptiness) a Hikmah animation gets one rewrite. */
+const EMPTY_FRAME_SHARE = 0.6
 
 export function animationContext(clip: Clip, project: Project, shotId: string | null) {
   if (shotId !== null && !clip.shots.some((s) => s.id === shotId)) throw new Error('Bagian gambar yang dipilih sudah tidak ada.')
@@ -163,7 +166,7 @@ export async function recommendAnimationIdeas(clipId: string, shotId: string | n
       'Each direction should describe the composition, one central subject or relationship, a clear motion sequence and a readable final takeaway fitting the supplied duration and aspect ratio.',
       'For longer sections, follow the supplied narrationCues with several connected reveals, preserving a spatial anchor and the same object. Do not stretch a single entrance across the whole section.',
       ...(editorial ? [`Follow this art direction consistently: ${EDITORIAL_DIRECTION}`, EDITORIAL_CRAFT_RULES] : explainerSettings(project.editor?.explainer) ? [`Follow this project art direction consistently: ${artDirection(project)}`] : []),
-      ...(hikmah ? [`The parable object that stays on screen through the whole video: ${hadith?.anchor ?? 'the object of the narration'}.`, ...(hadith?.avoid ? [hadith.avoid] : []), hikmahCraftRules(project.editor?.hikmah?.look), `This look suits: ${hikmahLook(project.editor?.hikmah?.look).fits} Make every concept drawable in this look.`] : []),
+      ...(hikmah ? [`The parable object that stays on screen through the whole video: ${hadith?.anchor ?? 'the object of the narration'}.`, ...(hadith?.avoid ? [hadith.avoid] : []), hikmahCraftRules(project.editor?.hikmah?.look), ...hikmahApproachVisual(project.editor?.hikmah), `This look suits: ${hikmahLook(project.editor?.hikmah?.look).fits} Make every concept drawable in this look.`] : []),
       'For very short sections, use a single simple reveal. Keep the bottom 22% free for narration captions. No subtitles, voice-over or music.',
       'Use only claims, values and relationships supported by the supplied narration and story. Never invent measurements or real-data charts. Describe qualitative schematics as illustrations.',
       'Only the selected picture section is being animated. The visual description is context for a new motion graphic, not a starting frame that must be animated.',
@@ -380,7 +383,7 @@ export function generateAnimation(clipId: string, direction: string, shotId: str
         'Create original vector shapes, legible labels, arrows and purposeful smooth movement explaining the supplied narration. Use a coherent restrained palette, contrasting text, rounded geometry and clean typography. Avoid a slide full of text.',
         animationDensity(densityId).rule,
         ...(editorial ? [`Use this shared art direction throughout the project: ${EDITORIAL_DIRECTION}`, EDITORIAL_CRAFT_RULES, EDITORIAL_KIT_RULES] : explainerSettings(project.editor?.explainer) ? [`Use this shared art direction throughout the project: ${artDirection(project)}`] : []),
-        ...(hikmah ? [`The parable object that stays on screen through the whole video: ${hadith?.anchor ?? 'the object of the narration'}.`, ...(hadith?.avoid ? [hadith.avoid] : []), hikmahCraftRules(project.editor?.hikmah?.look), HIKMAH_KIT_RULES] : []),
+        ...(hikmah ? [`The parable object that stays on screen through the whole video: ${hadith?.anchor ?? 'the object of the narration'}.`, ...(hadith?.avoid ? [hadith.avoid] : []), hikmahCraftRules(project.editor?.hikmah?.look), ...hikmahApproachVisual(project.editor?.hikmah), HIKMAH_KIT_RULES] : []),
         `All visible text must be in ${lang}. Use short labels, large text (at least Math.min(w,h)*0.035), margins of 6%, and keep the bottom 22% free of important labels for narration captions. Every label stays on screen for at least its letter count / 15 + 1 seconds so it can be read, and a vertical frame shows at most about 3 words per line. Adapt the layout to the supplied aspect ratio.`,
         'Follow narrationCues: real caption timing is supplied when available; estimated timing is a guide, not exact alignment. For sections up to 12 seconds use 2 or 3 clear phases; longer sections need several connected explanations paced to cues. Keep a persistent object/diagram anchor, make each reveal correspond to spoken meaning, and never hold one frozen slide for the entire narration. End in a calm readable pose. The first frame must already contain a meaningful scene, not a blank screen.',
         'Before writing code, fit all labels to their available width using ctx.measureText and wrap at word boundaries. Save/restore Canvas state around transforms; clamp progress and opacity. Use smooth short moves rather than repeated flashing. Do not draw a generic circle or box in place of a recognizable subject without indicating that it is a schematic.',
@@ -433,6 +436,31 @@ export function generateAnimation(clipId: string, direction: string, shotId: str
         } catch (again) {
           if (again instanceof AnimationCodeError) throw new Error(`${again.message}. AI sudah memperbaiki kodenya sekali tetapi masih error; klik Buat animasi lagi atau sederhanakan arahannya.`)
           throw again
+        }
+      }
+      // A render without errors can still be a bare background with one small object. One rewrite with the measured
+      // emptiness as feedback; the fuller of the two renders is kept, and a failed rewrite costs nothing but its call.
+      if (hikmah && !structured) {
+        const empty = await frameEmptiness(output, rendered.durationMs / 1000, ctx.signal)
+        if (empty >= EMPTY_FRAME_SHARE) {
+          ctx.progress(0.94, 'Gambar masih terlalu kosong; AI sedang mengisinya')
+          try {
+            const fuller = await writeCode({ code: result.code, at: 0, error: `No crash, but the rendered picture is almost empty: about ${Math.round(empty * 100)}% of the frame is one flat colour or a plain gradient for most of the video. Keep the concept, the timing and the hadith card, and fill the picture: a place that reaches all four edges (sky or wall at the top, ground or floor at the bottom, things at the sides), the parable object at least 40% of the frame width, depth layers, and small moving life. Nothing may be a bare background behind one small object.` })
+            ctx.signal.throwIfAborted()
+            unchanged()
+            const second = join(temp, 'fuller.mp4')
+            const again = await renderAnimation({ code: wrapCode(fuller.code), width, height, durationMs: source.durationMs, output: second, signal: ctx.signal, progress: (p, message) => ctx.progress(0.94 + p * 0.05, message), ...(fonts ? { fonts } : {}) })
+            if (await frameEmptiness(second, again.durationMs / 1000, ctx.signal) < empty) {
+              rmSync(output, { force: true })
+              renameSync(second, output)
+              result = fuller
+              code = wrapCode(fuller.code)
+              rendered = again
+            }
+          } catch (error) {
+            if (ctx.signal.aborted) throw error
+            console.warn('[animation] fuller rewrite', (error as Error).message)
+          }
         }
       }
       const qc = editorial || hikmah ? await inspectEditorialVideo(output, Math.round(rendered.durationMs / 1000 * 30), ctx.signal) : null

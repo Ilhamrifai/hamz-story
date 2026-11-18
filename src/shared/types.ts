@@ -146,6 +146,8 @@ export interface EditorSettings {
     references?: CartoonReference[]
     /** Storytelling camera preset (see shared/cinematic.ts); absent or auto reads it from the story's words. */
     camera?: StoryPreset | 'auto'
+    /** Narrative style id from CARTOON_APPROACHES (shared/cinematic.ts); unset keeps the format's own story rules. */
+    approach?: string
     /** Places and people the user set in the Idea step; the model composes every scene with them. */
     roster?: CartoonRoster
   }

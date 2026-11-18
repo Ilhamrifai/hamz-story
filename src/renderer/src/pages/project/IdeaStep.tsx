@@ -28,7 +28,7 @@ import { HikmahOptions } from './HikmahOptions'
 import { CartoonRosterPanel } from './CartoonRosterPanel'
 import { IdeaSuggestions } from '../../components/IdeaSuggestions'
 import { CARTOON_SCENE_SEC } from '@shared/cartoon'
-import { STORY_PRESETS, STORY_PRESET_INFO } from '@shared/cinematic'
+import { CARTOON_APPROACHES, STORY_PRESETS, STORY_PRESET_INFO } from '@shared/cinematic'
 import { COOKING_DURATIONS, COOKING_SCENES, cookingScene, cookingSegmentCount, cookingSegmentSec } from '@shared/cooking'
 import { GEO_DURATIONS } from '@shared/geo'
 import { EDITORIAL_MAX_SECONDS } from '@shared/editorial'
@@ -334,6 +334,21 @@ export function IdeaStep() {
                         : { cartoon: { ...project.editor.cartoon, look: l.id }, captionStyle: 'tebal', captionWords: l.id === 'daily' ? 2 : l.id === 'flat' ? 3 : 1, captionPlace: { x: 0.5, y: l.id === 'daily' ? 0.7 : l.id === 'flat' ? 0.74 : 0.68 } })}>{l.label}</Chip>
                     ))}
                   </div>
+                </div>
+                <div className="flex flex-col gap-1.5 border-t border-line pt-3">
+                  <span className="text-[13px] font-semibold text-ink">Gaya narasi</span>
+                  <Select
+                    label="Gaya narasi"
+                    value={project.editor.cartoon?.approach ?? 'default'}
+                    disabled={busy}
+                    onChange={(v) => updateEditor({ cartoon: { ...project.editor.cartoon, approach: v === 'default' ? undefined : v } })}
+                    menuWidth={420}
+                    options={[
+                      { value: 'default', label: 'Bawaan: paradoks lucu', note: 'Dibuka hal yang terdengar mustahil, makin kacau dengan lelucon, ditutup ironi yang balik ke awal' },
+                      ...CARTOON_APPROACHES.map((a) => ({ value: a.id, label: a.label, note: a.hint }))
+                    ]}
+                  />
+                  <span className="text-xs text-muted">Dipakai saat menulis naskah. Kalau gaya kamera Otomatis, kamera ikut menyesuaikan gaya ini.</span>
                 </div>
                 <div className="flex flex-col gap-2 border-t border-line pt-3">
                   <span><span className="font-semibold text-ink">Gaya kamera cerita</span><br />Urutan shot untuk seluruh video. Otomatis membaca kata-kata ceritamu, misalnya "sukses" dan "mimpi" jadi gaya inspirasi.</span>

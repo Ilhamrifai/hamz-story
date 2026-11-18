@@ -114,6 +114,11 @@ function addDemoVideos(projectId: string): void {
 }
 
 /** A Motion kartun 3D project with one long clip, so every kind of shot fits. */
+/** A built-in hadith with its text repeated: layout testing only, never shown to a user. */
+function longer<T extends { arabic: string; translation: string }>(hadith: T | undefined, times = 1): T | undefined {
+  return hadith && times > 1 ? { ...hadith, arabic: Array(times).fill(hadith.arabic).join(' '), translation: Array(times).fill(hadith.translation).join(' ') } : hadith
+}
+
 function seedCartoon(narration = 'Tujuh puluh empat tentara merobohkan jembatan besi hanya dengan berjalan.', durationMs = 8000): string {
   const p = createProject({ synopsis: 'Demo: tentara merobohkan jembatan', durationSec: 60, language: 'id', cartoon: true })
   replaceStory(p.id, 'Demo kartun', [], [{ title: 'Jembatan', story: 'Tentara berbaris', narration, visualPrompt: '', durationMs, motionType: 'camera', cameraPreset: 'kenburns', motionStrength: 'sedang', videoPrompt: '', transition: 'fade', characterNames: [] }])
@@ -246,6 +251,8 @@ export function attachDevHarness(win: BrowserWindow): void {
     file?: string
     /** Hadith id for hikmahRender. */
     hadith?: string
+    /** For hikmahRender: the hadith text repeated this many times, to test the card with a very long hadith. */
+    repeat?: number
     kind?: 'image' | 'video'
     /** For main "import": the clip's further picture (ClipShot id) the file becomes. */
     shotId?: string
@@ -288,7 +295,7 @@ export function attachDevHarness(win: BrowserWindow): void {
           if (log) appendFileSync(log, `[harness] editorial ${rendered.durationMs}ms ${rendered.encoder} frames=${checked.frames} notes=${JSON.stringify(checked.notes)}\n`)
         }
         if (step.main === 'hikmahRender' && step.file && step.exportTo) {
-          const rendered = await renderAnimation({ code: hikmahCode(readFileSync(step.file, 'utf8'), hadithById(step.hadith)), width: step.width ?? 1080, height: step.height ?? 1920, durationMs: step.durationMs ?? 8000, output: step.exportTo, signal: new AbortController().signal, progress: () => {}, fonts: renderFonts(HIKMAH_FONTS) })
+          const rendered = await renderAnimation({ code: hikmahCode(readFileSync(step.file, 'utf8'), longer(hadithById(step.hadith), step.repeat)), width: step.width ?? 1080, height: step.height ?? 1920, durationMs: step.durationMs ?? 8000, output: step.exportTo, signal: new AbortController().signal, progress: () => {}, fonts: renderFonts(HIKMAH_FONTS) })
           const checked = await inspectEditorialVideo(step.exportTo, Math.round(rendered.durationMs / 1000 * 30), new AbortController().signal)
           if (log) appendFileSync(log, `[harness] hikmah ${rendered.durationMs}ms ${rendered.encoder} frames=${checked.frames} notes=${JSON.stringify(checked.notes)}\n`)
         }

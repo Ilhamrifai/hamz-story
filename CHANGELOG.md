@@ -16,10 +16,30 @@ Cara menaikkan versi ada di [docs/pengembangan.md](docs/pengembangan.md#versi-da
     seperti "3x".
   - Kalau dipilih di langkah Ide sebelum menulis naskah, naskah ikut memakai bentuk ceritanya: benda yang dibenci,
     pembela yang diam, tiga masalah, lalu pembalikan dan penutup yang hening.
+- **Menu Gaya narasi di Motion kartun** (langkah Ide), seperti di Hikmah. Pilihannya: Kisah perumpamaan / hikmah,
+  Misteri, Haru, Komedi sehari-hari, dan Perjuangan. Kalau gaya kamera Otomatis, kamera ikut menyesuaikan gaya narasi.
+- **Gaya narasi "Kisah perumpamaan" di Hadis & Hikmah.** Kisah kampung rekaan yang jelas diucapkan sebagai
+  perumpamaan, lalu hadis dikutip apa adanya. Kisahnya tidak berlatar zaman Nabi dan tidak memberi kata-kata kepada Nabi
+  atau sahabat. Animasinya ikut berpola: potongan cepat, tampilan dari atas, kalender atau jam, lencana nama, dan
+  tokoh tetap tanpa wajah.
 - **Cuaca badai** di Motion kartun: hujan lebih gelap dengan kilat yang menyambar. Bunyi petir ikut diputar kalau pustaka
   bunyi kamu punya file Petir. Cuaca ini bisa diminta lewat chat ("jadikan badai").
 
 ### Diperbaiki
+- **Kartu hadis yang panjang sekarang terbaca.** Hadis panjang tidak lagi dikecilkan sampai jadi tembok teks. Kartunya
+  tampil per halaman (misalnya "2/4") dengan huruf besar, dan berganti halaman mengikuti kata yang sedang dibacakan.
+  Klip Hikmah lama perlu dirender ulang supaya ikut berubah.
+- **Animasi Hikmah yang jadi satu warna polos** (kuning atau krem menutupi seluruh gambar). Penyebabnya butiran debu
+  melayang yang ukurannya salah dibaca, sampai tiap butir menutupi layar. Klip yang sudah telanjur polos perlu dibuat
+  ulang.
+- **Animasi Hikmah yang hampir kosong diperbaiki otomatis.** Sesudah render, aplikasi mengukur seberapa kosong
+  gambarnya. Kalau sebagian besar frame hanya latar polos, AI diminta menulis ulang satu kali dan hasil yang lebih terisi
+  yang dipakai. Ini memakai satu panggilan AI tambahan saat terpicu.
+- **Sekeliling Motion kartun tidak lagi kosong.** Isi sekeliling (rumah, pohon, bukit, tiang) sekarang selalu digambar,
+  walaupun AI mematikannya.
+- **Properti tidak lagi melayang.** Papan dan benda yang terangkat tanpa penopang otomatis turun ke tanah atau ke benda
+  di bawahnya. Berlaku juga untuk adegan lama saat dirender ulang.
+- Saran AI gaya Kartun harian tidak lagi memilih **Parkiran kantor** untuk cerita di kampung, gang, atau depan rumah.
 - Close-up tokoh yang **duduk** di Motion kartun tidak lagi memotong wajahnya. Kamera sekarang membidik kepala yang lebih
   rendah saat tokoh duduk.
 

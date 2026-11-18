@@ -57,3 +57,45 @@ export async function inspectEditorialVideo(path: string, expectedFrames: number
   }
   return { frames, notes }
 }
+
+const EMPTY_GRID = 96
+const EMPTY_CELL = 12
+
+/**
+ * How empty a rendered animation looks: the share of the picture (0 to 1) that is one flat colour or a plain gradient,
+ * taken from the emptier frames of eight spread through the video (the hadith card fills part of the frame only
+ * while it is quoted, so the median would hide an empty stretch around it). Each frame is shrunk to a small grey picture and split into
+ * an 8 by 8 grid; a cell counts as empty when neighbouring pixels barely differ. Models sometimes return a full-length
+ * animation that is a background with one small object, which no error check catches.
+ */
+export async function frameEmptiness(path: string, durationSec: number, signal: AbortSignal): Promise<number> {
+  if (!ffmpegStatic) throw new Error('FFmpeg tidak ditemukan di aplikasi.')
+  signal.throwIfAborted()
+  const size = EMPTY_GRID * EMPTY_GRID
+  const bytes = await new Promise<Buffer>((resolve, reject) => {
+    const child = spawn(binPath(ffmpegStatic!), ['-hide_banner', '-v', 'error', '-i', path, '-vf', `fps=${(8 / Math.max(1, durationSec)).toFixed(4)},scale=${EMPTY_GRID}:${EMPTY_GRID}:flags=area,format=gray`, '-frames:v', '8', '-f', 'rawvideo', '-'], { windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] })
+    const chunks: Buffer[] = []
+    child.stdout.on('data', (chunk: Buffer) => chunks.push(chunk))
+    const stop = (): void => { child.kill('SIGKILL') }
+    signal.addEventListener('abort', stop, { once: true })
+    child.once('error', () => reject(new Error('FFmpeg gagal memeriksa animasi.')))
+    child.once('close', () => { signal.removeEventListener('abort', stop); resolve(Buffer.concat(chunks)) })
+  })
+  signal.throwIfAborted()
+  const shares: number[] = []
+  for (let f = 0; (f + 1) * size <= bytes.length; f++) {
+    const at = (x: number, y: number): number => bytes[f * size + y * EMPTY_GRID + x]
+    let empty = 0, cells = 0
+    for (let cy = 0; cy < EMPTY_GRID; cy += EMPTY_CELL) for (let cx = 0; cx < EMPTY_GRID; cx += EMPTY_CELL) {
+      let sum = 0, n = 0
+      for (let y = cy; y < cy + EMPTY_CELL - 1; y++) for (let x = cx; x < cx + EMPTY_CELL - 1; x++) { sum += Math.abs(at(x, y) - at(x + 1, y)) + Math.abs(at(x, y) - at(x, y + 1)); n++ }
+      cells++
+      // A smooth gradient changes well under one grey level per pixel at this size; drawn things change by several.
+      if (sum / n < 1.5) empty++
+    }
+    shares.push(empty / cells)
+  }
+  if (!shares.length) return 0
+  shares.sort((a, b) => a - b)
+  return shares[Math.floor(shares.length * 0.7)]
+}

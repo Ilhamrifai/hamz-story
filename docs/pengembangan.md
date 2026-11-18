@@ -125,7 +125,7 @@ node_modules\electron\dist\electron.exe .
 | `main: "clipboard"` + `file` | menaruh gambar PNG di clipboard sistem, untuk menguji tombol Tempel dan Ctrl+V |
 | `main: "punchBake"` + `clip`, `words?`, `exportTo` | menandai kalimat klip ke-`clip` sebagai punchline (seluruh narasi, atau `words: [dari, jumlah]`), lalu memberi efek punchline pada suara klip itu dan menyalin hasilnya ke `exportTo`. Jalankan setelah `main: "speech"`; tidak memanggil TTS |
 | `main: "key"` + `provider`, `ok` | menyimpan kunci palsu dengan status tes lulus/gagal |
-| `main: "hikmahRender"` + `file`, `exportTo`, `hadith` | merender badan kode Canvas dari `file` dengan kit Hikmah hadis dan kartu hadis `hadith` (id di `shared/hadith.ts`), tanpa AI; jumlah frame masuk `STUDIO_LOG` |
+| `main: "hikmahRender"` + `file`, `exportTo`, `hadith`, `repeat?` | merender badan kode Canvas dari `file` dengan kit Hikmah hadis dan kartu hadis `hadith` (id di `shared/hadith.ts`), tanpa AI; jumlah frame masuk `STUDIO_LOG`. `repeat` menggandakan teks hadis untuk menguji kartu hadis panjang |
 | `main: "export"` + `exportTo`, `projectId` | mengekspor proyek demo (atau proyek tertentu) ke folder |
 | `main: "seedCartoon"` + `narration`, `durationMs` | membuat proyek Motion kartun 3D satu klip (narasi dan durasi bisa diatur) |
 | `main: "cartoon"` + `file`, `clip` | menyimpan rencana adegan dari `file` (JSON seperti jawaban AI) lalu merendernya tanpa AI; path MP4 masuk `STUDIO_LOG` |

@@ -823,6 +823,50 @@ export function propChangeAt(shot: Pick<CartoonShot, 'changes'>, target: string,
 }
 
 /** Turns untrusted JSON into a plan the engine can always draw. Throws only when nothing usable came back. */
+/** Places where things rightly hang in mid-water or mid-air. */
+const NO_GROUND: readonly CartoonSetting[] = ['ocean', 'underwater', 'deck', 'space']
+
+/**
+ * Nothing hovers: models lift props with y as if it were "height of the interesting part" (a sign at eye level, a box
+ * above a table), which leaves posts and parcels hanging in the air. A lifted prop stays where it is only when
+ * something carries it: another prop under or beside it that reaches its underside (a table, a wall, a gate), a shot
+ * that animates it, or, for a custom prop, a person standing at it (held up or shown) or a place high in the sky.
+ * Otherwise it comes down onto whatever is below it, or onto the ground.
+ */
+function settleProps(sets: CartoonSet[], shots: CartoonShot[]): void {
+  for (const set of sets) {
+    if (NO_GROUND.includes(set.setting)) continue
+    const own = shots.filter((s) => s.set === set.id)
+    const animated = new Set(own.flatMap((s) => (s.changes ?? []).map((c) => c.target)))
+    const people = own.flatMap((s) => s.actors.flatMap((a) => [[a.x, a.z], [a.toX, a.toZ]]))
+    for (const prop of set.props) {
+      const lift = prop.y ?? 0
+      if (lift <= 0.05 || isDetailedVessel(prop.kind) || animated.has(prop.id)) continue
+      const box = cartoonPropBox(prop), bottom = lift + box.y0 * prop.scale
+      if (bottom <= 0.2) continue
+      if (prop.kind === 'custom' && (bottom > 2.6 || people.some(([x, z]) => Math.hypot(x - prop.x, z - prop.z) < 0.8))) continue
+      let carried = false, below = 0
+      for (const other of set.props) {
+        if (other === prop) continue
+        const b = cartoonPropBox(other), yaw = (other.yaw * Math.PI) / 180, c = Math.cos(yaw), s = Math.sin(yaw)
+        const dx = prop.x - other.x, dz = prop.z - other.z
+        // Into the other prop's own frame (yaw turns +z toward +x), with room for something hung on its side.
+        const lx = dx * c - dz * s - b.cx * other.scale, lz = dx * s + dz * c - b.cz * other.scale
+        if (Math.abs(lx) > b.hx * other.scale + 0.45 || Math.abs(lz) > b.hz * other.scale + 0.45) continue
+        const top = (other.y ?? 0) + b.y1 * other.scale
+        if (top < bottom - 0.3) { below = Math.max(below, top); continue }
+        // A custom shape may hang on anything taller (a clock on a wall). A sign has its own post, so it is carried only
+        // when the post is planted in the thing (a board on top of a gate) and not when a wall rises past its board;
+        // furniture and boxes must rest on the top itself.
+        const reach = prop.kind === 'custom' ? Infinity : prop.kind === 'sign' || prop.kind === 'banner' ? lift + 1.75 * prop.scale : bottom + 0.6
+        if (top <= reach) { carried = true; break }
+      }
+      // A post-sign goes back to the ground rather than onto a chair or a fence below it.
+      if (!carried) prop.y = prop.kind === 'sign' || prop.kind === 'banner' ? 0 : Math.max(0, below - box.y0 * prop.scale)
+    }
+  }
+}
+
 export function readCartoonPlan(value: unknown, duration: number): CartoonPlan {
   const raw = (value && typeof value === 'object' ? value : {}) as Record<string, unknown>
   const seconds = num(duration, 0.3, CARTOON_MAX_SECONDS, 0.3)
@@ -830,7 +874,8 @@ export function readCartoonPlan(value: unknown, duration: number): CartoonPlan {
   const sets: CartoonSet[] = items(raw.sets, MAX_SETS).map((s, i) => ({
     id: id(s.id) || `tempat${i + 1}`,
     setting: pick(s.setting, CARTOON_SETTINGS, 'town'),
-    scenery: s.scenery !== false,
+    // Always filled: models switched the surroundings off at random, which left people on a bare plain to the horizon.
+    scenery: true,
     props: items(s.props, MAX_PROPS).map(readProp),
     region: pick(s.region, CARTOON_REGIONS, 'european'),
     weather: pick(s.weather, CARTOON_WEATHERS, 'clear'),
@@ -840,6 +885,7 @@ export function readCartoonPlan(value: unknown, duration: number): CartoonPlan {
   if (!sets.length) throw new Error('AI belum menyusun tempat untuk adegan ini. Coba lagi.')
   const shots = readShots(raw.shots, seconds, sets, cast)
   if (!shots.length) throw new Error('AI belum menyusun shot untuk adegan ini. Coba lagi.')
+  settleProps(sets, shots)
   return { ...(raw.style === 'flat' ? { style: 'flat' as const } : {}), title: text(raw.title, 160) || 'Motion kartun 3D', duration: seconds, cast, sets, shots }
 }
 
@@ -1066,7 +1112,7 @@ export function everydayDirection(plan: CartoonPlan): CartoonPlan {
  */
 export const CARTOON_DAILY_RULES = [
   'Everyday look: the app draws every character with a big white round head on a small body with stick legs, so ignore skin. Give each person an outfit for their role (outfit, cloth, clothColor, lanyard) and a distinct hair or hat: spiky or hair for young men, bald with side hair for older men, hijab, bun or longhair for women, security cap for a guard, helmet on a site.',
-  'Places: office for the work floor (cubicles, monitors), lobby for arriving and leaving, meeting for meetings, bossroom when someone is called to the boss or the boss is alone, pantry for coffee breaks and gossip, bedroom for life at home or in a kos (payday, the end of the month, getting ready), parking for arriving by motorbike, the guard and going home. Put a desk or table prop near anyone who works, and give them a hold: phone, laptop, folder, paper or cup.',
+  'Places: office for the work floor (cubicles, monitors), lobby for arriving and leaving, meeting for meetings, bossroom when someone is called to the boss or the boss is alone, pantry for coffee breaks and gossip, bedroom for life at home or in a kos (payday, the end of the month, getting ready), parking only for the car park of an office tower (arriving by motorbike, the guard, going home). A story that is not about office life uses the place it happens in: village for a kampung, a lane or a house front, town for a street of houses and shops, market for stalls; never parking for a lane or a yard. Put a desk or table prop near anyone who works, and give them a hold: phone, laptop, folder, paper or cup.',
   'Camera: like office-life shorts. Mostly closeup and medium at eye level, facing the person (angle -25 to 25), each with move push or hold; a wide or high establishing shot whenever the story enters a new place; over the shoulder for two people talking; a 3 to 4 shot cut rhythm of 1.2 to 2.5 seconds.',
   'Acting is quiet, like real people at work, and follows the narration line by line. The resting face is calm (round eyes, small mouth). Mild feelings carry the story: oh for a small surprise or noticing something, smile_closed or smile when pleased, worried when unsure, tired when bored or worn out, sad when let down, smug when showing off, shy when caught. Change a face only on the word that gives the reason, 1 to 2 changes per person per shot, and hold it. shock, laugh, cry, nervous and pained are for the one peak of the scene: each person uses at most one of them per scene, on the climax word, and goes back to a mild face after it. Listeners react mildly (calm, oh, smile_closed).',
   'Real office life around the lead: the first person in userPeople (or the narrator\'s hero) is the lead in most shots. The place and narration decide the extras: a busy office/lobby/pantry/parking may have 2 to 5 coworkers and 1 or 2 quiet passers-by behind them; a meeting has seated listeners; private or explicitly empty rooms stay empty. Coworkers never stand between the camera and the lead. A named coworker the narration mentions has their own identity, reaction and tag, not an anonymous replacement.',

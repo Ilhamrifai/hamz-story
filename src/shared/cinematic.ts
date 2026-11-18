@@ -223,8 +223,6 @@ export interface StoryPresetInfo {
   rules: string
   /** The 3D plan also gets word cards (name tags, calendars, clocks): this preset tells its story partly in them. */
   cards?: boolean
-  /** Story shape for the script writer, when the preset is chosen before the script exists. */
-  script?: string
   words: RegExp
 }
 
@@ -318,14 +316,37 @@ export const STORY_PRESET_INFO: Record<StoryPreset, StoryPresetInfo> = {
       { name: 'wide cermin', framing: 'wide', move: 'hold', view: 'normal', purpose: 'penutup mengulang gambar pembuka, kini dengan cahaya pagi dan semua orang diam.' }
     ],
     rules: 'Parable preset (a village moral tale told fast): open close behind a character and pull back (dollyOut) to reveal the problem and who stands where: the group on one side of the frame, the lone dissenter on the other, the thing they disagree about between them. This preset replaces the general transition rule, including the slow opening: most changes are plain cuts every 1.5 to 3 seconds; use whip for each new example in a montage of troubles and for a jump in time or place; fade only for a memory. When the narration names a person for the first time, give them a medium or closeup shot with a tag card of their name ("PAK SALIM"). Each escalating cost gets its own short shot, a little bigger than the last; use top for the worst one and for the mechanism of the payoff (a blocked road, water splitting around a rock), so the layout reads at a glance. Arguments are over the shoulder with the disputed thing between the two people. A confession or a doubt is a still closeup in night light. Squeeze waiting into one insert with a calendar or clock card ("HARI 14", "JAM 02.00") and a count into a tag card ("3x"). Hold the climax longest, 4 to 5 seconds. Reactions are held: a still closeup or a row of silent faces, never a moving camera. The last scene repeats the opening shot\'s set, framing and angle in golden light, everyone quiet.',
-    script: 'Parable structure: one thing everybody wants gone and one quiet person who refuses but cannot fully explain why (an elder keeping a promise). Hook: the conflict in one sentence. Then three troubles the thing causes, each bigger than the last, the third a real danger. The group overrules the defender; something delays the plan. Then the turn: the same thing that annoyed everyone saves them, shown with a clear physical cause. End in silence: the group stands before it, the defender does something ordinary, and one ironic question or line that answers the hook and nobody answers. The lesson is shown, never preached.',
     words: w('hikmah|pelajaran hidup|nasihat|wasiat|amanah|pesan (?:almarhum|bapak|ayah|ibu|kakek|nenek)|sesepuh|tetua|sekampung|satu kampung|warga (?:kampung|desa)|rapat desa|kepala desa|perumpamaan|parable|moral of')
   }
 }
 
-/** The story shape a chosen preset adds to the script rules; auto has none, since no script exists to read it from yet. */
-export function cartoonPresetScript(choice: StoryPreset | 'auto' | undefined): string {
-  return choice && choice !== 'auto' ? STORY_PRESET_INFO[choice]?.script ?? '' : ''
+/**
+ * How a Motion kartun story is told, picked in the Idea step like the Hikmah narrative styles. Unset keeps the format's
+ * own rules (a paradox hook, funny escalation, an ironic loop). A style also gives the camera its matching preset when
+ * the camera is on Otomatis, so story and shots agree.
+ */
+export const CARTOON_APPROACHES: { id: string; label: string; hint: string; rule: string; preset?: StoryPreset }[] = [
+  { id: 'parable', label: 'Kisah perumpamaan / hikmah', hint: 'Benda yang dibenci, pembela yang diam, tiga masalah, lalu pembalikan', preset: 'parable',
+    rule: 'Parable structure: one thing everybody wants gone and one quiet person who refuses but cannot fully explain why (an elder keeping a promise). Hook: the conflict in one sentence. Then three troubles the thing causes, each bigger than the last, the third a real danger. The group overrules the defender; something delays the plan. Then the turn: the same thing that annoyed everyone saves them, shown with a clear physical cause. End in silence: the group stands before it, the defender does something ordinary, and one ironic question or line that answers the hook and nobody answers. The lesson is shown, never preached.' },
+  { id: 'mystery', label: 'Misteri dan penasaran', hint: 'Dibuka teka-teki, petunjuk satu per satu, jawaban di akhir', preset: 'mystery',
+    rule: 'Mystery: the first sentence is a puzzle the viewer wants solved (something that should not be possible). Each later beat adds one visible clue; a wrong guess comes first; the real answer lands at about 75 percent and rests on a physical cause; the last line recasts the opening.' },
+  { id: 'touching', label: 'Haru dan menyentuh', hint: 'Kebaikan kecil, pelan, emosinya dari gambar', preset: 'sad',
+    rule: 'Touching: at most one gentle joke. A small kindness or sacrifice the viewer sees in hands and faces; a slower pace with one or two short pauses; the turn reveals what the kindness cost or meant; end on a quiet image, not a moral sentence.' },
+  { id: 'comedy', label: 'Komedi sehari-hari', hint: 'Situasi yang relate makin kacau, ditutup punchline',
+    rule: 'Everyday comedy: a situation every viewer knows (a queue, a group chat, payday, a lazy coworker) escalates over three to five beats, each bigger and funnier; the jokes come from the situation and the faces, never from mocking anyone for who they are; the last line is a punchline that flips the opening.' },
+  { id: 'inspiring', label: 'Perjuangan dan inspirasi', hint: 'Dari diremehkan sampai berhasil, tanpa kebetulan', preset: 'inspiring',
+    rule: 'Inspiring: open on the low point (mocked, broke, failing) in one line; show the effort as concrete repeated tries that each cost something; success comes from the effort and a real fact, never from luck; end on a payoff image that echoes the opening low point.' }
+]
+
+export const cartoonApproach = (id: unknown) => CARTOON_APPROACHES.find((a) => a.id === id)
+
+/**
+ * The story shape added to the cartoon script rules: the chosen narrative style, or the parable's shape when only its
+ * camera preset was chosen (that preset tells a story in a fixed order, so its script has to follow it).
+ */
+export function cartoonScriptShape(cartoon: { approach?: string; camera?: StoryPreset | 'auto' } | undefined): string {
+  const told = cartoonApproach(cartoon?.approach) ?? (cartoon?.camera === 'parable' ? cartoonApproach('parable') : undefined)
+  return told ? `Narrative style chosen by the user (where it differs from the rules above, it wins): ${told.rule}` : ''
 }
 
 /** The preset a story reads as, from the words of its synopsis and narration; the most matches wins. */
@@ -341,8 +362,11 @@ export function detectStoryPreset(text: string): { preset: StoryPreset; cue: str
 }
 
 /** Explained to the user beside the shot list: which preset directs the video and why. */
-export function presetReason(choice: StoryPreset | 'auto' | undefined, text: string): { preset: StoryPreset | null; reason: string } {
+export function presetReason(choice: StoryPreset | 'auto' | undefined, text: string, approach?: string): { preset: StoryPreset | null; reason: string } {
   if (choice && choice !== 'auto') return { preset: choice, reason: 'Dipilih di langkah Ide.' }
+  // The story was written in a chosen narrative style, so its camera follows that style before any single word does.
+  const told = cartoonApproach(approach)
+  if (told?.preset) return { preset: told.preset, reason: `Mengikuti gaya narasi "${told.label}".` }
   const found = detectStoryPreset(text)
   return found ? { preset: found.preset, reason: `Otomatis dari kata "${found.cue}".` } : { preset: null, reason: 'Tidak ada pola cerita yang jelas, jadi kamera mengikuti kata per kalimat.' }
 }
