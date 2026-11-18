@@ -640,6 +640,40 @@ function kick(shot: CartoonShot, t: number): number {
   return out
 }
 
+const blockersByShot = new WeakMap<CartoonShot, ReadonlySet<string>>()
+
+/**
+ * Props still standing between the lens and the faces a shot is about after the camera has done what it can (turning,
+ * lifting): the engine leaves them out of that shot, the way a film crew moves a plant out of a close-up. A sign hanging
+ * in front of a head, or a cart in front of a follow camera, was the most common spoiled frame left. Decided once per
+ * shot from five moments, so nothing pops in or out during it; the subject itself and props the shot animates stay.
+ */
+export function blockingProps(plan: CartoonPlan, shotIndex: number, aspect: number): ReadonlySet<string> {
+  const shot = plan.shots[shotIndex]
+  const known = blockersByShot.get(shot)
+  if (known) return known
+  const out = new Set<string>()
+  blockersByShot.set(shot, out)
+  const props = (plan.sets.find((s) => s.id === shot.set)?.props ?? []).filter((p) => p.id !== shot.subject && !(shot.changes ?? []).some((c) => c.target === p.id))
+  const subjectActor = shot.actors.some((a) => a.id === shot.subject)
+  const subjectProp = !subjectActor && plan.sets.find((s) => s.id === shot.set)?.props.some((p) => p.id === shot.subject)
+  // A shot about a prop keeps the props around it; a shot about nobody in particular keeps every face clear.
+  const faces = subjectProp ? [] : shot.actors.filter((a) => (subjectActor ? a.id === shot.subject : a.id !== shot.over))
+  if (!props.length || !faces.length || ['aerial', 'top', 'extreme'].includes(shot.framing)) return out
+  for (const k of [0, 0.25, 0.5, 0.75, 1]) {
+    const t = shot.start + (shot.end - shot.start) * k - (k === 1 ? 1e-3 : 0)
+    const pose = cameraAt(plan, shotIndex, t, aspect, false)
+    for (const face of faces) {
+      const at = actorAt(face, t), head = headOf(plan, face.id)
+      for (const y of [head, head * 0.72]) {
+        const to: V3 = [at.x, y, at.z]
+        for (const p of props) if (!out.has(p.id) && blocks(p, propBox(p), propChangeAt(shot, p.id, t), pose.pos, to)) out.add(p.id)
+      }
+    }
+  }
+  return out
+}
+
 /** The final camera for a shot at time t, including the glide in from the previous shot. */
 export function cameraAt(plan: CartoonPlan, shotIndex: number, t: number, aspect: number, swing = true): CameraPose {
   const shot = plan.shots[shotIndex]

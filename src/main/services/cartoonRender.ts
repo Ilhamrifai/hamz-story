@@ -10,7 +10,6 @@ import { binPath } from '../paths'
 import { isolateRenderer } from '../isolatedRenderer'
 import { chooseVideoEncoder, cpuVideoEncoder, type VideoEncoder } from '../videoEncoder'
 
-const FPS = 30
 /** Software WebGL can need many seconds for one frame; a real hang still has to end. */
 const FRAME_TIMEOUT_MS = 90_000
 const TOTAL_TIMEOUT_MS = 90 * 60_000
@@ -20,6 +19,8 @@ export interface CartoonRender {
   width: number
   height: number
   output: string
+  /** 60 doubles the frames (and the render time) for smoother motion; the plan is a function of time either way. */
+  fps: 30 | 60
   signal: AbortSignal
   progress: (fraction: number, message: string) => void
 }
@@ -34,11 +35,12 @@ function rendererBase(): { base: string; open: (win: BrowserWindow) => Promise<v
 /** The engine runs in a throwaway offline window: it needs WebGL, but nothing else from the app or the network. */
 export async function renderCartoon(options: CartoonRender): Promise<{ durationMs: number; encoder: string; poster: string }> {
   const { plan, width, height, output, signal, progress } = options
+  const fps = options.fps === 60 ? 60 : 30
   signal.throwIfAborted()
   if (!ffmpegStatic) throw new Error('FFmpeg tidak ditemukan di aplikasi.')
   const ffmpeg = binPath(ffmpegStatic)
-  const frames = Math.ceil(plan.duration * FPS)
-  const durationMs = (frames / FPS) * 1000
+  const frames = Math.ceil(plan.duration * fps)
+  const durationMs = (frames / fps) * 1000
   const { base, open } = rendererBase()
   const privateSession = session.fromPartition(`cartoon-${randomUUID()}`, { cache: false })
   privateSession.setPermissionRequestHandler((_wc, _permission, reply) => reply(false))
@@ -79,7 +81,7 @@ export async function renderCartoon(options: CartoonRender): Promise<{ durationM
   const encode = async (encoder: VideoEncoder): Promise<void> => {
     signal.throwIfAborted()
     const child = spawn(ffmpeg, [
-      '-hide_banner', '-loglevel', 'error', '-y', '-f', 'image2pipe', '-vcodec', 'mjpeg', '-framerate', String(FPS), '-i', 'pipe:0',
+      '-hide_banner', '-loglevel', 'error', '-y', '-f', 'image2pipe', '-vcodec', 'mjpeg', '-framerate', String(fps), '-i', 'pipe:0',
       '-an', ...encoder.args, '-frames:v', String(frames), '-movflags', '+faststart', output
     ], { cwd: dirname(output), windowsHide: true, stdio: ['pipe', 'ignore', 'pipe'] })
     let closed = false
@@ -98,7 +100,7 @@ export async function renderCartoon(options: CartoonRender): Promise<{ durationM
         signal.throwIfAborted()
         if (Date.now() > deadline) throw new Error('Render kartun melewati batas waktu. Coba klip yang lebih pendek.')
         if (closed) throw new Error('Encoder berhenti sebelum render selesai.')
-        const jpeg = await bounded(contents.executeJavaScript(`window.__cartoon.frame(${frame / FPS})`)) as unknown
+        const jpeg = await bounded(contents.executeJavaScript(`window.__cartoon.frame(${frame / fps})`)) as unknown
         if (typeof jpeg !== 'string' || !jpeg.startsWith('data:image/jpeg;base64,')) throw new Error('Frame kartun tidak valid.')
         const bytes = Buffer.from(jpeg.slice(23), 'base64')
         if (frame === 0) {
@@ -124,7 +126,7 @@ export async function renderCartoon(options: CartoonRender): Promise<{ durationM
     progress(0, 'Menyiapkan dunia 3D')
     await bounded(open(win))
     await bounded(contents.executeJavaScript(`window.__cartoon.load(${JSON.stringify(plan)}, ${plan.duration}, ${width}, ${height})`))
-    let encoder = await chooseVideoEncoder(ffmpeg, dirname(output), signal, { w: width, h: height }, FPS)
+    let encoder = await chooseVideoEncoder(ffmpeg, dirname(output), signal, { w: width, h: height }, fps)
     try { await encode(encoder) }
     catch (error) {
       if (signal.aborted || win.isDestroyed() || encoder.codec === 'libx264') throw error

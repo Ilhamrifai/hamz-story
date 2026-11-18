@@ -1304,3 +1304,57 @@ tersimpan, terduplikasi, dan terdeteksi basi tanpa kolom baru.
   sekadar tanda baca, karena sinkron teks tidak bisa mengganti suaranya.
 - Efek narator `tinggi` menaikkan nada (`asetrate` 52344/48000) lalu `atempo` 0,917 mengembalikan durasinya persis. Kecepatan
   bicara tetap diatur `voicePace`, tidak ikut berubah karena efek.
+
+## Render Motion kartun lebih halus: supersampling dan 60 fps, bukan motion blur
+
+Diukur dengan klip 12 detik (1080x1920, kamera mengikuti tokoh berjalan) di laptop pengembang. Render biasa butuh 63 detik.
+
+- **Supersampling selalu aktif saat render** (`renderer/src/cartoon/smooth.ts`, `makeExportEngine`). Dunia 3D dirender
+  1,5x (2x untuk output 1280 ke bawah, maksimal tinggi 2880), lalu diperkecil ke ukuran output. Tepi garis tinta, kabel,
+  dan tiang tidak lagi bergerigi atau "merayap" antarframe. Ukuran piksel di mesin (tebal tinta, lens blur, grain) sudah
+  diskalakan dengan tinggi output, jadi gambarnya tetap sama, hanya lebih halus. Batas tinggi 2880 sesuai radius
+  pencarian shader tinta (`RMAX` 9 untuk `pxScale` 1,5). Biayanya sekitar 1,5x (95 detik). Gaya datar 2D tidak
+  di-supersample karena Canvas 2D sudah antialias. Pratinjau tetap tanpa supersampling supaya real time.
+- **60 fps sebagai pilihan proyek** (`editor.cartoonFps`, chip "Gerak super mulus · 60 fps" di panel Motion kartun).
+  Rencana kartun adalah fungsi waktu, jadi 60 fps cukup mengambil frame dua kali lebih rapat. Hasilnya 217 detik untuk
+  12 detik, frame di antaranya tajam. Dialog ekspor mulai di 60 fps kalau ada klip kartun 60 fps, karena ekspor 30 fps
+  membuang separuh frame-nya.
+- **Motion blur dicoba lalu ditolak**, jangan diulang tanpa cara baru:
+  - Rata-rata 5 render penuh dalam shutter 180° butuh 480 detik (7,6x). Garis tipis (lengan, kancing, mata) tetap
+    tampak sebagai salinan terpisah, karena lengan berayun jauh lebih dari lebar garis di antara sampel.
+  - Jejak dari mesin kedua setengah ukuran yang ditempel di daerah bergerak butuh 173 detik. Tapi seluruh badan ikut
+    buram karena tokoh selalu bergoyang sedikit.
+  - `tajam + (rata-rata − momen pertama)` butuh 200 detik. Hasilnya bayangan ganda dan garis terang di tepi akibat
+    selisih resolusi.
+
+  Gaya bergaris tinta tebal memang lebih cocok tanpa blur per objek. Transisi whip dan snap sudah punya smear sendiri
+  (`motionSmearAt`).
+
+## Motion kartun: properti penghalang disembunyikan, kamera depan untuk tokoh berjalan, properti kontekstual
+
+- **Properti yang menutupi wajah disembunyikan per shot** (`blockingProps` di `renderer/src/cartoon/camera.ts`).
+  Kamera sudah berusaha memutar (`clearTurn`) dan naik (`clearLens`). Tapi kamera ikuti tidak memakai `clearTurn`, dan
+  model kadang menaruh papan atau gerobak tepat di depan kepala. Properti yang masih memotong garis pandang ke kepala
+  atau dada subjek dihilangkan dari shot itu. Keputusan diambil sekali per shot dari lima momen, supaya tidak muncul dan
+  hilang di tengah shot. Mesin membangun properti seperti itu sebagai grup sendiri (`movers`), jadi bisa disembunyikan.
+  Subjek shot dan properti yang dianimasikan shot itu tidak pernah disembunyikan. Pratinjau dan render memakai mesin yang
+  sama.
+- **Front tracking otomatis untuk tokoh yang berjalan** (`directPlan` di `shared/cinematic.ts`). Syaratnya:
+  - subjek shot berjalan minimal 2 m dan lebih dari 1,2 detik di dalam shot;
+  - shot itu belum memakai follow atau over, dan framing-nya full, medium, closeup, atau wide.
+
+  Shot seperti itu mendapat `follow {target, mode: 'front'}`. Ini hanya berlaku saat menyusun adegan. Pilihan kamera
+  manual dan "Otomatis" per shot tidak diubah. Aturan model juga diperbarui:
+  - front tracking jadi pilihan pertama untuk berjalan, menjelaskan sambil bergerak, atau walk and talk;
+  - over-the-shoulder juga dipakai saat shot butuh konteks tempat atau benda di sekitar tokoh.
+- **Properti kontekstual** (`shared/cartoonContext.ts`). Tabel kata narasi menentukan benda yang tersirat dalam cerita,
+  misalnya kurir berarti motor, kardus paket, dan tokohnya memegang paket. Tabel ini dikirim ke model sebagai
+  `propHints` per kalimat. Sesudah model menjawab, `addContextProps` menjadi pengaman:
+  - set yang belum punya benda kuncinya mendapat paling banyak dua benda;
+  - benda ditaruh di belakang atau samping tokoh pertama, menjauhi jalur jalan semua tokoh plus 4 m di depan ujung
+    jalannya, karena di situ kamera depan berdiri;
+  - tidak menambah benda luar ruang di set dalam ruang, dan tidak ada apa-apa di set laut;
+  - subjek yang tangannya kosong mendapat benda bawaannya.
+
+  Hasilnya idempoten, jadi rencana yang sudah lengkap tidak berubah. Benda bawaan baru `parcel` (kotak kardus berlakban
+  dengan label) digambar di depan dada.

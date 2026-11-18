@@ -1,5 +1,6 @@
 import { readCartoonPlan } from '@shared/cartoon'
-import { makeCartoonEngine, type CartoonRenderer } from './engine'
+import type { CartoonRenderer } from './engine'
+import { makeExportEngine } from './smooth'
 
 // Entry point of the hidden export window. It has no preload and no IPC: the main process drives it with
 // executeJavaScript and takes back one JPEG per frame.
@@ -18,7 +19,7 @@ window.__cartoon = {
   load(plan, duration, width, height) {
     engine?.dispose()
     // Validated again here: this window must not trust that its caller checked the plan.
-    engine = makeCartoonEngine(readCartoonPlan(plan, duration), width, height)
+    engine = makeExportEngine(readCartoonPlan(plan, duration), width, height)
     return true
   },
   frame(t) {

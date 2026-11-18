@@ -9,6 +9,19 @@ Cara menaikkan versi ada di [docs/pengembangan.md](docs/pengembangan.md#versi-da
 ## [Belum dirilis]
 
 ### Ditambahkan
+- **Motion kartun lebih rapi komposisinya.**
+  - Properti yang menutupi wajah tokoh (papan, gerobak, tanaman) otomatis disembunyikan di shot itu.
+  - Tokoh yang berjalan otomatis diikuti kamera dari depan (front tracking), supaya wajahnya tetap terlihat.
+  - Over-the-shoulder juga dipakai saat tempat atau benda di sekitar tokoh perlu terlihat.
+  - AI menambahkan benda yang tersirat dari narasi tanpa diminta. Contohnya kurir: motor, tumpukan kardus paket, dan
+    tokoh memegang kotak paket. Kalau AI lupa, aplikasi menaruhnya sendiri di belakang tokoh.
+  - Benda bawaan baru **Kotak paket** di panel pemeran.
+- **Motion kartun lebih halus.**
+  - Tepi gambar 3D selalu dihaluskan saat render: dirender 1,5x lebih besar lalu diperkecil. Garis tinta dan kabel
+    tidak lagi bergerigi. Render sekitar 1,5x lebih lama.
+  - Pilihan baru **"Gerak super mulus · 60 fps"** di panel Motion kartun. Gerakan dirender 60 frame per detik, dengan
+    waktu render sekitar 2x lebih lama.
+  - Dialog ekspor otomatis memilih 60 fps kalau proyek punya klip kartun 60 fps.
 - **Gaya visual "Stickman komik".** Komik 2D datar: garis hitam tebal yang rata, warna rata, dan latar sederhana
   yang rapi, tanpa kesan lukisan atau realistis.
   - Kepala putih bulat dengan alis dan mulut yang ekspresif.

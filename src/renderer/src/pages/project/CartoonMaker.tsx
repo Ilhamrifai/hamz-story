@@ -10,7 +10,7 @@ import { cartoonSoundCues } from '@shared/motionSound'
 import type { AspectRatio, Clip, LlmProvider } from '@shared/types'
 import type { CartoonRenderer } from '../../cartoon/engine'
 import { Select } from '../../components/Select'
-import { Button, Field, Modal, Progress, confirmDialog, inputCls } from '../../components/ui'
+import { Button, Chip, Field, Modal, Progress, confirmDialog, inputCls } from '../../components/ui'
 import { errorText, secLabel } from '../../lib/format'
 import { useElapsed } from '../../lib/progress'
 import { useApp } from '../../store/app'
@@ -208,6 +208,8 @@ export function CartoonMaker({ clipId, shotId = null, open, onClose }: { clipId:
   const render = async (): Promise<void> => {
     setError(null)
     try {
+      // The frame rate is a project setting the render reads from the database.
+      await useProject.getState().flush()
       await window.api.generate.cartoon(clipId, shotId)
       toast('info', 'Motion dirender di komputer ini. Kamu boleh menutup panel ini.')
     } catch (e) {
@@ -299,6 +301,15 @@ export function CartoonMaker({ clipId, shotId = null, open, onClose }: { clipId:
             <Progress value={job?.progress ?? 0} />
           </div>}
           {!running && job?.provider === 'animation' && job.status === 'failed' && <p className="rounded-lg bg-bad-soft px-3 py-2 text-sm text-bad-ink">{job.error}</p>}
+          {project && <div className="flex flex-wrap items-center gap-2">
+            <Chip className="h-7 px-2.5 text-[12px]" on={project.editor.cartoonFps === 60} disabled={running}
+              onClick={() => useProject.getState().updateEditor({ cartoonFps: project.editor.cartoonFps === 60 ? undefined : 60 })}>
+              Gerak super mulus · 60 fps
+            </Chip>
+            <span className="text-xs text-muted">{project.editor.cartoonFps === 60
+              ? 'Render 2x lebih lama. Ekspor video akhir di 60 fps supaya kehalusannya terasa.'
+              : 'Bawaan 30 fps. Tepi gambar selalu dihaluskan saat render.'}</span>
+          </div>}
           <p className="text-xs leading-relaxed text-muted">
             Buat suara narasi dulu supaya gerakan jatuh tepat pada kata. Menyusun adegan memakai kuota model AI; merender tidak. Maksimal {CARTOON_MAX_SECONDS} detik per klip, dan render butuh kartu grafis yang lumayan.
           </p>

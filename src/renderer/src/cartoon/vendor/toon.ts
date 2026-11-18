@@ -637,11 +637,11 @@ export type Arms = [P2[], P2[]];
 /** held prop; for the hammer the number is the strike 0 (raised) .. 1 (struck); for the saw the stroke -1 (back) .. 1 (pushed) */
 export type Prop = null | "icecream" | "shako" | ["hammer", number] | ["saw", number];
 /** Bang Story: something carried. Hanging things go in the left hand, so the right stays free to point or wave. */
-export type Carry = "cane" | "moneybag" | "suitcase" | "lantern" | "paper" | "cup" | "phone" | "laptop" | "folder" | "envelope" | "documents" | "clipboard" | "briefcase" | "tumbler" | "lunchbox";
+export type Carry = "cane" | "moneybag" | "suitcase" | "lantern" | "paper" | "cup" | "phone" | "laptop" | "folder" | "envelope" | "documents" | "clipboard" | "briefcase" | "tumbler" | "lunchbox" | "parcel";
 /** Held in front of the chest by the right hand (or both), instead of hanging at the side. */
-const CHEST_CARRY = new Set<Carry>(["paper", "cup", "phone", "laptop", "folder", "envelope", "documents", "clipboard", "tumbler"]);
+const CHEST_CARRY = new Set<Carry>(["paper", "cup", "phone", "laptop", "folder", "envelope", "documents", "clipboard", "tumbler", "parcel"]);
 /** The flat things held up in front of the chest, drawn by chestThing. */
-const CHEST_THINGS = new Set<Carry>(["phone", "laptop", "folder", "envelope", "documents", "clipboard", "tumbler"]);
+const CHEST_THINGS = new Set<Carry>(["phone", "laptop", "folder", "envelope", "documents", "clipboard", "tumbler", "parcel"]);
 
 const BUILD: Record<Build, { a: number; torso: number; legs: number; tw: number }> = {
   adult: { a: 118, torso: 1.1, legs: 1.4, tw: 0.8 },
@@ -810,6 +810,13 @@ const chestThing = (p: Pen, kind: Carry, hx: number, hy: number, u: number) => {
     p.poly([[hx - 22 * u, hy - 36 * u], [hx + 10 * u, hy - 36 * u], [hx + 10 * u, hy + 2 * u], [hx - 22 * u, hy + 2 * u]], "#fbf8f2", 1.2 * u);
     p.poly(rrect(hx - 12 * u, hy - 46 * u, hx, hy - 38 * u, 2 * u), "#8d949c", 1.4 * u);
     for (let i = 0; i < 4; i++) p.stroke([[hx - 18 * u, hy - 28 * u + i * 7 * u], [hx + 6 * u, hy - 28 * u + i * 7 * u]], 1.3 * u, "#8a8478");
+  } else if (kind === "parcel") {
+    // A courier's cardboard box held in front: brown sides, a tape strip over the lid and a white shipping label.
+    p.poly([[hx - 30 * u, hy - 34 * u], [hx + 20 * u, hy - 34 * u], [hx + 20 * u, hy + 8 * u], [hx - 30 * u, hy + 8 * u]], "#c8955a", 2 * u);
+    p.poly([[hx - 30 * u, hy - 34 * u], [hx + 20 * u, hy - 34 * u], [hx + 14 * u, hy - 42 * u], [hx - 24 * u, hy - 42 * u]], "#d9aa70", 1.8 * u);
+    p.poly([[hx - 8 * u, hy - 42 * u], [hx - 2 * u, hy - 42 * u], [hx, hy - 34 * u], [hx, hy + 8 * u], [hx - 6 * u, hy + 8 * u], [hx - 6 * u, hy - 34 * u]], "#e8cf9a", 0);
+    p.poly(rrect(hx + 2 * u, hy - 14 * u, hx + 16 * u, hy - 2 * u, 1.5 * u), "#fbf8f2", 1.2 * u);
+    p.stroke([[hx + 5 * u, hy - 10 * u], [hx + 13 * u, hy - 10 * u]], 1.2 * u, "#8a8478");
   } else if (kind === "tumbler") {
     p.poly(rrect(hx - 8 * u, hy - 38 * u, hx + 8 * u, hy + 4 * u, 4 * u), "#3a78c9", 1.8 * u);
     p.poly(rrect(hx - 8.5 * u, hy - 44 * u, hx + 8.5 * u, hy - 36 * u, 2.5 * u), "#2a2c33", 1.4 * u);

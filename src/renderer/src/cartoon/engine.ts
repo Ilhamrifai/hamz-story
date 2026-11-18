@@ -7,7 +7,7 @@ import * as THREE from 'three'
 import { BlendFunction, BloomEffect, EffectComposer, EffectPass, RenderPass, ToneMappingEffect, ToneMappingMode } from 'postprocessing'
 import { propChangeAt, type CartoonLight, type CartoonPlan, type CartoonShot } from '@shared/cartoon'
 import { Stage } from './actors'
-import { CAMERA_NEAR, blurOf, cameraAt, cameraPaths, flashAt, layersAt, motionSmearAt } from './camera'
+import { CAMERA_NEAR, blockingProps, blurOf, cameraAt, cameraPaths, flashAt, layersAt, motionSmearAt } from './camera'
 import { CinematicLayer, drawCallouts } from './cinematic'
 import { buildSet, makeStars, type BuiltSet } from './sets'
 import { GRADES, GRADE_STRENGTH, GradeEffect, gradeFor } from './vendor/grade'
@@ -148,7 +148,8 @@ export class CartoonEngine {
     }
 
     plan.sets.forEach((set, i) => {
-      const moving = new Set(plan.shots.filter((s) => s.set === set.id).flatMap((s) => (s.changes ?? []).map((c) => c.target)))
+      // Props a shot animates, and props some shot has to leave out because they would cover a face, get groups of their own.
+      const moving = new Set(plan.shots.flatMap((s, index) => (s.set === set.id ? [...(s.changes ?? []).map((c) => c.target), ...blockingProps(plan, index, this.aspect)] : [])))
       // Only props a shot cuts, pulls apart or turns to glass are built part by part; the rest stay merged and cheap.
       const featured = new Set(plan.shots.filter((s) => s.set === set.id && (s.view ?? 'normal') !== 'normal').map((s) => s.subject))
       // The plan's own scenery seed (per project and place) when it has one; plans made before it keep their streets.
@@ -198,7 +199,9 @@ export class CartoonEngine {
     const shot = this.plan.shots[index]
     const built = this.sets.get(shot.set)!
     for (const set of this.sets.values()) set.root.visible = set === built
+    const blocking = blockingProps(this.plan, index, this.aspect)
     for (const [target, group] of built.movers) {
+      group.visible = !blocking.has(target)
       const c = propChangeAt(shot, target, t)
       group.scale.set(c.scale, c.scale * c.height, c.scale)
       group.position.set((group.userData.baseX ?? 0) + c.x, (group.userData.baseY ?? 0) + c.lift, (group.userData.baseZ ?? 0) + c.z)

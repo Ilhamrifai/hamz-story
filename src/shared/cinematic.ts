@@ -375,10 +375,20 @@ const angleGap = (a: number, b: number): number => { const d = Math.abs(((a - b)
  * Film grammar the model keeps breaking, fixed after it answers: two shots in a row of the same subject from the same
  * size and side are a jump cut, so the second steps 35 degrees round (alternating sides, staying on the same side of
  * the action); a third identical static shot in a row gets a slow push, since a story told in one locked medium shot was
- * the clearest sign of a machine-made scene.
+ * the clearest sign of a machine-made scene. A person walking a real distance in a shot that does not already ride with
+ * them gets a front tracking camera (ahead of them, looking back at their face), so a walk reads as a journey and the
+ * face stays in view instead of crossing a static frame.
  */
 export function directPlan(plan: CartoonPlan): CartoonPlan {
   const shots = plan.shots.map((s) => ({ ...s }))
+  for (const s of shots) {
+    const walker = s.actors.find((a) => a.id === s.subject && (a.mode === 'walk' || a.mode === 'march'))
+    if (!walker || s.follow || s.over || (s.view ?? 'normal') !== 'normal' || !['full', 'medium', 'closeup', 'wide'].includes(s.framing)) continue
+    const inShot = Math.min(s.end, walker.moveEnd) - Math.max(s.start, walker.moveStart)
+    if (Math.hypot(walker.toX - walker.x, walker.toZ - walker.z) < 2 || inShot < 1.2) continue
+    s.follow = { target: walker.id, mode: 'front' }
+    s.reason = `${s.reason ? `${s.reason} ` : ''}Tokoh berjalan, jadi kamera mengikuti dari depan.`.trim()
+  }
   for (let i = 1; i < shots.length; i++) {
     const a = shots[i - 1], b = shots[i]
     const same = a.set === b.set && a.subject === b.subject && a.framing === b.framing && (a.over || '') === (b.over || '') && (a.view ?? 'normal') === (b.view ?? 'normal')

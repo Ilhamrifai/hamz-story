@@ -56,7 +56,7 @@ export const CARTOON_ACTION_LABELS: Record<(typeof CARTOON_ACTIONS)[number], str
 }
 export const CARTOON_MAX_TILT = 15
 /** Something a character carries; the engine draws it in their hand. */
-export const CARTOON_HOLDS = ['none', 'cane', 'moneybag', 'suitcase', 'lantern', 'paper', 'cup', 'phone', 'laptop', 'folder', 'envelope', 'documents', 'clipboard', 'briefcase', 'tumbler', 'lunchbox'] as const
+export const CARTOON_HOLDS = ['none', 'cane', 'moneybag', 'suitcase', 'lantern', 'paper', 'cup', 'phone', 'laptop', 'folder', 'envelope', 'documents', 'clipboard', 'briefcase', 'tumbler', 'lunchbox', 'parcel'] as const
 /** Frames of glasses and shapes of moustache; round and thick are what every cast had before the styles existed. */
 export const CARTOON_GLASSES = ['round', 'square', 'sun', 'thick'] as const
 export const CARTOON_MOUSTACHES = ['thick', 'thin', 'curl', 'walrus'] as const

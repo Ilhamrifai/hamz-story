@@ -44,10 +44,10 @@ const BUILD_LABEL: Record<CartoonBuild, string> = { adult: 'Badan sedang', stout
 /** Things a person can keep in hand in every shot; work things first, since that is what the everyday look is about. */
 const HOLD_LABEL: Record<CartoonHold, string> = {
   none: 'Tidak membawa apa-apa', envelope: 'Amplop cokelat', documents: 'Tumpukan berkas', folder: 'Map', clipboard: 'Papan klip', paper: 'Selembar kertas',
-  laptop: 'Laptop', phone: 'HP', briefcase: 'Tas kerja', suitcase: 'Koper', cup: 'Gelas kopi', tumbler: 'Tumbler', lunchbox: 'Kotak bekal',
+  laptop: 'Laptop', phone: 'HP', briefcase: 'Tas kerja', suitcase: 'Koper', cup: 'Gelas kopi', tumbler: 'Tumbler', lunchbox: 'Kotak bekal', parcel: 'Kotak paket',
   moneybag: 'Kantong uang', cane: 'Tongkat', lantern: 'Lentera'
 }
-const HOLD_ORDER: CartoonHold[] = ['none', 'envelope', 'documents', 'folder', 'clipboard', 'paper', 'laptop', 'phone', 'briefcase', 'tumbler', 'cup', 'lunchbox', 'suitcase', 'moneybag', 'cane', 'lantern']
+const HOLD_ORDER: CartoonHold[] = ['none', 'envelope', 'documents', 'folder', 'clipboard', 'paper', 'laptop', 'phone', 'briefcase', 'tumbler', 'cup', 'lunchbox', 'parcel', 'suitcase', 'moneybag', 'cane', 'lantern']
 const GLASSES_LABEL: Record<CartoonGlasses, string> = { round: 'Kacamata bulat', square: 'Kacamata kotak', sun: 'Kacamata hitam', thick: 'Kacamata tebal' }
 const MOUSTACHE_LABEL: Record<CartoonMoustache, string> = { thick: 'Kumis tebal', thin: 'Kumis tipis', curl: 'Kumis lengkung', walrus: 'Kumis lebat' }
 const HAIRLIKE = new Set<CartoonHat>(['hair', 'spiky', 'longhair', 'bun', 'bald'])

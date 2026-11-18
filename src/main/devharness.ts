@@ -308,11 +308,12 @@ export function attachDevHarness(win: BrowserWindow): void {
         if (step.main === 'cartoon' && demoId && step.file) {
           const clipId = getBundle(demoId).clips[step.clip ?? 0].id
           saveCartoonDraft(clipId, JSON.parse(readFileSync(step.file, 'utf8')))
+          const started = Date.now()
           generateCartoon(clipId)
           for (let n = 0; n < 7200 && activeJobFor({ clipId, shotId: null }, 'video'); n++) await new Promise((r) => setTimeout(r, 1000))
           const done = getBundle(demoId).jobs.filter((j) => j.clipId === clipId).at(-1)
           const asset = getBundle(demoId).assets.find((a) => a.id === getBundle(demoId!).clips[step.clip ?? 0].videoAssetId)
-          if (log) appendFileSync(log, `[harness] cartoon ${done?.status ?? '?'} ${done?.error ?? ''} ${asset ? assetAbsPath(demoId, asset.localPath!) : ''}\n`)
+          if (log) appendFileSync(log, `[harness] cartoon ${done?.status ?? '?'} ${Date.now() - started}ms ${done?.error ?? ''} ${asset ? assetAbsPath(demoId, asset.localPath!) : ''}\n`)
         }
         if (step.main === 'overlays' && demoId) addDemoOverlays(demoId)
         if (step.main === 'editor' && demoId && step.patch) patchEditor(demoId, step.patch)

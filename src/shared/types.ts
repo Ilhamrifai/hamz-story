@@ -242,6 +242,8 @@ export interface EditorSettings {
    * shared/layouts.ts). Unset keeps every picture free of text.
    */
   creativeVisuals?: boolean
+  /** Motion kartun renders at 60 frames per second (smoother motion, twice the render time); unset is 30. */
+  cartoonFps?: 60
 }
 
 export interface MusicPrompt {
