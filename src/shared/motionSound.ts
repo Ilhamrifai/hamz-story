@@ -1,4 +1,4 @@
-import { CARTOON_WHIP_OUT_SEC, type CartoonPlan } from './cartoon'
+import { CARTOON_WHIP_OUT_SEC, lightningStrikes, type CartoonPlan } from './cartoon'
 import { toolBeats } from './cartoonActing'
 import { actorFootsteps, performanceSegments } from './cartoonPerformance'
 import type { MotionKey, MotionLayer, MotionProperty, MotionScene } from './motionScene'
@@ -125,6 +125,8 @@ export function cartoonSoundCues(plan: CartoonPlan): MotionSoundCue[] {
       && shot.crowds.some((c) => c.count > 0 && (c.mode === 'march' || c.mode === 'walk')))
       for (let n = Math.ceil(shot.start / STEP_SEC); n * STEP_SEC < shot.end; n++) add(n % 2 ? 'step2' : 'step1', n * STEP_SEC)
   })
+  // Thunder follows each strike by a moment, as it does from a storm close by (it needs a thunder file in the library).
+  for (const at of lightningStrikes(plan)) add('thunder', at + 0.25)
   return numberCues(events, plan.duration)
 }
 

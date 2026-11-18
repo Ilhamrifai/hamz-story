@@ -19,7 +19,8 @@ export const CARTOON_INDOOR: readonly CartoonSetting[] = ['room', 'office', 'lob
  * european is the look every plan had before regions existed.
  */
 export const CARTOON_REGIONS = ['european', 'nusantara', 'middleeast', 'eastasia', 'modern'] as const
-export const CARTOON_WEATHERS = ['clear', 'cloudy', 'mist', 'rain'] as const
+/** storm is rain with lightning flashes and thunder, for the night a story turns on. */
+export const CARTOON_WEATHERS = ['clear', 'cloudy', 'mist', 'rain', 'storm'] as const
 /** Extra things scattered along the edges of a set, on top of what its region always has. */
 export const CARTOON_DRESSING = ['stalls', 'palms', 'banana', 'poles', 'motorbikes', 'bicycles', 'lanterns', 'flags', 'benches', 'pots', 'carts'] as const
 export const CARTOON_LIGHTS = ['day', 'golden', 'night'] as const
@@ -938,6 +939,14 @@ export const CARTOON_FLAT_PLAN_SCHEMA = object({
   shots: arrayOf(object({ ...SHOT_PROPS, cards: CARTOON_CARD_SCHEMA, backdrop: enumOf(CARTOON_BACKDROPS) }))
 })
 
+/** A 3D look whose story preset tells part of the story in word cards (the parable preset): the 3D schema plus cards. */
+export const CARTOON_CARD_PLAN_SCHEMA = object({
+  title: STRING,
+  cast: arrayOf(CHARACTER_SCHEMA),
+  sets: SETS_SCHEMA,
+  shots: arrayOf(object({ ...SHOT_PROPS, cards: CARTOON_CARD_SCHEMA }))
+})
+
 /**
  * The flat look's camera rules, applied after the model: a flat stage is always seen straight on, so a turned, rolled
  * or over-the-shoulder camera from a 3D habit would only push people off the painted ground. Marks the plan flat.
@@ -960,7 +969,7 @@ export const CARTOON_FLAT_PROPS = ['motorbike', 'bicycle', 'car', 'table', 'desk
 export const CARTOON_FLAT_RULES = [
   'Flat 2D look: the scene is painted like a flat vector explainer cartoon and seen from the front, like a theatre stage. The camera always faces the stage straight on: angle 0, roll 0, over empty, never pov, aerial, top, orbit or crane; framing is wide, full, medium, closeup or extreme (the face), and move is hold, push, dollyIn, dollyOut or track (a sideways pan following a walker).',
   'Staging: everyone stands on one ground line. x is left (-) to right (+), from -4 to 4; z is depth from -1.5 (back) to 1 (front, slightly bigger). Two people talking stand 1.6 to 2.6 m apart and face each other (facing 90 is toward +x, -90 toward -x); a walker goes left or right with toX. The lead is the subject of most shots.',
-  'Every place is alive: sets can carry dressing (flags, lanterns, palms, banana, poles, motorbikes, bicycles, benches, pots, stalls, carts) that the painter draws swaying and lit, and weather (cloudy, mist, rain) that greys the sky; use them when the narration sets a mood (a festival gets flags and lanterns, a sad turn gets cloud or rain).',
+  'Every place is alive: sets can carry dressing (flags, lanterns, palms, banana, poles, motorbikes, bicycles, benches, pots, stalls, carts) that the painter draws swaying and lit, and weather (cloudy, mist, rain, storm with lightning) that greys the sky; use them when the narration sets a mood (a festival gets flags and lanterns, a sad turn gets cloud or rain).',
   'Places are painted backdrops: countryside is rice fields under mountains (a farmer, a village story), village and town a lane of houses with palm trees and a road, market stalls, city towers, room or bedroom a dark room with a hanging lamp, office a light office wall, seaside, forest. Keep the same set for a run of shots and change place only when the story moves.',
   `Props are few, because the place is painted: only ${CARTOON_FLAT_PROPS.join(', ')}; put them on the ground line beside people (a motorbike the story is about, a table, a sign with a short word).`,
   'backdrop switches a shot to a plain stage: spotlight (black stage with one cone of light on the subject: a decision, a wish, a big number, a time jump), board (a green chalkboard for counting, money, plans and charts: the lead stands small at one side and cards fill the board), paper (a plain warm page for sticky notes and comparisons). Use scene for everything else. About one shot in four uses one of these.',
@@ -1078,3 +1087,32 @@ export const CARTOON_SCRIPT_RULES = [
 
 /** About this many seconds per scene: long enough for several shots, short enough to render and fix one at a time. */
 export const CARTOON_SCENE_SEC = 10
+
+/** Places with no sky to light up. */
+const NO_LIGHTNING: readonly CartoonSetting[] = ['underwater', 'space']
+
+/**
+ * When lightning strikes in a storm: a fixed rhythm per shot (first strike soon after the cut, then every 2.6 to 3.6 s)
+ * so the 3D and flat pictures and the thunder cue all read the same moments. Rooms get it too, through their windows.
+ */
+export function lightningStrikes(plan: CartoonPlan): number[] {
+  const strikes: number[] = []
+  plan.shots.forEach((shot, i) => {
+    const set = plan.sets.find((s) => s.id === shot.set)
+    if (set?.weather !== 'storm' || NO_LIGHTNING.includes(set.setting)) return
+    const jitter = (n: number): number => { const v = Math.sin((i + 1) * 12.9898 + n * 78.233) * 43758.5453; return v - Math.floor(v) }
+    for (let t = shot.start + 0.3 + jitter(0) * 0.6, n = 1; t < shot.end - 0.3; t += 2.6 + jitter(n) * 1, n++) strikes.push(t)
+  })
+  return strikes
+}
+
+/** Brightness of the lightning at time t, 0 to 1: a bright flash, a dip, a second flash, then a fade. */
+export function lightningAt(plan: CartoonPlan, t: number): number {
+  let best = 0
+  for (const at of lightningStrikes(plan)) {
+    const dt = t - at
+    if (dt < 0 || dt >= 0.55) continue
+    best = Math.max(best, dt < 0.06 ? 1 : dt < 0.12 ? 0.25 : dt < 0.2 ? 0.85 : 0.85 * Math.pow(1 - (dt - 0.2) / 0.35, 2))
+  }
+  return best
+}

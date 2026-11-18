@@ -1,8 +1,8 @@
 import { vesselPointAt } from '@shared/cartoonTow'
 import { isDetailedVessel, VESSEL_SIZE } from '@shared/cartoonVessels'
-import { CARTOON_WHIP_IN_SEC, CARTOON_WHIP_OUT_SEC, cartoonPropBox, propChangeAt, type CartoonActor, type CartoonFraming, type CartoonPlan, type CartoonProp, type CartoonShot } from '@shared/cartoon'
+import { CARTOON_WHIP_IN_SEC, CARTOON_WHIP_OUT_SEC, cartoonPropBox, propChangeAt, type CartoonActor, type CartoonBuild, type CartoonFraming, type CartoonPlan, type CartoonProp, type CartoonShot } from '@shared/cartoon'
 import { partsOf } from './sets'
-import { actorMotionAt } from '@shared/cartoonPerformance'
+import { actorMotionAt, modeAt } from '@shared/cartoonPerformance'
 
 export const CARTOON_FPS = 30
 
@@ -245,6 +245,15 @@ function headOf(plan: CartoonPlan, id: string): number {
   return build === 'kid' ? HEAD_Y * 0.78 : build === 'tall' ? HEAD_Y * 1.06 : HEAD_Y
 }
 
+/** How far the head drops when a person sits (vendor/toon.ts folds the legs under the torso), per build, in metres. */
+const SIT_DROP: Record<CartoonBuild, number> = { adult: 0.59, stout: 0.56, slim: 0.6, tall: 0.7, kid: 0.34 }
+
+/** Head height at time t: a seated person's face is about 0.6 m lower, so a close-up on them aims there, not at the air. */
+function headAt(plan: CartoonPlan, actor: CartoonActor, t: number): number {
+  const build = plan.cast.find((c) => c.id === actor.id)?.build ?? 'adult'
+  return headOf(plan, actor.id) - (modeAt(actor, t) === 'sit' ? SIT_DROP[build] : 0)
+}
+
 /** Does the line from the lens to a point pass through a standing person (a flat card, about 0.6 m across)? */
 function personBlocks(at: { x: number; z: number }, tall: number, from: V3, to: V3): boolean {
   for (let k = 1; k < 24; k++) {
@@ -287,11 +296,11 @@ function clearTurn(plan: CartoonPlan, shot: CartoonShot, aspect: number): number
           if (near < 1.7 && (dx * fx + dz * fz) / fl > -0.8 * near) hidden += 2
         }
         for (const face of faces) {
-          const at = actorAt(face, t), head = headOf(plan, face.id)
+          const at = actorAt(face, t), head = headAt(plan, face, t)
           for (const y of [head, head * 0.72]) {
             const to: V3 = [at.x, y, at.z]
             if (props.some((p) => p.id !== shot.subject && blocks(p, propBox(p), propChangeAt(shot, p.id, t), pose.pos, to))) hidden++
-            else if (shot.actors.some((o) => o !== face && personBlocks(actorAt(o, t), headOf(plan, o.id) + 0.25, pose.pos, to))) hidden++
+            else if (shot.actors.some((o) => o !== face && personBlocks(actorAt(o, t), headAt(plan, o, t) + 0.25, pose.pos, to))) hidden++
           }
         }
       }
@@ -329,7 +338,8 @@ function baseCamera(plan: CartoonPlan, shot: CartoonShot, t: number, aspect: num
   if (spot) { view = Math.max(0.3, spot.size * 1.8); lookY = spot.y; subject.x = spot.x; subject.z = spot.z }
   else if (subject.prop && shot.framing === 'macro') { view = Math.max(0.3, size * 0.18); lookY = (subject.base ?? 0) + subject.height * 0.3 }
   // An extreme close-up of a person is their eyes and mouth, not their knees.
-  const faceOf = !subject.prop && shot.actors.some((x) => x.id === shot.subject) ? headOf(plan, shot.subject) : 0
+  const subjectActor = subject.prop ? undefined : shot.actors.find((x) => x.id === shot.subject)
+  const faceOf = subjectActor ? headAt(plan, subjectActor, t) : 0
   if (faceOf && shot.framing === 'macro') { view = 0.75; lookY = faceOf }
   if (faceOf && shot.framing === 'closeup') lookY = faceOf * (frame.lookY / HEAD_Y)
   if (subject.prop && shot.framing === 'closeup' && size > 4) { view = Math.max(frame.view, size * 0.38); lookY = (subject.base ?? 0) + subject.height * 0.35 }
@@ -476,7 +486,7 @@ function followCamera(plan: CartoonPlan, shot: CartoonShot, t: number, aspect: n
   // Right of the person as seen from behind them; a negative plan angle rides on their left instead.
   const side = shot.angle < 0 ? -1 : 1
   const rx = -hz * side, rz = hx * side
-  const head = headOf(plan, actor.id)
+  const head = headAt(plan, actor, t)
   const close = shot.framing === 'closeup' || shot.framing === 'macro'
   const view = shot.framing === 'macro' ? 0.75 : frame.view
   const lookY = close ? head * (frame.lookY / HEAD_Y) : shot.framing === 'wide' || shot.framing === 'extreme' || shot.framing === 'aerial' ? Math.min(frame.lookY, 1.6) : frame.lookY
@@ -516,7 +526,7 @@ function followCamera(plan: CartoonPlan, shot: CartoonShot, t: number, aspect: n
  * with the slight breathing sway of a hand-held camera so it reads as someone's view and not a tripod.
  */
 function pointOfView(plan: CartoonPlan, shot: CartoonShot, viewer: CartoonActor, subject: { x: number; z: number }, view: number, lookY: number, t: number): CameraPose {
-  const eye = actorAt(viewer, t), height = headOf(plan, viewer.id) + 0.08
+  const eye = actorAt(viewer, t), height = headAt(plan, viewer, t) + 0.08
   const dx = subject.x - eye.x, dz = subject.z - eye.z, len = Math.hypot(dx, dz) || 1
   const fov = Math.max(24, Math.min(62, (2 * Math.atan(view / (2 * Math.max(1, len))) * 180) / Math.PI))
   const push = shot.move === 'push' || shot.move === 'dollyIn' ? glide((t - shot.start) / Math.max(0.1, shot.end - shot.start)) * Math.min(0.8, len * 0.25) : 0
@@ -664,7 +674,7 @@ export function blockingProps(plan: CartoonPlan, shotIndex: number, aspect: numb
     const t = shot.start + (shot.end - shot.start) * k - (k === 1 ? 1e-3 : 0)
     const pose = cameraAt(plan, shotIndex, t, aspect, false)
     for (const face of faces) {
-      const at = actorAt(face, t), head = headOf(plan, face.id)
+      const at = actorAt(face, t), head = headAt(plan, face, t)
       for (const y of [head, head * 0.72]) {
         const to: V3 = [at.x, y, at.z]
         for (const p of props) if (!out.has(p.id) && blocks(p, propBox(p), propChangeAt(shot, p.id, t), pose.pos, to)) out.add(p.id)
@@ -723,6 +733,20 @@ export function flashAt(plan: CartoonPlan, t: number): number {
     if (s.transition === 'flash' && k >= 0 && k < steps.length) return steps[k]
   }
   return 0
+}
+
+/**
+ * Lightning lights the picture rather than covering it: a screen blend in cold white lifts the dark parts most, so
+ * a night storm flashes into view and a bright frame barely changes. lightningAt gives the strength.
+ */
+export function drawLightning(c: CanvasRenderingContext2D, strength: number, width: number, height: number): void {
+  if (strength <= 0) return
+  c.save()
+  c.globalCompositeOperation = 'screen'
+  c.globalAlpha = 0.45 * strength
+  c.fillStyle = '#dfe8ff'
+  c.fillRect(0, 0, width, height)
+  c.restore()
 }
 
 /** Every lens position of a set, so scenery standing in front of one can be left out when the set is built. */

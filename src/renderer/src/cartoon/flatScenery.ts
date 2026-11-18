@@ -472,7 +472,7 @@ export function paintFlatDressing(g: G, v: FlatView, setting: CartoonSetting, dr
  */
 export function paintFlatLife(g: G, v: FlatView, setting: CartoonSetting, backdrop: CartoonBackdrop, weather: string): void {
   const s = S(v)
-  if (backdrop === 'scene' && isOutdoor(setting) && v.light !== 'night' && weather !== 'rain') {
+  if (backdrop === 'scene' && isOutdoor(setting) && v.light !== 'night' && weather !== 'rain' && weather !== 'storm') {
     g.strokeStyle = 'rgba(40,40,50,0.7)'; g.lineWidth = Math.max(1, s * 0.02); g.lineCap = 'round'
     for (let i = 0; i < 3; i++) {
       const span = 14, x = ((v.t * (0.9 + i * 0.25) + rnd(v.seed, i + 800) * span) % span) - span / 2
@@ -498,15 +498,15 @@ export function flatWeatherBack(g: G, v: FlatView, setting: CartoonSetting, back
   if (backdrop !== 'scene' || !isOutdoor(setting) || weather === 'clear') return
   const horizon = Y(v, HORIZON)
   if (weather === 'mist') { g.fillStyle = 'rgba(236,240,244,0.45)'; g.fillRect(0, 0, v.w, v.h); return }
-  g.fillStyle = weather === 'rain' ? 'rgba(90,100,120,0.42)' : 'rgba(150,158,172,0.35)'
+  g.fillStyle = weather === 'storm' ? 'rgba(55,62,80,0.58)' : weather === 'rain' ? 'rgba(90,100,120,0.42)' : 'rgba(150,158,172,0.35)'
   g.fillRect(0, 0, v.w, Math.max(0, horizon))
-  g.fillStyle = weather === 'rain' ? 'rgba(40,50,70,0.18)' : 'rgba(80,90,110,0.08)'
+  g.fillStyle = weather === 'storm' ? 'rgba(30,36,55,0.28)' : weather === 'rain' ? 'rgba(40,50,70,0.18)' : 'rgba(80,90,110,0.08)'
   g.fillRect(0, Math.max(0, horizon), v.w, v.h)
 }
 
 /** Rain streaks over everything, people included, as rain falls in front of them too. */
 export function flatWeatherFront(g: G, v: FlatView, setting: CartoonSetting, backdrop: CartoonBackdrop, weather: string): void {
-  if (backdrop !== 'scene' || !isOutdoor(setting) || weather !== 'rain') return
+  if (backdrop !== 'scene' || !isOutdoor(setting) || (weather !== 'rain' && weather !== 'storm')) return
   const s = S(v)
   g.strokeStyle = 'rgba(220,230,240,0.55)'; g.lineWidth = Math.max(1, s * 0.012)
   g.beginPath()

@@ -201,7 +201,7 @@ export function recommendCamera(text: string, order: 'first' | 'middle' | 'last'
  * a high angle to a crane up. The steps are what the model is told and what Otomatis falls back to; words in a line
  * can still take their own camera.
  */
-export const STORY_PRESETS = ['mystery', 'howItWorks', 'sad', 'inspiring', 'action', 'history', 'horror'] as const
+export const STORY_PRESETS = ['mystery', 'howItWorks', 'sad', 'inspiring', 'action', 'history', 'horror', 'parable'] as const
 export type StoryPreset = (typeof STORY_PRESETS)[number]
 
 export interface PresetStep extends CameraChoice {
@@ -221,6 +221,10 @@ export interface StoryPresetInfo {
   explains: boolean
   /** Direction for the planning model, in English like the rest of its rules. */
   rules: string
+  /** The 3D plan also gets word cards (name tags, calendars, clocks): this preset tells its story partly in them. */
+  cards?: boolean
+  /** Story shape for the script writer, when the preset is chosen before the script exists. */
+  script?: string
   words: RegExp
 }
 
@@ -301,7 +305,27 @@ export const STORY_PRESET_INFO: Record<StoryPreset, StoryPresetInfo> = {
     ],
     rules: 'Horror / suspense preset: start through a character\'s eyes (framing pov, over set to that character), tilt the frame (roll 6 to 8) when things feel wrong, creep in slowly on a tense face, and swing onto the source of the fear with a reveal on its word. Night or golden light, slow moves; keep the scary thing off screen until the reveal. Nothing gory.',
     words: w('hantu|seram|angker|horor|mencekam|menakutkan|teror|kuburan|ghost|haunted|creepy|horror|scary')
+  },
+  // Measured from a village parable Short (80 s, 32 shots, average 2.5 s): hard cuts with whips between the examples of
+  // trouble, top shots wherever a layout explains the story, word cards for names and waiting, and an ending that repeats
+  // the opening picture. See docs/keputusan-teknis.md.
+  parable: {
+    label: 'Kisah hikmah / kampung', hint: 'Dolly mundur → montase whip → top shot → wide cermin pembuka.', explains: false, cards: true,
+    steps: [
+      { name: 'dolly out reveal', framing: 'full', move: 'dollyOut', view: 'normal', purpose: 'dibuka dekat di belakang tokoh, lalu mundur memperlihatkan masalahnya dan siapa berdiri di mana.' },
+      { name: 'montase whip', framing: 'medium', move: 'hold', view: 'normal', purpose: 'tiap contoh masalah yang makin besar tampil singkat, berpindah dengan sapuan cepat.', transition: 'whip' },
+      { name: 'top shot', framing: 'top', move: 'hold', view: 'normal', purpose: 'dari atas, supaya cara kejadiannya langsung terbaca sekali lihat.' },
+      { name: 'wide cermin', framing: 'wide', move: 'hold', view: 'normal', purpose: 'penutup mengulang gambar pembuka, kini dengan cahaya pagi dan semua orang diam.' }
+    ],
+    rules: 'Parable preset (a village moral tale told fast): open close behind a character and pull back (dollyOut) to reveal the problem and who stands where: the group on one side of the frame, the lone dissenter on the other, the thing they disagree about between them. This preset replaces the general transition rule, including the slow opening: most changes are plain cuts every 1.5 to 3 seconds; use whip for each new example in a montage of troubles and for a jump in time or place; fade only for a memory. When the narration names a person for the first time, give them a medium or closeup shot with a tag card of their name ("PAK SALIM"). Each escalating cost gets its own short shot, a little bigger than the last; use top for the worst one and for the mechanism of the payoff (a blocked road, water splitting around a rock), so the layout reads at a glance. Arguments are over the shoulder with the disputed thing between the two people. A confession or a doubt is a still closeup in night light. Squeeze waiting into one insert with a calendar or clock card ("HARI 14", "JAM 02.00") and a count into a tag card ("3x"). Hold the climax longest, 4 to 5 seconds. Reactions are held: a still closeup or a row of silent faces, never a moving camera. The last scene repeats the opening shot\'s set, framing and angle in golden light, everyone quiet.',
+    script: 'Parable structure: one thing everybody wants gone and one quiet person who refuses but cannot fully explain why (an elder keeping a promise). Hook: the conflict in one sentence. Then three troubles the thing causes, each bigger than the last, the third a real danger. The group overrules the defender; something delays the plan. Then the turn: the same thing that annoyed everyone saves them, shown with a clear physical cause. End in silence: the group stands before it, the defender does something ordinary, and one ironic question or line that answers the hook and nobody answers. The lesson is shown, never preached.',
+    words: w('hikmah|pelajaran hidup|nasihat|wasiat|amanah|pesan (?:almarhum|bapak|ayah|ibu|kakek|nenek)|sesepuh|tetua|sekampung|satu kampung|warga (?:kampung|desa)|rapat desa|kepala desa|perumpamaan|parable|moral of')
   }
+}
+
+/** The story shape a chosen preset adds to the script rules; auto has none, since no script exists to read it from yet. */
+export function cartoonPresetScript(choice: StoryPreset | 'auto' | undefined): string {
+  return choice && choice !== 'auto' ? STORY_PRESET_INFO[choice]?.script ?? '' : ''
 }
 
 /** The preset a story reads as, from the words of its synopsis and narration; the most matches wins. */

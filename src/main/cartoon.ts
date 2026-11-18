@@ -9,6 +9,7 @@ import { allowsCartoon } from '@shared/videoCreative'
 import {
   CARTOON_CLASSIC_RULES,
   CARTOON_DAILY_RULES,
+  CARTOON_CARD_PLAN_SCHEMA,
   CARTOON_FLAT_PLAN_SCHEMA,
   CARTOON_FLAT_RULES,
   flatDirection,
@@ -24,6 +25,7 @@ import {
 import { CARTOON_EDIT_SCHEMA, applyCartoonEdit, cartoonEditRules, cartoonEditScene } from '@shared/cartoonEdit'
 import { CRITIC_HEADING, CRITIC_RUBRICS, critiqueForPlanner, withCritique, type Critique } from '@shared/critic'
 import { CARTOON_CONTEXT_RULE, addContextProps, propHints } from '@shared/cartoonContext'
+import { CARTOON_CARD_RULES } from '@shared/cartoonCards'
 import { STORY_PRESET_INFO, autoCamera, cameraHints, directPlan, presetReason, type StorySpan } from '@shared/cinematic'
 import { LANGUAGES } from '@shared/models'
 import { cartoonSoundCues } from '@shared/motionSound'
@@ -245,7 +247,7 @@ export function getCartoonDraft(clipId: string, shotId: string | null = null): C
 const PLAN_RULES = [
   'You direct a short animated story scene. Flat 2D cartoon characters stand in a colourful 3D world with black ink outlines. Return the plan as JSON; you write no code.',
   `Settings: ${CARTOON_SETTINGS.join(', ')}. In "seaside" the land stops at x = 6, so keep actors at x below 5. "room" is 16 m wide with walls at x and z = plus or minus 8. "office" is an open-plan office floor (walls at x = plus or minus 9, z = -10 and 7; a lift and a clock on the back wall, rows of cubicles behind the action, windows on the right), "lobby" a ground-floor lobby (a glass front to the street with SELAMAT DATANG over it at z = -11, a round rug at the middle, a reception desk at the left), "meeting" a meeting room high over the city (walls at x = plus or minus 6, a report on a big screen at z = -7, a long table at z = -3.6 with chairs behind it, glass and the city on the right), "bossroom" the boss's own office (walls at x = plus or minus 7, z = -8 and 5; the city through a window on the back wall, a big desk at z = -4.2 with a leather chair behind it, so a boss at the desk sits at x 0, z -5.1; bookshelves on the left, a sofa on the right), "pantry" the office pantry (walls at x = plus or minus 6, z = -6 and 5; a counter with a coffee machine, a fridge and a dispenser along the back wall, a small table at x 3.6, z 2.4), "bedroom" a small rented room, a kamar kos or a room at home (walls at x = plus or minus 4.5, z = -5 and 4; a bed against the back wall on the left, a wardrobe, a fan, a window to the neighbours' roofs, a payday calendar); keep people between x -5 and 5 and z -2 and 4 in these (x -3 to 3 in bedroom). "parking" is the car park in front of the office tower, open to the sky: the tower far back, rows of motorbikes at z = -9.4, a guard post at x -5.5, z -4.5. "town" is a street of houses, "village" houses spread among yards and trees along a lane, "market" a lane lined with stalls and shops.`,
-  'World: every set chooses region from where the story happens and its culture, never by habit: nusantara for Indonesian or Malay places and names (kampung houses with tile roofs and verandas, shophouses, warung, coconut palms, banana plants, power poles, motorbikes), middleeast for Arab lands and desert towns (flat-roof houses with arches, date palms), eastasia for China, Japan or Korea (curved dark roofs, red lanterns), modern for present-day suburbs and offices, european only for European towns. weather: clear by default, cloudy for sad, worried or uncertain stretches, mist for mystery or early morning, rain for sorrow or a storm the story names; keep it within a beat. dressing adds up to 5 things along the edges of the set that this place would really have (stalls, palms, banana, poles, motorbikes, bicycles, lanterns, flags, benches, pots, carts). existingPlaces lists places earlier clips of this story used: when the story returns to one, reuse its setting, region and dressing so it reads as the same place.',
+  'World: every set chooses region from where the story happens and its culture, never by habit: nusantara for Indonesian or Malay places and names (kampung houses with tile roofs and verandas, shophouses, warung, coconut palms, banana plants, power poles, motorbikes), middleeast for Arab lands and desert towns (flat-roof houses with arches, date palms), eastasia for China, Japan or Korea (curved dark roofs, red lanterns), modern for present-day suburbs and offices, european only for European towns. weather: clear by default, cloudy for sad, worried or uncertain stretches, mist for mystery or early morning, rain for sorrow, storm (heavy rain with lightning flashes and thunder) for a storm the story names or the dangerous night a story turns on, usually with night light; keep it within a beat. dressing adds up to 5 things along the edges of the set that this place would really have (stalls, palms, banana, poles, motorbikes, bicycles, lanterns, flags, benches, pots, carts). existingPlaces lists places earlier clips of this story used: when the story returns to one, reuse its setting, region and dressing so it reads as the same place.',
   'Space: the action happens in x and z from -8 to 8 (metres). The engine fills the surroundings when scenery is true and keeps them out of the camera\'s way. A person is about 1.7 m tall.',
   'railway: a straight track runs along z through x = 0 with rails at x = -0.72 and 0.72; stand beside it at x beyond 1.2, or walk along it. station: the same track with a stone platform from x = 2 to 14 under an arched iron roof; people wait on the platform, trains are custom props on the track.',
   'ocean: open sea to the horizon; the water is the ground at y = 0, so ships float there and nobody stands on it. underwater: a sandy seabed with coral, weed and fish, the sea surface 22 m above; divers stand on the sand, a ship floating overhead is a warship or cargoship with y about 20, and a torpedo or submarine swims with y 2 to 12. deck: the deck of a big ship, 14 m wide along z, its top at y = 0 with rails at x = -6.8 and 6.8 and the sea 3 m below; people stand and walk on it.',
@@ -326,8 +328,9 @@ export async function planCartoon(clipId: string, direction: string, shotId: str
       name: 'cartoon_scene',
       images: references.images.length ? references.images : undefined,
       maxOutputTokens: 16_384,
-      schema: flat ? CARTOON_FLAT_PLAN_SCHEMA : CARTOON_PLAN_SCHEMA,
-      system: `${classic ? `${PLAN_RULES}\n${CARTOON_CLASSIC_RULES}` : daily ? `${PLAN_RULES}\n${CARTOON_DAILY_RULES}` : flat ? `${PLAN_RULES}\n${CARTOON_FLAT_RULES}` : PLAN_RULES}\n${CARTOON_PERFORMANCE_RULES}\n${CARTOON_CHAT_RULES}\n${CARTOON_REFERENCE_RULES}\n${CARTOON_VESSEL_RULES}\n${CRITIC_AWARE}`,
+      // A preset that tells part of its story in word cards gets them in 3D too; the flat look always has them.
+      schema: flat ? CARTOON_FLAT_PLAN_SCHEMA : preset?.cards ? CARTOON_CARD_PLAN_SCHEMA : CARTOON_PLAN_SCHEMA,
+      system: `${classic ? `${PLAN_RULES}\n${CARTOON_CLASSIC_RULES}` : daily ? `${PLAN_RULES}\n${CARTOON_DAILY_RULES}` : flat ? `${PLAN_RULES}\n${CARTOON_FLAT_RULES}` : PLAN_RULES}${!flat && preset?.cards ? `\n${CARTOON_CARD_RULES}` : ''}\n${CARTOON_PERFORMANCE_RULES}\n${CARTOON_CHAT_RULES}\n${CARTOON_REFERENCE_RULES}\n${CARTOON_VESSEL_RULES}\n${CRITIC_AWARE}`,
       prompt: JSON.stringify({
         videoTopic: project.synopsis,
         sceneTitle: clip.title,

@@ -9,6 +9,21 @@ Cara menaikkan versi ada di [docs/pengembangan.md](docs/pengembangan.md#versi-da
 ## [Belum dirilis]
 
 ### Ditambahkan
+- **Preset cerita "Kisah hikmah / kampung"** untuk Motion kartun, diambil dari analisis video referensi.
+  - Pembuka dolly mundur, montase masalah dengan whip, top shot untuk klimaks, dan penutup yang mengulang gambar pembuka.
+  - Potongan cepat setiap 1,5–3 detik.
+  - Kartu di dunia 3D: lencana nama saat tokoh disebut pertama kali, kalender atau jam untuk waktu menunggu, dan hitungan
+    seperti "3x".
+  - Kalau dipilih di langkah Ide sebelum menulis naskah, naskah ikut memakai bentuk ceritanya: benda yang dibenci,
+    pembela yang diam, tiga masalah, lalu pembalikan dan penutup yang hening.
+- **Cuaca badai** di Motion kartun: hujan lebih gelap dengan kilat yang menyambar. Bunyi petir ikut diputar kalau pustaka
+  bunyi kamu punya file Petir. Cuaca ini bisa diminta lewat chat ("jadikan badai").
+
+### Diperbaiki
+- Close-up tokoh yang **duduk** di Motion kartun tidak lagi memotong wajahnya. Kamera sekarang membidik kepala yang lebih
+  rendah saat tokoh duduk.
+
+### Ditambahkan
 - **Motion kartun lebih rapi komposisinya.**
   - Properti yang menutupi wajah tokoh (papan, gerobak, tanaman) otomatis disembunyikan di shot itu.
   - Tokoh yang berjalan otomatis diikuti kamera dari depan (front tracking), supaya wajahnya tetap terlihat.

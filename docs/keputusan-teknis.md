@@ -1358,3 +1358,39 @@ Diukur dengan klip 12 detik (1080x1920, kamera mengikuti tokoh berjalan) di lapt
 
   Hasilnya idempoten, jadi rencana yang sudah lengkap tidak berubah. Benda bawaan baru `parcel` (kotak kardus berlakban
   dengan label) digambar di depan dada.
+
+## Motion kartun: preset "Kisah hikmah" dari analisis video referensi
+
+Satu video referensi (perumpamaan kampung 80 detik, 32 shot) dianalisis Gemini per shot. Hasil analisis berupa JSON berisi
+framing, gerak kamera, transisi, kartu di layar, dan ritme. Sebagian besar teknik di video itu sudah ada di mesin: whip, top
+shot, push, over-the-shoulder, follow, dan shot penutup yang mengulang pembuka. Yang berbeda dijadikan preset cerita
+`parable`, bukan aturan umum. Alasannya, aturan transisi umum (fade sebagai pilihan utama dan pembuka 4–7 detik tanpa
+potongan) berasal dari pengukuran 20 video, jadi satu video tidak cukup untuk menggantinya.
+
+Isi preset `parable` (`STORY_PRESET_INFO` di `shared/cinematic.ts`):
+- **Langkah kamera.** Dolly mundur dari belakang tokoh, lalu montase whip, lalu top shot untuk mekanisme klimaks, lalu wide
+  penutup yang mengulang gambar pembuka dalam cahaya pagi.
+- **Aturan.** Kebanyakan potongan keras setiap 1,5–3 detik, dan whip untuk tiap contoh masalah. Aturan preset ini
+  menggantikan aturan transisi umum.
+- **Kartu kata di dunia 3D.** `cards: true` membuat perencana memakai `CARTOON_CARD_PLAN_SCHEMA` (skema 3D ditambah kartu)
+  dan `CARTOON_CARD_RULES`. Kartu dipakai untuk lencana nama saat tokoh disebut pertama kali, kalender atau jam untuk
+  waktu menunggu, dan hitungan seperti "3x". Mesin 3D sebelumnya memang sudah menggambar kartu, hanya skemanya yang belum
+  memintanya. Preset lain dan rencana lama tidak berubah.
+- **Struktur naskah** (`script`). Kalau preset ini dipilih di langkah Ide sebelum naskah ditulis, `cartoonPresetScript`
+  menambahkan bentuk ceritanya ke aturan naskah kartun. Bentuknya: benda yang dibenci semua orang dan satu pembela yang
+  tidak bisa menjelaskan alasannya, tiga masalah yang makin besar, lalu benda itu yang menyelamatkan semua orang, lalu
+  penutup hening dengan satu pertanyaan ironis.
+
+Ada dua hal dari referensi yang ikut dibangun di mesin:
+- **Cuaca `storm`.** Hujan lebih gelap ditambah kilat. Waktu sambaran dihitung `lightningStrikes` di `shared/cartoon.ts`
+  dengan ritme tetap per shot, jadi gambar 3D, gambar datar, dan bunyi petir (`thunder`, dari pustaka bunyi pengguna)
+  membaca momen yang sama. Kilat digambar dengan blend `screen` dalam putih dingin dan alpha 0,45. Alpha 0,7 membuat
+  frame jadi kabut putih.
+- **Close-up tokoh duduk.** Kamera selalu membidik kepala setinggi orang berdiri (1,47 m), padahal pose duduk di
+  `vendor/toon.ts` menurunkan kepala sekitar 0,6 m. Akibatnya close-up tokoh duduk memotong wajahnya di bawah frame.
+  `headAt` di `renderer/src/cartoon/camera.ts` mengurangi tinggi itu per bentuk tubuh saat `modeAt` bernilai `sit`.
+  Fungsi yang sama dipakai untuk bidikan close-up, over-the-shoulder, POV, dan pemeriksaan wajah tertutup.
+
+Yang tidak diambil dari referensi:
+- **Simulasi lumpur.** Butuh fisika cairan, di luar kemampuan mesin.
+- **CTA "komen".** Data kanal menunjukkan ajakan komentar hampir tidak mendapat komentar, dan ajakan Ikuti lebih berguna.

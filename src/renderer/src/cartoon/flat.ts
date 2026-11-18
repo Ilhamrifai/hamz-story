@@ -1,8 +1,8 @@
 import * as THREE from 'three'
-import { CARTOON_FLAT_PROPS, propChangeAt, type CartoonPlan, type CartoonProp, type CartoonShot } from '@shared/cartoon'
+import { CARTOON_FLAT_PROPS, lightningAt, propChangeAt, type CartoonPlan, type CartoonProp, type CartoonShot } from '@shared/cartoon'
 import { CARTOON_DRAW_UNIT } from '@shared/cartoonPerformance'
 import { Stage, type FlatFigure, type FlatFx } from './actors'
-import { actorAt, flashAt, layersAt } from './camera'
+import { actorAt, drawLightning, flashAt, layersAt } from './camera'
 import { drawCartoonCards } from './cards'
 import { drawCartoonChat } from './chat'
 import { drawCallouts, headTop } from './cinematic'
@@ -273,6 +273,7 @@ export class FlatEngine {
       a.globalAlpha = 1
       c.drawImage(this.accum, 0, 0)
     }
+    drawLightning(c, lightningAt(this.plan, time), this.width, this.height)
     const flash = flashAt(this.plan, time)
     if (flash > 0) { c.globalAlpha = flash; c.fillStyle = '#ffffff'; c.fillRect(0, 0, this.width, this.height); c.globalAlpha = 1 }
     // Overlays belong to the shot drawn last, whose camera is still set: callouts and tags, cards, then chat on top.

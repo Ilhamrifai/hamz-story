@@ -5,9 +5,9 @@ import { drawCartoonCards } from './cards'
 import { FlatEngine } from './flat'
 import * as THREE from 'three'
 import { BlendFunction, BloomEffect, EffectComposer, EffectPass, RenderPass, ToneMappingEffect, ToneMappingMode } from 'postprocessing'
-import { propChangeAt, type CartoonLight, type CartoonPlan, type CartoonShot } from '@shared/cartoon'
+import { lightningAt, propChangeAt, type CartoonLight, type CartoonPlan, type CartoonShot } from '@shared/cartoon'
 import { Stage } from './actors'
-import { CAMERA_NEAR, blockingProps, blurOf, cameraAt, cameraPaths, flashAt, layersAt, motionSmearAt } from './camera'
+import { CAMERA_NEAR, blockingProps, blurOf, cameraAt, cameraPaths, drawLightning, flashAt, layersAt, motionSmearAt } from './camera'
 import { CinematicLayer, drawCallouts } from './cinematic'
 import { buildSet, makeStars, type BuiltSet } from './sets'
 import { GRADES, GRADE_STRENGTH, GradeEffect, gradeFor } from './vendor/grade'
@@ -160,7 +160,7 @@ export class CartoonEngine {
     })
     this.stage = new Stage(this.scene, plan, height)
     this.towing = new TowLines(this.scene, plan)
-    if (plan.sets.some((s) => s.weather === 'rain')) this.rain = rainStreaks(this.scene)
+    if (plan.sets.some((s) => s.weather === 'rain' || s.weather === 'storm')) this.rain = rainStreaks(this.scene)
     this.cinema = new CinematicLayer(this.scene, this.renderer, plan, this.aspect)
 
     // Ink comes before the lens blur so lines blur with what they belong to; bloom after it so glows defocus with
@@ -282,17 +282,18 @@ export class CartoonEngine {
     // Weather greys the sky and the haze, softens the sun and pulls the fog in; the world's own colours stay.
     const weather = (!built.indoor && !built.underwater && this.plan.sets.find((s) => s.id === shot.set)?.weather) || 'clear'
     if (weather !== 'clear') {
-      const grey = new THREE.Color(lightName === 'night' ? '#1c2233' : weather === 'mist' ? '#d3d9df' : lightName === 'golden' ? '#b8a8a0' : '#9aa5b3')
+      const grey = new THREE.Color(lightName === 'night' ? '#1c2233' : weather === 'mist' ? '#d3d9df' : weather === 'storm' ? '#5f6878' : lightName === 'golden' ? '#b8a8a0' : '#9aa5b3')
       const k = weather === 'cloudy' ? 0.6 : weather === 'rain' ? 0.75 : 0.85
+      const wet = weather === 'rain' || weather === 'storm'
       for (let i = 0; i < 5; i++) (u[`c${i}`].value as THREE.Color).lerp(grey, k)
       this.fog.color.lerp(grey, k)
       this.fog.near = weather === 'mist' ? 4 : this.fog.near * 0.5
-      this.fog.far = weather === 'mist' ? 75 : weather === 'rain' ? Math.min(this.fog.far, 170) : this.fog.far * 0.75
-      this.sun.intensity *= weather === 'mist' ? 0.55 : 0.4
+      this.fog.far = weather === 'mist' ? 75 : wet ? Math.min(this.fog.far, 170) : this.fog.far * 0.75
+      this.sun.intensity *= weather === 'mist' ? 0.55 : weather === 'storm' ? 0.3 : 0.4
       this.hemi.intensity *= 1.3
     }
     if (this.rain) {
-      this.rain.visible = weather === 'rain'
+      this.rain.visible = weather === 'rain' || weather === 'storm'
       // The streak pattern repeats every 14 m, so sliding it down and wrapping reads as rain that never runs out.
       this.rain.position.set(cam.position.x, cam.position.y - 12 - ((t * 12) % 14), cam.position.z)
     }
@@ -383,6 +384,7 @@ export class CartoonEngine {
       c.globalAlpha = layer.alpha
       c.drawImage(this.renderer.domElement, 0, 0, this.width, this.height)
     }
+    drawLightning(c, lightningAt(this.plan, time), this.width, this.height)
     const flash = flashAt(this.plan, time)
     c.globalAlpha = flash
     if (flash > 0) {
