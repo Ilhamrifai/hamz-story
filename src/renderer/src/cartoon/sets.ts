@@ -1,8 +1,9 @@
 import { isDetailedVessel, VESSEL_SIZE, vesselParts, vesselHullData, type VesselPart } from '@shared/cartoonVessels'
 import * as THREE from 'three'
-import { CARTOON_INDOOR, type CartoonPart, type CartoonPattern, type CartoonProp, type CartoonSet, type CartoonSetting } from '@shared/cartoon'
+import { CARTOON_BIRD_Y, CARTOON_INDOOR, cartoonPlateText, type CartoonPart, type CartoonPattern, type CartoonProp, type CartoonSet, type CartoonSetting } from '@shared/cartoon'
 import { officeInterior } from './office'
 import type { CameraPose } from './camera'
+import { paintPlate, plateOf } from './plates'
 import { Batch, V, addVeg, boxGeo, house, inTheWay, lam, setSight, vegRad, type Ray, type VegKind } from './vendor/build'
 import { twoTone } from './vendor/shade'
 import { NOINK } from './vendor/ink'
@@ -29,6 +30,16 @@ export interface BuiltSet {
   sea: THREE.Mesh | null
   /** Deep water under the sea plane, shown only while the sea is see-through so the sky never shows below it. */
   deep: THREE.Mesh | null
+  /** Plates whose words flip to a second value during the scene: the engine swaps their picture and squashes them over. */
+  plates: FlippingPlate[]
+}
+
+export interface FlippingPlate {
+  prop: CartoonProp
+  text: string
+  faces: THREE.Mesh[]
+  before: THREE.Texture
+  after: THREE.Texture
 }
 
 export interface FeaturedPart {
@@ -199,6 +210,108 @@ const KITS: Partial<Record<CartoonProp['kind'], (tint: string) => CartoonPart[]>
     part('box', 0, 0.62, 0, 1.8, 0.6, 4, c || '#c0353a'),
     part('box', 0, 1.16, -0.2, 1.55, 0.55, 2, '#bcd4e6'),
     ...[[-0.9, -1.3], [0.9, -1.3], [-0.9, 1.3], [0.9, 1.3]].map(([x, z]) => part('sphere', x, 0.34, z, 0.28, 0.68, 0.68, '#26262c'))
+  ],
+  // Road vehicles along z with the nose toward +z, like the car. Models used to assemble a truck, an ambulance or an
+  // excavator from loose boxes, which read as nothing on a phone; these are the ones kampung stories keep needing.
+  truck: (c) => [
+    part('box', 0, 0.55, 0, 2, 0.3, 6, '#2b2b30'),
+    part('box', 0, 1.45, 2.2, 2.1, 1.5, 1.6, c || '#2f6fb5'), part('box', 0, 1.78, 3.01, 1.8, 0.7, 0.04, '#bcd4e6'),
+    ...[-1.06, 1.06].map((x) => part('box', x, 1.82, 2.35, 0.03, 0.6, 0.9, '#bcd4e6')),
+    part('box', 0, 1.95, -0.9, 2.2, 2.5, 4.2, '#efe8d8'), part('box', 0, 1.2, -0.9, 2.23, 0.25, 4.23, c || '#2f6fb5'),
+    part('box', 0, 0.52, 3.04, 2.1, 0.26, 0.12, '#8d949c'), ...[-0.75, 0.75].map((x) => part('sphere', x, 0.92, 3.02, 0.28, 0.22, 0.1, '#f2e6b0')),
+    ...[[-1, 2.1], [1, 2.1], [-1, -1.2], [1, -1.2], [-1, -2.3], [1, -2.3]].map(([x, z]) => part('sphere', x, 0.45, z, 0.32, 0.9, 0.9, '#26262c'))
+  ],
+  pickup: (c) => [
+    part('box', 0, 0.72, 0, 1.9, 0.6, 4.8, c || '#3f8f5f'),
+    part('box', 0, 1.38, 0.5, 1.76, 0.75, 1.6, c || '#3f8f5f'), part('box', 0, 1.42, 1.31, 1.56, 0.5, 0.04, '#bcd4e6'), part('box', 0, 1.42, -0.31, 1.56, 0.5, 0.04, '#bcd4e6'),
+    ...[-0.89, 0.89].map((x) => part('box', x, 1.42, 0.5, 0.03, 0.5, 1.2, '#bcd4e6')),
+    ...[-0.9, 0.9].map((x) => part('box', x, 1.16, -1.4, 0.1, 0.3, 1.9, c || '#3f8f5f')), part('box', 0, 1.16, -2.36, 1.9, 0.3, 0.1, c || '#3f8f5f'),
+    part('box', 0, 0.5, 2.44, 1.9, 0.22, 0.1, '#8d949c'), ...[-0.65, 0.65].map((x) => part('sphere', x, 0.86, 2.41, 0.26, 0.2, 0.1, '#f2e6b0')),
+    ...[[-0.95, 1.5], [0.95, 1.5], [-0.95, -1.5], [0.95, -1.5]].map(([x, z]) => part('sphere', x, 0.36, z, 0.28, 0.72, 0.72, '#26262c'))
+  ],
+  // White with a red stripe and cross on every side and a light bar, so it reads as an ambulance from any angle and from above.
+  ambulance: (c) => [
+    part('box', 0, 1.35, -0.3, 2, 1.9, 4.2, c || '#f4f1ea'), part('box', 0, 0.95, 2.25, 2, 1.1, 1, c || '#f4f1ea'),
+    part('box', 0, 1.8, 1.82, 1.8, 0.7, 0.04, '#bcd4e6'), ...[-1.01, 1.01].map((x) => part('box', x, 1.8, 1.2, 0.03, 0.6, 0.9, '#bcd4e6')),
+    part('box', 0, 0.98, -0.3, 2.03, 0.2, 4.23, '#d9362b'),
+    ...[-1.02, 1.02].flatMap((x) => [part('box', x, 1.75, -0.9, 0.03, 0.78, 0.24, '#d9362b'), part('box', x, 1.75, -0.9, 0.03, 0.24, 0.78, '#d9362b')]),
+    part('box', 0, 1.6, -2.42, 0.74, 0.24, 0.03, '#d9362b'), part('box', 0, 1.6, -2.42, 0.24, 0.74, 0.03, '#d9362b'),
+    part('box', 0, 2.32, -0.6, 1.3, 0.03, 0.42, '#d9362b'), part('box', 0, 2.32, -0.6, 0.42, 0.03, 1.3, '#d9362b'),
+    part('box', -0.35, 2.4, 1.1, 0.6, 0.18, 0.3, '#d9362b'), part('box', 0.35, 2.4, 1.1, 0.6, 0.18, 0.3, '#2f6fd0'),
+    part('box', 0, 0.5, 2.78, 2, 0.22, 0.1, '#8d949c'), ...[-0.7, 0.7].map((x) => part('sphere', x, 0.9, 2.76, 0.26, 0.2, 0.1, '#f2e6b0')),
+    ...[[-1, 1.7], [1, 1.7], [-1, -1.6], [1, -1.6]].map(([x, z]) => part('sphere', x, 0.4, z, 0.3, 0.8, 0.8, '#26262c'))
+  ],
+  // Along x with the boom toward +x (parts lean about z): tracks, engine house, cab, a raised boom, an arm and a bucket.
+  excavator: (c) => [
+    ...[-1, 1].map((z) => part('box', -1.5, 0.4, z, 3.6, 0.8, 0.6, '#2b2b30')), part('box', -1.5, 0.95, 0, 3, 0.3, 2.2, '#3a3f48'),
+    part('box', -2.2, 1.6, 0, 1.8, 1, 2.2, c || '#f2b01e'), part('cylinder', -2.7, 2.4, 0.6, 0.16, 0.6, 0.16, '#2b2b30'),
+    part('box', -0.8, 2, -0.45, 1.3, 1.8, 1.1, c || '#f2b01e'), part('box', -0.14, 2.2, -0.45, 0.03, 1, 0.9, '#bcd4e6'), part('box', -0.8, 2.2, -1.01, 1, 1, 0.03, '#bcd4e6'),
+    { ...part('box', 0.36, 2.89, 0.45, 3.2, 0.42, 0.42, c || '#f2b01e'), tilt: 38 },
+    { ...part('box', 2.27, 2.74, 0.45, 2.6, 0.34, 0.34, c || '#f2b01e'), tilt: -60 },
+    part('box', 3, 1.25, 0.45, 0.9, 0.8, 0.9, '#3a3f48'), ...[-0.3, 0, 0.3].map((z) => part('cone', 3.3, 0.78, 0.45 + z, 0.16, 0.3, 0.16, '#8d949c'))
+  ],
+  // A felled trunk lying along x.
+  log: (c) => [
+    { ...part('cylinder', 0, 0.26, 0, 0.5, 3.2, 0.5, c || '#7a5a3a'), tilt: 90 },
+    ...[-1.61, 1.61].map((x) => ({ ...part('cylinder', x, 0.26, 0, 0.44, 0.03, 0.44, '#d9b98a'), tilt: 90 })),
+    { ...part('cylinder', 0.5, 0.52, 0.1, 0.14, 0.5, 0.14, c || '#7a5a3a'), tilt: 25 }
+  ],
+  // A wave of mud and flood water rolling toward +z with logs and stones in it. The front stands 2 m high: a first
+  // version that was a low sheet read well from straight above and as a thin brown line from eye level.
+  mudflow: (c) => [
+    part('sphere', 0, 0.45, -0.6, 5, 1.7, 5.6, c || '#7a5230'), part('sphere', 0, 0.75, 2, 4.4, 2.3, 2.6, '#6b4526'),
+    part('sphere', -1.2, 1.5, 2.2, 1.4, 0.8, 1.2, '#9a7146'), part('sphere', 1.1, 1.45, 2, 1.6, 0.8, 1.2, '#8a6038'),
+    part('sphere', -2, 0.4, 0.4, 1.8, 1.2, 3.2, '#8a6038'), part('sphere', 2, 0.4, -0.2, 1.8, 1.1, 3.4, '#6b4526'),
+    ...[[-1.5, 3.1, 0.9], [0.3, 3.3, 1.1], [1.7, 3, 0.8]].map(([x, z, w]) => part('sphere', x, 0.28, z, w, 0.6, 0.7, '#c9a57a')),
+    { ...part('cylinder', -0.6, 1.75, 1.4, 0.4, 3, 0.4, '#5a3f28'), tilt: 80 }, { ...part('cylinder', 1, 1.3, -0.8, 0.34, 2.6, 0.34, '#5a3f28'), tilt: 105 },
+    { ...part('cylinder', 1.7, 1.7, 1.5, 0.3, 1.6, 0.3, '#5a3f28'), tilt: 35 },
+    part('sphere', 1.6, 1.5, 2.5, 0.7, 0.6, 0.7, '#8d8a84'), part('sphere', -1.9, 1, -1.2, 0.6, 0.5, 0.6, '#8d8a84'), part('sphere', 0.2, 1.65, 2.9, 0.5, 0.45, 0.5, '#a5a099')
+  ],
+  // A small bird in the air beside the people, its beak toward +x; bigger than life so it reads on a phone.
+  bird: (c) => {
+    const y = CARTOON_BIRD_Y
+    return [
+      { ...part('box', -0.34, y + 0.02, 0, 0.28, 0.09, 0.06, c || '#5b4a3f'), tilt: -20 },
+      part('sphere', 0, y, 0, 0.52, 0.34, 0.26, c || '#5b4a3f'), part('sphere', 0.27, y + 0.13, 0, 0.25, 0.25, 0.22, c || '#5b4a3f'),
+      { ...part('cone', 0.45, y + 0.12, 0, 0.11, 0.16, 0.11, '#e8a33d'), tilt: -90 },
+      { ...part('box', -0.06, y + 0.2, 0.06, 0.4, 0.11, 0.05, '#3f332b'), tilt: 32 },
+      part('sphere', 0.31, y + 0.17, 0.1, 0.055, 0.055, 0.04, '#17130f')
+    ]
+  },
+  // Things that carry a number. Each has a plate for its text (CARTOON_PLATES), so the figure is part of the world.
+  // A price board on two legs: the label in the coloured header, the value big under it.
+  priceboard: (c) => [
+    ...[-0.8, 0.8].map((x) => part('box', x, 0.55, 0, 0.14, 1.1, 0.14, '#3a3f48')),
+    part('box', 0, 1.85, 0, 2.2, 1.5, 0.14, c || '#c8362b'), part('box', 0, 2.65, 0, 2.34, 0.1, 0.24, '#f2c230')
+  ],
+  // A tied burlap sack of money: scale it up for a budget too big to carry.
+  moneysack: (c) => [
+    part('sphere', 0, 0.62, 0, 1.25, 1.3, 1.05, c || '#c9a26a'), part('cylinder', 0, 1.3, 0, 0.42, 0.3, 0.42, c || '#c9a26a'),
+    part('cylinder', 0, 1.2, 0, 0.5, 0.09, 0.5, '#7a5234'), part('sphere', 0, 1.5, 0, 0.62, 0.24, 0.52, c || '#c9a26a')
+  ],
+  // A piggy bank with its snout toward +x and a coin slot on top.
+  piggybank: (c) => [
+    ...[[-0.36, -0.24], [-0.36, 0.24], [0.36, -0.24], [0.36, 0.24]].map(([x, z]) => part('cylinder', x, 0.13, z, 0.2, 0.26, 0.2, c || '#f08aa8')),
+    part('sphere', 0, 0.6, 0, 1.3, 0.95, 0.9, c || '#f08aa8'),
+    { ...part('cylinder', 0.7, 0.62, 0, 0.34, 0.24, 0.34, '#f7b3c6'), tilt: 90 },
+    ...[-0.2, 0.2].map((z) => part('cone', 0.36, 1.12, z, 0.2, 0.26, 0.2, c || '#f08aa8')),
+    part('box', -0.08, 1.08, 0, 0.3, 0.04, 0.09, '#4a2a35'),
+    ...[-0.37, 0.37].map((z) => part('sphere', 0.5, 0.8, z, 0.08, 0.08, 0.05, '#2a1a22'))
+  ],
+  // Bundles of banknotes stacked in a pyramid with coins beside them and a tag on a stick; scaled 3 to 6 it is a
+  // mountain of money or of debt.
+  cashpile: (c) => [
+    ...[[4, 0.12], [3, 0.36], [2, 0.6], [1, 0.84]].flatMap(([count, y]) => Array.from({ length: count }, (_, i) => {
+      const x = (i - (count - 1) / 2) * 0.5
+      return [part('box', x, y, 0, 0.46, 0.22, 0.9, c || (i % 2 ? '#5fae6a' : '#4f9a5a')), part('box', x, y, 0, 0.12, 0.23, 0.92, '#f4efe2')]
+    }).flat()),
+    ...[[-1.02, 0.2], [1.0, -0.15], [0.9, 0.3]].map(([x, z]) => part('cylinder', x, 0.07, z, 0.32, 0.14, 0.32, '#f2c230')),
+    part('box', 0, 1.25, 0, 0.07, 0.6, 0.07, '#7a5234')
+  ],
+  // One bar of a bar chart standing in the world, 4 m tall: a change with fromHeight 0.05 makes it grow on a word, and
+  // a small one beside a tall one is a comparison nobody has to read.
+  chartbar: (c) => [
+    part('box', 0, 0.06, 0, 1.3, 0.12, 1.3, '#3a3f48'), part('box', 0, 2.12, 0, 1, 4, 1, c || '#f08a2c'), part('box', 0, 4.14, 0, 0.1, 0.06, 0.1, '#3a3f48')
   ],
   // A low hand cart along z, the handle toward +z: waist high, so whoever pushes or sells from it stays in view.
   cart: (c) => [
@@ -540,10 +653,41 @@ function addFeatured(group: THREE.Group, prop: CartoonProp, list: VesselPart[]):
   })
 }
 
+/**
+ * The words written on a prop itself (CARTOON_PLATES): unlit planes like a sign's face, on the front and back or on
+ * both long sides. A plate whose text holds "OLD>NEW" gets both pictures; the engine shows the first until the prop's
+ * first change starts.
+ */
+function addPlates(out: BuiltSet, prop: CartoonProp, base: THREE.Matrix4): void {
+  const found = plateOf(prop)
+  if (!found) return
+  const { plate, text, flips } = found
+  const px = Math.min(1536, Math.max(256, Math.round((384 * plate.w) / plate.h)))
+  const picture = (flipped: boolean): THREE.Texture => {
+    const words = cartoonPlateText(text, flipped)
+    return ctex(`plate_${plate.look}_${prop.color}_${px}_${words.head}|${words.value}`, px, 384, (g) => paintPlate(g, 0, 0, px, 384, words, plate.look, prop.color))
+  }
+  const before = picture(false), after = flips ? picture(true) : before
+  // x, z and the turn around the vertical axis of each face.
+  const spots: [number, number, number][] = plate.face === 'sides'
+    ? [[plate.out, plate.along ?? 0, Math.PI / 2], [-plate.out, plate.along ?? 0, -Math.PI / 2]]
+    : plate.face === 'both' ? [[0, plate.out, 0], [0, -plate.out, Math.PI]] : [[0, plate.out, 0]]
+  const faces = spots.map(([x, z, turn]) => {
+    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(plate.w, plate.h), new THREE.MeshBasicMaterial({ map: before }))
+    mesh.applyMatrix4(base.clone().multiply(new THREE.Matrix4().compose(V(x, plate.y, z), new THREE.Quaternion().setFromAxisAngle(V(0, 1, 0), turn), V(1, 1, 1))))
+    mesh.userData.open = mesh.scale.y
+    mesh.layers.set(NOINK)
+    out.root.add(mesh)
+    return mesh
+  })
+  if (flips) out.plates.push({ prop, text, faces, before, after })
+}
+
 function addProp(b: Batch, out: BuiltSet, prop: CartoonProp, siIndex: number): void {
   const yaw = (prop.yaw * Math.PI) / 180
   const base = new THREE.Matrix4().compose(V(prop.x, prop.y ?? 0, prop.z), new THREE.Quaternion().setFromAxisAngle(V(0, 1, 0), yaw), V(prop.scale, prop.scale, prop.scale))
   const pattern = prop.pattern ?? 'none'
+  addPlates(out, prop, base)
   if (prop.kind === 'house') {
     house(b, prop.x, prop.z, yaw, 8 * prop.scale, 7 * prop.scale, 7 + (siIndex % 3) * 1.4, siIndex)
     return
@@ -830,7 +974,7 @@ function raysOf(paths: CameraPose[], aspect: number): Ray[] {
 
 export function buildSet(set: CartoonSet, paths: CameraPose[], aspect: number, seed: number, moving: ReadonlySet<string> = new Set(), featured: ReadonlySet<string> = new Set()): BuiltSet {
   setSight(raysOf(paths, aspect))
-  const built: BuiltSet = { root: new THREE.Group(), nightOnly: [], water: null, indoor: CARTOON_INDOOR.includes(set.setting), movers: new Map(), underwater: set.setting === 'underwater', parts: new Map(), sea: null, deep: null }
+  const built: BuiltSet = { root: new THREE.Group(), nightOnly: [], water: null, indoor: CARTOON_INDOOR.includes(set.setting), movers: new Map(), underwater: set.setting === 'underwater', parts: new Map(), sea: null, deep: null, plates: [] }
   const b = new Batch()
   const r = rng(seed + 11)
   const region = set.region ?? 'european'

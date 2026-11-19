@@ -46,7 +46,7 @@ import { writeSourceNotes } from './research'
 import { writeUploadKit } from './uploadKit'
 import { chooseVideoEncoder, cpuVideoEncoder, segmentVideoEncoder, SEGMENT_THREADS, type VideoEncoder } from './videoEncoder'
 
-function ffmpegPath(): string {
+export function ffmpegPath(): string {
   if (!ffmpegStatic) throw new Error('FFmpeg tidak ditemukan di aplikasi')
   return binPath(ffmpegStatic)
 }
@@ -72,7 +72,7 @@ function hardwareEncoderFailed(error: unknown): boolean {
 }
 
 /** Runs ffmpeg in `cwd`, reporting progress from its `time=` output against `totalSec`. */
-function runFfmpeg(args: string[], cwd: string, signal: AbortSignal, totalSec?: number, onProgress?: (f: number) => void): Promise<void> {
+export function runFfmpeg(args: string[], cwd: string, signal: AbortSignal, totalSec?: number, onProgress?: (f: number) => void): Promise<void> {
   return new Promise((resolve, reject) => {
     if (signal.aborted) return reject(new Error('Dibatalkan'))
     // Decoder threads multiply per input, otherwise a large project starts hundreds of H.264 workers.
@@ -113,7 +113,7 @@ const FONT_BY_WEIGHT: Record<number, { name: string; bold: number }> = {
 }
 
 /** #RRGGBB + opacity → ASS &HAABBGGRR */
-function assColor(hex: string, opacity = 1): string {
+export function assColor(hex: string, opacity = 1): string {
   const h = hex.replace('#', '')
   const a = Math.round((1 - opacity) * 255)
     .toString(16)
@@ -121,12 +121,12 @@ function assColor(hex: string, opacity = 1): string {
   return `&H${a}${h.slice(4, 6)}${h.slice(2, 4)}${h.slice(0, 2)}`.toUpperCase()
 }
 
-function assInlineColor(hex: string): string {
+export function assInlineColor(hex: string): string {
   const h = hex.replace('#', '')
   return `&H${h.slice(4, 6)}${h.slice(2, 4)}${h.slice(0, 2)}&`.toUpperCase()
 }
 
-function assTime(sec: number): string {
+export function assTime(sec: number): string {
   const cs = Math.max(0, Math.round(sec * 100))
   const h = Math.floor(cs / 360000)
   const m = Math.floor((cs % 360000) / 6000)
@@ -142,9 +142,9 @@ function srtTime(sec: number): string {
   return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')},${String(ms % 1000).padStart(3, '0')}`
 }
 
-const escapeAss = (t: string): string => t.replace(/\\/g, '\\\\').replace(/[{}]/g, '')
+export const escapeAss = (t: string): string => t.replace(/\\/g, '\\\\').replace(/[{}]/g, '')
 
-interface CaptionTrack {
+export interface CaptionTrack {
   chunks: CaptionChunk[]
   style: ResolvedCaption
   pos: string
@@ -187,8 +187,11 @@ function overlayEvents(texts: TextOverlay[], total: number, w: number, h: number
   return out
 }
 
-/** The subtitle file burned into the video: optional captions (box on layer 0, text on 1) and overlay text above them (layer 2). */
-function buildAss(captions: CaptionTrack | null, texts: TextOverlay[], total: number, w: number, h: number): string {
+/**
+ * The subtitle file burned into the video: optional captions (box on layer 0, text on 1) and overlay text above them
+ * (layer 2). `extra` adds a caller's own styles and events (the Clipper's translated line).
+ */
+export function buildAss(captions: CaptionTrack | null, texts: TextOverlay[], total: number, w: number, h: number, extra: { styles: string[]; events: string[] } = { styles: [], events: [] }): string {
   const lines = [
     '[Script Info]',
     'ScriptType: v4.00+',
@@ -201,11 +204,13 @@ function buildAss(captions: CaptionTrack | null, texts: TextOverlay[], total: nu
     'Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding',
     ...(captions ? captionStyleLines(captions, w, h) : []),
     ...OVERLAY_STYLES,
+    ...extra.styles,
     '',
     '[Events]',
     'Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text',
     ...(captions ? captionEvents(captions, w, h) : []),
-    ...overlayEvents(texts, total, w, h)
+    ...overlayEvents(texts, total, w, h),
+    ...extra.events
   ]
   return lines.join('\n') + '\n'
 }

@@ -1,4 +1,4 @@
-import { CARTOON_WHIP_OUT_SEC, lightningStrikes, type CartoonPlan } from './cartoon'
+import { CARTOON_PLATES, CARTOON_WHIP_OUT_SEC, lightningStrikes, type CartoonPlan } from './cartoon'
 import { toolBeats } from './cartoonActing'
 import { actorFootsteps, performanceSegments } from './cartoonPerformance'
 import type { MotionKey, MotionLayer, MotionProperty, MotionScene } from './motionScene'
@@ -81,6 +81,12 @@ const FX_SOUND: Record<CartoonPlan['shots'][number]['fx'][number]['kind'], Motio
 export function cartoonSoundCues(plan: CartoonPlan): MotionSoundCue[] {
   const events: { kind: MotionSoundKind; at: number }[] = []
   const add = (kind: MotionSoundKind, at: number): void => { events.push({ kind, at }) }
+  // A plate flipping to its new value (a price dropping on its board) clacks over, a third of the way into the flip.
+  for (const set of plan.sets) for (const prop of set.props) {
+    if (!CARTOON_PLATES[prop.kind] || !prop.text.includes('>')) continue
+    const starts = plan.shots.filter((s) => s.set === set.id).flatMap((s) => (s.changes ?? []).filter((c) => c.target === prop.id).map((c) => c.start))
+    if (starts.length) add('pop', Math.min(...starts) + 0.11)
+  }
   plan.shots.forEach((shot, i) => {
     const previous = plan.shots[i - 1]
     if (previous && shot.transition === 'flash') add('flash', shot.start)

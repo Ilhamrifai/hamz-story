@@ -158,7 +158,7 @@ class Effect {
 const TRAIL_STEP = 0.06
 const TRAIL_COUNT = 18
 const TRAIL_LIFE = 1.2
-const TRAIL_TAIL: Record<string, number> = { torpedo: 3.4, submarine: 10, warship: 13, cargoship: 15, boat: 2.5, car: 2, cart: 1.6 }
+const TRAIL_TAIL: Record<string, number> = { torpedo: 3.4, submarine: 10, warship: 13, cargoship: 15, boat: 2.5, car: 2, cart: 1.6, truck: 3, pickup: 2.4, ambulance: 2.7, excavator: 3.3, mudflow: 3.3 }
 
 const drawBubble = (p: Pen): void => {
   p.ell(64, 64, 50, 50, '#dff4ff', 7)
@@ -309,6 +309,8 @@ interface Figure {
   lean: number
   /** The near actor of an over-the-shoulder shot, drawn from behind. */
   back: boolean
+  /** Seat height in metres when they sit on a chair or bench (from the plan reader). */
+  seat?: number
 }
 
 export class Stage {
@@ -343,7 +345,9 @@ export class Stage {
     // Walking away still shows the face: the source has no back view, and a turned card reads better than none.
     // The side drawing has no hands to carry with, so a carrier always shows the front.
     const gesture = f.performance
-    const useSide = !f.back && onSide && f.hold === 'none' && f.tilt === 0 && !gesture?.target && !gesture?.mouthOpen && !gesture?.headTilt && (f.mode === 'walk' || f.mode === 'march' || f.mode === 'stand')
+    // Holding a kite's string: the arm reaches toward the kite while they just stand, whatever they look at.
+    const string = f.mode === 'stand' ? gesture?.string : undefined
+    const useSide = !f.back && onSide && f.hold === 'none' && f.tilt === 0 && !string && !gesture?.target && !gesture?.mouthOpen && !gesture?.headTilt && (f.mode === 'walk' || f.mode === 'march' || f.mode === 'stand')
     const mirror = useSide && f.dx * right.x + f.dz * right.z < 0
     const light = this.light2D(right, mirror)
     const seed = seedOf(f.index)
@@ -355,13 +359,15 @@ export class Stage {
     const prop: FrontOpts['prop'] = f.mode === 'saw' ? ['saw', q(f.tool, 8)] : f.mode === 'hammer' ? ['hammer', q(f.tool, 8)] : null
     const attention = gesture?.target ? (gesture.target.x - f.x) * right.x + (gesture.target.z - f.z) * right.z : 0
     const look = Math.max(-1, Math.min(1, attention / 2 + (gesture?.look ?? 0)))
+    const reach = string ? (string.x - f.x) * right.x + (string.z - f.z) * right.z : attention
     const front: FrontOpts = {
       phase: walking ? q(f.phase, 64) : 0, lift: 60 * (f.gait ?? 1), expr: f.expr, mode: frontMode, blink: f.lid, light, seed, ...(wave !== undefined ? { wave } : {}), ...(prop ? { prop } : {}),
       look: q(look, 8), headTilt: q(gesture?.headTilt ?? 0, 0.5), headBob: q(gesture?.headBob ?? 0, 0.5),
       mouthOpen: q(gesture?.mouthOpen ?? 0, 4), ...(gesture?.working ? { typing: q(gesture.typing, 4) } : {}),
-      pointAmount: q(gesture?.gesture ?? 1, 4), pointSide: attention < -0.1 ? -1 : 1,
+      pointAmount: string ? 1 : q(gesture?.gesture ?? 1, 4), pointSide: reach < -0.1 ? -1 : 1,
       // Steps of 5 degrees keep the drawing cache small; nobody reads a 2-degree difference.
-      ...(f.tilt ? { tilt: Math.round(f.tilt / 5) * 5 } : {}), ...(f.mode === 'point' ? { point: true } : {}), ...(f.hold !== 'none' ? { carry: f.hold } : {}), ...(f.back ? { back: true } : {})
+      ...(f.mode === 'sit' && f.seat ? { seat: Math.round(f.seat / CARTOON_DRAW_UNIT / 8) * 8 } : {}),
+      ...(f.tilt ? { tilt: Math.round(f.tilt / 5) * 5 } : {}), ...(f.mode === 'point' || string ? { point: true } : {}), ...(f.hold !== 'none' ? { carry: f.hold } : {}), ...(f.back ? { back: true } : {})
     }
     const side: SideOpts = { phase: walking ? q(f.phase, 64) : 0, expr: f.expr, mode: walking ? 'march' : 'stand', blink: f.lid, stride: foreshorten, stomp: f.gait ?? 1, light, seed }
     return {
@@ -392,7 +398,7 @@ export class Stage {
         index, outfit, outfitKey: change ? `${a.id}~${change}` : a.id, x: at.x, z: at.z, dx, dz, moving: at.moving, mode: performance.mode, background: a.role === 'background',
         expr: faceAt(a, t), lid: lidAt(t, index, swaps), phase: at.phase, gait: at.gait, performance,
         tool: performance.mode === 'saw' ? sawStroke(performance.clock, 0) : performance.mode === 'hammer' ? hammerStrike(performance.clock, 0) : 0,
-        tilt: a.tilt ?? 0, hold: a.hold ?? 'none',
+        tilt: a.tilt ?? 0, hold: a.hold ?? 'none', seat: a.seat ?? 0,
         // Seen from behind when the lens stands at their shoulder or rides behind them.
         back: (!!shot.over && a.id === shot.over) || (shot.follow?.target === a.id && (shot.follow.mode === 'behind' || shot.follow.mode === 'shoulder')),
         ...cartoonActing(a, shot, t, hash(index + 7, 5))

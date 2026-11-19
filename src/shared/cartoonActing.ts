@@ -16,6 +16,9 @@ const ANTICIPATION_SEC = 0.2
 /** Squash held on the impact frame and two more before the recoil, the hit-stop of hand-drawn animation. */
 const HIT_HOLD_SEC = 3 / 30
 const BREATH_SEC = 2.6
+/** A body at rest rocks about one degree every 1.7 s, on its own phase, a little more while it speaks. */
+const SWAY_SEC = 1.7
+const SWAY_RAD = (1.1 * Math.PI) / 180
 /** Faces that read as a "take": the body jumps with them. */
 const TAKES: ReadonlySet<CartoonExpression> = new Set(['shock', 'pained', 'dazed', 'laugh', 'nervous'])
 
@@ -40,7 +43,11 @@ export function cartoonActing(a: CartoonActor, shot: CartoonShot, t: number, see
   if (modeAt(a, t) === 'fall') return { stretch: 1, lean: 0 }
   // Holds never freeze: a slow breath keeps a standing figure alive between beats.
   let stretch = 1 + 0.012 * Math.sin(2 * Math.PI * (t / BREATH_SEC + seed))
-  let lean = 0
+  // Never two people in step: the period differs a little per person as well as the phase.
+  const speaking = a.actions?.some((cue) => cue.action === 'talk' && t >= cue.start && t < cue.end)
+  let lean = SWAY_RAD * (speaking ? 1.6 : 1) * Math.sin(2 * Math.PI * (t / (SWAY_SEC * (0.85 + 0.3 * seed)) + seed * 3.7))
+  // Speech has a pulse: a small bounce on each syllable-sized beat, so a talker is not a still card with a moving mouth.
+  if (speaking) stretch += 0.012 * Math.abs(Math.sin(t * Math.PI * 2.5))
   for (const window of travelWindows(a)) {
     const before = window.start - t
     if (before > 0 && before <= ANTICIPATION_SEC) {

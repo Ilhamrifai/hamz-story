@@ -240,7 +240,8 @@ function textWidth(font: string, text: string): number {
 /** Within this distance of the frame's vertical centre line, a dragged caption snaps onto it. */
 const CAPTION_SNAP = 0.02
 
-function Caption({ chunks, t, editor, width, height, editable }: { chunks: CaptionChunk[]; t: number; editor: EditorSettings; width: number; height: number; editable: boolean }) {
+/** The caption on screen at second `t`, laid out as the export burns it in; also used by the Clipper preview. */
+export function Caption({ chunks, t, editor, width, height, editable }: { chunks: CaptionChunk[]; t: number; editor: EditorSettings; width: number; height: number; editable: boolean }) {
   const drag = useRef<{ px: number; py: number; x: number; y: number } | null>(null)
   const updateEditor = useProject((s) => s.updateEditor)
   const style = resolveCaption(editor)

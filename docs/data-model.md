@@ -134,6 +134,7 @@ perpustakaan efek (`shared/audioLicense.ts`, IPC `assets:setLicense`).
 | `words` | `WordTiming[]` (teks + detik mulai/selesai, relatif ke file) untuk caption |
 | `estimatedTimings` | `true` kalau waktu kata masih perkiraan (belum disinkronkan) |
 | `timedBy` | `whisper-dtw` kalau waktu kata dari Whisper metode terbaru |
+| `punchSpans` | di suara narasi: posisi tiap punchline di file itu, `[{ from, to }]` dalam detik (`shared/punchline.ts`). Efek narator melewati bagian ini |
 | `voice`, `take` | ID suara dan ID rekaman utuh tempat potongan ini berasal |
 | `editedWords` | `true` kalau teks caption diedit manual |
 
@@ -154,7 +155,7 @@ Narasi dianggap **basi** (perlu direkam ulang) kalau `asset.prompt` berbeda dari
 | `geo` | proyek Peta geografi: `{ segmentSec }`, panjang segmen yang dipakai rencana. Bernarator, tiap klip melanjutkan klip sebelumnya, dan klip bersuara tidak lebih pendek dari segmen (lihat `shared/geo.ts`) |
 | `duckAmbience` | musik dikecilkan saat efek suasana diputar (pelabuhan, bawah air, angin, hujan, mesin, air deras, ombak kecil, dengung). Tidak diisi berarti nyala. Asetnya dikenali lewat `meta.motionSound`, `meta.soundKind` (file perpustakaan yang ditaruh manual), atau nama "<label>: <file>" (lihat `shared/ducking.ts`) |
 | `motionSound` | bunyi yang mengikuti video (animasi, Higgsfield, Flow, impor): `off` mematikan semuanya, `edits` per `videoAssetId:cueId` berisi `shiftMs`, volume, fade, atau `removed` (lihat `shared/motionSound.ts`) |
-| `voiceFx` | efek suara narator: `natural` (bawaan), `jernih`, `podcast`, `dramatis`, `tinggi` (lihat `shared/voiceFx.ts`) |
+| `voiceFx` | efek suara narator: `natural` (bawaan), `jernih`, `podcast`, `dramatis`, `tinggi`, `cempreng` (lihat `shared/voiceFx.ts`) |
 | `punchVoice` | suara Gemini untuk kalimat bertanda `<berat>` (bawaan `Algenib`; tidak pernah sama dengan suara narator) |
 | `voiceStyle`, `voicePace` | gaya baca Gemini (`natural`, `story`, `lively`) dan percepatan suara 1/1,1/1,2 yang dipanggang ke file suara (lihat `shared/speech.ts`) |
 | `followLine` | ajakan ikuti di akhir naskah, misalnya "Ikuti terus" + nama channel. Dipakai jalur naskah yang menutup dengan ajakan (lihat `shared/scriptTrack.ts`); kosong berarti ajakan umum |
@@ -164,16 +165,24 @@ Narasi dianggap **basi** (perlu direkam ulang) kalau `asset.prompt` berbeda dari
 | `shortsThumbnail` | desain kedua untuk proyek 16:9: thumbnail Shorts 9:16 (bentuknya sama dengan `thumbnail`) |
 | `creativeVisuals` | sakelar *Visual kreatif* langkah Naskah: rencana visual boleh membuat gambar perbandingan/peta/diagram berlabel (`shared/layouts.ts`); kosong = semua gambar tanpa teks |
 | `cartoonFps` | `60` = Motion kartun dirender 60 fps (gerak lebih mulus, render 2x lebih lama); kosong = 30 fps |
+| `animationFps` | `60` = animasi kode (Hikmah hadis, motion graphic, editorial) dirender 60 fps; kosong = 30 fps. Angka yang dipakai tiap video tersimpan di `meta.animation.fps` asetnya |
 | `factCheck` | hasil cek fakta terakhir (`FactCheck`): klaim per adegan dengan `verdict`, `query`, dan `source`/`done` yang diisi pengguna. Sumber yang diisi masuk paket upload |
 | `cartoon` | penanda proyek Motion kartun 3D: rumus naskah dan panel Storyboard mengikutinya. Isinya opsional: `look` (`classic`/`daily`/`flat`; `flat` membuat rencana bertanda `style: 'flat'` dengan `cards` dan `backdrop` per shot, dilukis oleh `FlatEngine`), `camera` (gaya kamera cerita), `approach` (gaya narasi dari `CARTOON_APPROACHES`; kosong = aturan bawaan), dan `roster` (tempat yang boleh dipakai, `notes` isi tiap tempat, dan tokoh rancangan pengguna, dibaca dengan `readCartoonRoster`) |
 | `hikmah` | proyek Hikmah hadis: `{ hadithId, verified? }` dari `HADITHS` (`shared/hadith.ts`), atau hadis yang diambil dari sumber dengan salinannya di `hadith` (`shared/hadithImport.ts`, baca lewat `projectHadith`); dipasangkan dengan `explainer.style = 'hikmah'`. Naskah wajib mengutip terjemahannya, kartu video memakai teksnya. `approach` = id `HIKMAH_APPROACHES` (kosong = otomatis), `modern`/`fresh` = sakelar contoh modern dan hindari pola video sebelumnya (kosong = nyala), `chosen = { approach, reason }` = gaya yang dipakai naskah terakhir. `verified = { key, at }` adalah centang "sudah memeriksa sumber" di dialog ekspor; `key` = `hikmahVerifyKey` (hadis + kata-kata narasi), jadi mengubah naskah atau hadis membatalkannya |
 | `gameplay` | proyek Roblox Story: `{ background?: { assetId, inMs, volumeDb, focusX }, ideas?: SentenceIdea[] }` (`shared/gameplay.ts`). Rekaman gameplay diputar di belakang semua klip yang tidak punya gambar sendiri, mulai dari `inMs` dan diulang; `volumeDb` suara game (-60 = mati), `focusX` bagian rekaman lebar yang tampil. Overlay gambar boleh punya `cue: { clipId, word }` (menempel ke kata pertama sebuah kalimat) dan `pop` (animasi muncul); `captionWords: 99` = caption per kalimat. `ideas` = saran gambar AI per kalimat (`clipId`, `word`, ide, kata kunci, prompt, `jobId` selama gambarnya dibuat). |
+| `clipper` | proyek Clipper (`ClipperSettings`, `shared/clipper.ts`): `url` sumber, `layout` (`kind` single/split/fit, `splitAt`, `panels`, `follow?` = layar yang mengikuti wajah), `moments` (`ClipperMoment[]`: potongan `startMs`/`endMs`, judul, hook, caption, alasan, skor, `layout?` sendiri, `translation?`, `track?` = jalur kamera `ClipperTrack`), `hook`, `subtitles`, `banner?`, `watermark?`. Selalu dibaca lewat `clipperSettings(editor)`, yang mengisi nilai bawaan. Tabel `clips` proyek ini kosong (lihat [clipper.md](clipper.md)) |
 | `storyboardReview` | hasil terakhir *Periksa storyboard* (`StoryboardReview`): ringkasan, `items` per klip (`verdict` match/weak/mismatch, `issue`, `fix`), dan `key` = `storyboardReviewKey(clips)` untuk menandai hasil lama |
 | `research` | sumber fakta dari langkah Ide (`Research`): `facts` (teks, `sourceIds`, `use`), `sources` (judul, link, situs, `manual` untuk link pengguna), `engine` (`google`/`wikipedia`), `useInScript`, dan `usage` (ID klip → ID fakta, diisi saat naskah disusun). Ditulis ke `<video>-sumber.txt` saat ekspor |
 
 Properti opsional baru di `EditorSettings` tidak butuh migrasi; berikan nilai bawaan saat dibaca (`?? 0`).
-`duplicateProject` memetakan ulang ID aset di dalam `EditorSettings` (`musicAssetId`, overlay gambar, `thumbnail`, `shortsThumbnail`) ke
-salinannya; ID aset baru di sini harus ikut dipetakan di sana.
+`duplicateProject` memetakan ulang ID aset di dalam `EditorSettings` (`musicAssetId`, overlay gambar, `thumbnail`, `shortsThumbnail`,
+banner Clipper) ke salinannya; ID aset baru di sini harus ikut dipetakan di sana.
+
+Aset proyek Clipper: video sumber (`kind = 'video'`, `meta.clipperSource`, `meta.hasAudio`, `meta.title`, `meta.url?`, dan
+`meta.transcript = { words, source, language }` setelah ditranskripsi; kata-katanya ada di `<file video>.transcript.json`), dan klip
+hasil render (`kind = 'export'`, `meta.clipperMoment` = ID momen, `meta.renderKey`, `meta.exportedPath` = salinannya di folder ekspor,
+`meta.uploads` = riwayat unggah `ClipperUpload[]`). Saat proyek diduplikasi, `exportedPath` dan `uploads` tidak ikut: keduanya milik
+proyek asal.
 
 Aset `kind = 'thumbnail'` adalah versi thumbnail yang disimpan (JPG 1280×720, atau 1080×1920 untuk Shorts, di
 `thumbnails/`), dengan desainnya di `meta.design`. Di proyek 16:9, versi tegak adalah milik Shorts (`thumbnailVersions`). Gambar latar yang dibuat atau diimpor untuk thumbnail adalah aset `image` tanpa `clipId`/`characterId`.
@@ -217,7 +226,8 @@ bersama penyimpanan aset bukti. Tidak ada kolom klip atau migrasi baru.
 `defaultTtsProvider`, `defaultLanguage`, `exportFolder`, `llmProvider`, `llmModels` (model per penyedia LLM),
 `customBaseUrl`, `geminiTtsModel`, `elevenModel`, `imageModel`, `videoModel` (bawaan untuk proyek baru),
 `whisperAuto` (sinkron caption otomatis setelah narasi Gemini), `imageProvider`/`imageBaseUrl`/`imageApiModel`
-(gambar lewat ChatGPT/OpenAI), `channelPresets` (`ChannelPreset[]`, lihat di bawah), `cartoonRosters` (`CartoonRosterEntry[]`: pustaka pemeran & tempat Motion kartun 3D).
+(gambar lewat ChatGPT/OpenAI), `channelPresets` (`ChannelPreset[]`, lihat di bawah), `cartoonRosters` (`CartoonRosterEntry[]`: pustaka pemeran & tempat Motion kartun 3D),
+`uploadPostUser` dan `uploadPostPlatforms` (profil Upload-Post dan jejaring yang terakhir dicentang untuk unggah klip Clipper).
 
 **Preset channel** (`src/main/presets.ts`): gaya, format, durasi, bahasa, suara (penyedia + suaranya), model, tampilan
 caption dan volume (`PresetEditor`), serta pemeran tetap. Lembar karakter disalin ke `<data>/presets/<id>/` supaya

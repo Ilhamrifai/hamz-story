@@ -1,0 +1,42 @@
+{
+  "title": "How Fish Know You're There",
+  "voice": "am_michael",
+  "speed": 1.0,
+  "lead": 0.4,
+  "outro": 1.4,
+  "gap": 0.28,
+  "music": "pond",
+  "sources": [
+    "Wikipedia, 'Snell's window' (seen from under water, the whole sky above appears inside a circle about 97 degrees across; outside it the surface reflects the underwater scene by total internal reflection; objects near the horizon are squeezed into the window's edge)",
+    "Wikipedia, 'Lateral line' (a row of sense organs along each side of a fish that detects movement, vibration and pressure changes in the water)",
+    "Wikipedia, 'Speed of sound' (about 343 m/s in air at 20 °C and about 1,480 m/s in fresh water: roughly 4.3 times faster)",
+    "Wikipedia, 'The Compleat Angler' (Izaak Walton, first published 1653; the book closes with the words 'Study to be quiet', from 1 Thessalonians 4:11)",
+    "Angling advice repeated across fishing guides (Take Me Fishing / RBFF, state wildlife agencies): keep a low profile, tread lightly on the bank and keep your shadow off the water, because fish read shadows from above as birds"
+  ],
+  "lines": [
+    { "text": "That fish already knows you're here.", "caps": "That *fish | already *knows | you're here." },
+    { "text": "Before your bait even touches the water.", "caps": "Before your *bait | even touches | the water." },
+    { "text": "Down there, a fish has three alarms,", "caps": "Down there, | a fish has | three *alarms," },
+    { "text": "and most of us set off all three.", "caps": "and most of us | set off | all *three.", "gap": 0.4 },
+    { "text": "Alarm one: its eyes.", "caps": "Alarm one: | its *eyes.", "gap": 0.3 },
+    { "text": "Looking up, a fish sees the whole sky squeezed into one circle,", "caps": "Looking up, | a fish sees | the whole *sky | squeezed into | one *circle," },
+    { "text": "about ninety-seven degrees wide.", "caps": "about *97 degrees | wide." },
+    { "text": "Outside that circle, the surface is a mirror.", "caps": "Outside that circle, | the surface | is a *mirror." },
+    { "text": "But light bends at the edge,", "caps": "But light *bends | at the edge," },
+    { "text": "so a fish can see you standing tall on the bank.", "caps": "so a fish | can *see you | standing *tall | on the bank.", "gap": 0.4 },
+    { "text": "Alarm two: its body.", "caps": "Alarm two: | its *body.", "gap": 0.3 },
+    { "text": "Down each side runs a line of sensors called the lateral line.", "caps": "Down each side | runs a line | of *sensors | called the | *lateral line." },
+    { "text": "It feels every thump of your boots through the mud,", "caps": "It *feels | every *thump | of your boots | through the mud," },
+    { "text": "and sound moves about four times faster in water than in air.", "caps": "and sound moves | about *four times | faster in *water | than in air.", "gap": 0.4 },
+    { "text": "Alarm three: shadows.", "caps": "Alarm three: | *shadows.", "gap": 0.3 },
+    { "text": "To a fish, a shadow sliding over the water means a bird,", "caps": "To a fish, | a *shadow | sliding over | the water | means a *bird," },
+    { "text": "and a bird means run.", "caps": "and a bird | means *run.", "gap": 0.45 },
+    { "text": "Anglers have known this for centuries.", "caps": "Anglers have known this | for *centuries." },
+    { "text": "In sixteen fifty-three, Izaak Walton closed his famous fishing book", "caps": "In *1653{2} | Izaak Walton | closed his famous | fishing book" },
+    { "text": "with four words:", "caps": "with *four words:" },
+    { "text": "study to be quiet.", "caps": "*Study to be *quiet.", "gap": 0.5 },
+    { "text": "So crouch low, step soft, and keep the sun in your face.", "caps": "So *crouch low, | step *soft, | and keep the *sun | in your face." },
+    { "text": "Save this for your next trip.", "caps": "*Save this | for your next trip.", "gap": 0.35 },
+    { "text": "Because the best cast is the one the fish never saw coming.", "caps": "Because the best *cast | is the one | the fish | never saw *coming." }
+  ]
+}

@@ -48,6 +48,8 @@ Jendela dibuat dengan `sandbox: true`, `contextIsolation: true`, `nodeIntegratio
 | `models:list` | | daftar model live dari penyedia (dicache) |
 | `export:*` | start, defaultFolder, pickFolder, reveal | ekspor MP4 |
 | `whisper:*` | status, download, cancel, remove, openFolder | model Whisper lokal |
+| `clipper:*` | pickSource, importUrl, transcribe, transcript, findMoments, translate, track, suggestLayout, render, upload, reveal, ytdlpStatus, installYtdlp | proyek Clipper (lihat [clipper.md](clipper.md)) |
+| `uploadPost:profiles` | | profil akun Upload-Post dan jejaring yang terhubung |
 | `app:*` | openExternal (hanya https), copyText, version | utilitas |
 
 Event dari main ke renderer (`src/main/events.ts`): `event:job`, `event:clip` (patch kolom klip),
@@ -62,8 +64,9 @@ renderer lewat `event:job` (progres, pesan, error).
 |---|---|---|
 | `higgsfield` | 3 | gambar, lembar karakter, video |
 | `tts` | 2 | narasi, TTS per klip |
-| `whisper` | 1 | sinkron caption (Whisper memakai banyak core CPU) |
-| `export` | 1 | ekspor MP4 |
+| `whisper` | 1 | sinkron caption (Whisper memakai banyak core CPU), impor dan transkripsi Clipper |
+| `export` | 1 | ekspor MP4, render klip Clipper |
+| `upload` | 2 | unggah klip Clipper lewat Upload-Post |
 
 Setiap job punya `AbortController` sehingga bisa dibatalkan (`generate:cancel`). Saat aplikasi dibuka lagi,
 `resumeJobs()` melanjutkan permintaan Higgsfield yang sudah terkirim; job lain yang terputus ditandai gagal.
@@ -83,7 +86,10 @@ F:\Bang Story\
   studio.db                 SQLite: proyek, klip, pemeran, aset, job, pengaturan, kunci terenkripsi, cache
   projects\<id-proyek>\
     images\  videos\  audio\  music\  overlays\     file hasil generate dan unggahan
+    clipper\                                        proyek Clipper: video sumber, transkripnya, dan klip di out\
   models\whisper\ggml-small.bin                     model Whisper (diunduh dari Pengaturan)
+  models\face-yunet.onnx                            model wajah Clipper (diunduh saat pertama dipakai)
+  tools\yt-dlp\                                     yt-dlp untuk Clipper (dipasang pengguna dari halaman Clipper)
   style-refs\<id-gaya>\                             gambar contoh gaya (berlaku untuk semua proyek)
   tmp\                                              file sementara render/Whisper (dihapus setelah selesai)
   exports\                                          tujuan MP4 dan paket upload bawaan

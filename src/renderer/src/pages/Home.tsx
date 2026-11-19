@@ -64,7 +64,7 @@ export function Home() {
   const [filter, setFilter] = useState<(typeof FILTERS)[number]['id']>('all')
   const [query, setQuery] = useState('')
   const [synopsis, setSynopsis] = useState('')
-  const [kind, setKind] = useState<'story' | 'affiliate' | 'motion' | 'cartoon' | 'cooking' | 'geo' | 'hikmah' | 'gameplay'>('story')
+  const [kind, setKind] = useState<'story' | 'affiliate' | 'motion' | 'cartoon' | 'cooking' | 'geo' | 'hikmah' | 'gameplay' | 'clipper'>('story')
   const [geoIdeas, setGeoIdeas] = useState<GeoIdea[]>([])
   const [hadithId, setHadithId] = useState('')
   const [hadithQuery, setHadithQuery] = useState('')
@@ -120,7 +120,7 @@ export function Home() {
     }
   }
 
-  const pickKind = (value: 'story' | 'affiliate' | 'motion' | 'cartoon' | 'cooking' | 'geo' | 'hikmah' | 'gameplay'): void => {
+  const pickKind = (value: 'story' | 'affiliate' | 'motion' | 'cartoon' | 'cooking' | 'geo' | 'hikmah' | 'gameplay' | 'clipper'): void => {
     if (value === kind) return
     if (kind === 'story') setStoryFormat({ durationSec, aspectRatio, styleId })
     if (value === 'affiliate') {
@@ -143,6 +143,8 @@ export function Home() {
       setAspectRatio('9:16')
     } else if (value === 'gameplay') {
       setDurationSec(GAMEPLAY_DEFAULT_SEC)
+      setAspectRatio('9:16')
+    } else if (value === 'clipper') {
       setAspectRatio('9:16')
     } else if (value === 'motion') {
       setDurationSec(EDITORIAL_MAX_SECONDS)
@@ -246,7 +248,7 @@ export function Home() {
     if (kind === 'hikmah' && !hadithId) { toast('error', 'Pilih satu hadis dulu.'); return }
     setCreating(true)
     try {
-      const b = await window.api.projects.create({ synopsis, durationSec, language, aspectRatio, styleId, ttsProvider: tts, presetId: presetId || undefined, ...(kind === 'affiliate' ? { affiliate, affiliatePhotoIds: productPhotos.map((p) => p.id) } : {}), ...(kind === 'cartoon' ? { cartoon: true } : {}), ...(kind === 'cooking' ? { cooking: true } : {}), ...(kind === 'geo' ? { geo: true } : {}), ...(kind === 'gameplay' ? { gameplay: true } : {}), ...(kind === 'hikmah' ? { hikmah: hadithId, hikmahLook } : {}), ...(kind === 'motion' ? { explainer: { style: 'editorial', scenes: 'auto' } } : {}) })
+      const b = await window.api.projects.create({ synopsis, durationSec, language, aspectRatio, styleId, ttsProvider: tts, presetId: presetId || undefined, ...(kind === 'affiliate' ? { affiliate, affiliatePhotoIds: productPhotos.map((p) => p.id) } : {}), ...(kind === 'cartoon' ? { cartoon: true } : {}), ...(kind === 'cooking' ? { cooking: true } : {}), ...(kind === 'geo' ? { geo: true } : {}), ...(kind === 'gameplay' ? { gameplay: true } : {}), ...(kind === 'clipper' ? { clipper: true } : {}), ...(kind === 'hikmah' ? { hikmah: hadithId, hikmahLook } : {}), ...(kind === 'motion' ? { explainer: { style: 'editorial', scenes: 'auto' } } : {}) })
       go({ name: 'project', id: b.project.id })
     } catch (e) {
       toast('error', errorText(e))
@@ -314,11 +316,11 @@ export function Home() {
           <div>
             <h1 className="font-display text-[46px] font-bold leading-[1.08] tracking-[-0.025em]">Mau bikin video apa hari ini?</h1>
             <p className="mt-3 text-[17px] text-ink-2">
-              {kind === 'gameplay' ? 'Tulis ceritanya. AI menyusun naskah bercerita yang dibacakan narator, caption muncul di atas, dan rekaman gameplay Roblox-mu diputar di belakangnya.' : kind === 'hikmah' ? 'Pilih hadis perumpamaan. AI menulis naskah yang dekat dengan hidup anak muda, lalu motion graphic menghidupkan perumpamaannya. Teks Arab dan terjemahan hadisnya dipasang apa adanya oleh aplikasi.' : kind === 'geo' ? 'Tulis fakta geografinya. AI menyusun narasi dokumenter dan adegan peta satelit 3D dengan garis neon, lalu tiap video lanjut dari frame terakhir video sebelumnya.' : kind === 'cooking' ? 'Tulis masakannya. AI menyusun video masak bergaya anime lukisan tanpa narator, dari bahan mentah sampai hidangan jadi.' : kind === 'motion' ? 'Tulis topiknya. AI menyusun naskah maksimal 60 detik, lalu teks besar dan grafis bergerak mengikuti suara narator.' : kind === 'cartoon' ? 'Tulis kisah nyata yang mengejutkan. AI menyusun naskah dan adegan, lalu komputer ini merender tokoh kartun di dunia 3D tanpa pembuat video AI.' : kind === 'affiliate' ? 'Kenalkan produkmu. AI menyusun pembuka, manfaat, demonstrasi, dan ajakan membeli.' : 'Tulis idenya. AI menyusun klip, naskah, dan suaranya, lalu kamu tinggal merapikan di editor.'}
+              {kind === 'clipper' ? 'Masukkan video panjang (stream, podcast, tutorial). Ucapannya ditranskripsi, AI memilih momen terbaiknya, lalu tiap momen jadi klip vertikal dengan subtitle dan teks hook, siap untuk TikTok, Reels, dan Shorts.' : kind === 'gameplay' ? 'Tulis ceritanya. AI menyusun naskah bercerita yang dibacakan narator, caption muncul di atas, dan rekaman gameplay Roblox-mu diputar di belakangnya.' : kind === 'hikmah' ? 'Pilih hadis perumpamaan. AI menulis naskah yang dekat dengan hidup anak muda, lalu motion graphic menghidupkan perumpamaannya. Teks Arab dan terjemahan hadisnya dipasang apa adanya oleh aplikasi.' : kind === 'geo' ? 'Tulis fakta geografinya. AI menyusun narasi dokumenter dan adegan peta satelit 3D dengan garis neon, lalu tiap video lanjut dari frame terakhir video sebelumnya.' : kind === 'cooking' ? 'Tulis masakannya. AI menyusun video masak bergaya anime lukisan tanpa narator, dari bahan mentah sampai hidangan jadi.' : kind === 'motion' ? 'Tulis topiknya. AI menyusun naskah maksimal 60 detik, lalu teks besar dan grafis bergerak mengikuti suara narator.' : kind === 'cartoon' ? 'Tulis kisah nyata yang mengejutkan. AI menyusun naskah dan adegan, lalu komputer ini merender tokoh kartun di dunia 3D tanpa pembuat video AI.' : kind === 'affiliate' ? 'Kenalkan produkmu. AI menyusun pembuka, manfaat, demonstrasi, dan ajakan membeli.' : 'Tulis idenya. AI menyusun klip, naskah, dan suaranya, lalu kamu tinggal merapikan di editor.'}
             </p>
           </div>
           <div className="flex flex-col gap-3 rounded-[18px] border-[1.5px] border-ink bg-surface py-5 pl-6 pr-5 shadow-ink-lg">
-            <Segmented value={kind} onChange={pickKind} options={[{ id: 'story', label: 'Cerita / edukasi' }, { id: 'affiliate', label: 'Video affiliate' }, { id: 'motion', label: 'Motion graphics' }, { id: 'cartoon', label: 'Motion kartun 3D' }, { id: 'cooking', label: 'Masak Anime' }, { id: 'geo', label: 'Peta geografi' }, { id: 'hikmah', label: 'Hikmah hadis' }, { id: 'gameplay', label: 'Roblox Story' }]} className="self-start" />
+            <Segmented value={kind} onChange={pickKind} options={[{ id: 'story', label: 'Cerita / edukasi' }, { id: 'affiliate', label: 'Video affiliate' }, { id: 'motion', label: 'Motion graphics' }, { id: 'cartoon', label: 'Motion kartun 3D' }, { id: 'cooking', label: 'Masak Anime' }, { id: 'geo', label: 'Peta geografi' }, { id: 'hikmah', label: 'Hikmah hadis' }, { id: 'gameplay', label: 'Roblox Story' }, { id: 'clipper', label: 'Clipper' }]} className="max-w-full flex-wrap self-start" />
             {kind === 'affiliate' && <>
               <ProductPhotoPicker photos={productPhotos} disabled={creating} onAdd={async () => {
                 const picked = await window.api.affiliate.pickPhotos()
@@ -327,14 +329,14 @@ export function Home() {
               <AffiliateBriefFields value={affiliate} onChange={setAffiliate} />
             </>}
             <label htmlFor="ide" className="text-[13px] font-semibold text-ink-2">
-              {kind === 'affiliate' ? 'Arahan tambahan (opsional)' : kind === 'gameplay' ? 'Cerita apa yang mau dinarasikan?' : kind === 'hikmah' ? 'Sudut pandang untuk penonton (opsional)' : kind === 'motion' ? 'Topik video' : kind === 'cooking' ? 'Ingin membuat masakan apa?' : kind === 'geo' ? 'Fakta peta apa yang mau diceritakan?' : 'Ide cerita atau sinopsis'}
+              {kind === 'clipper' ? 'Link video (boleh dikosongkan kalau videonya ada di komputer)' : kind === 'affiliate' ? 'Arahan tambahan (opsional)' : kind === 'gameplay' ? 'Cerita apa yang mau dinarasikan?' : kind === 'hikmah' ? 'Sudut pandang untuk penonton (opsional)' : kind === 'motion' ? 'Topik video' : kind === 'cooking' ? 'Ingin membuat masakan apa?' : kind === 'geo' ? 'Fakta peta apa yang mau diceritakan?' : 'Ide cerita atau sinopsis'}
             </label>
             <textarea
               id="ide"
-              rows={kind === 'affiliate' || kind === 'hikmah' ? 2 : 3}
+              rows={kind === 'affiliate' || kind === 'hikmah' || kind === 'clipper' ? 2 : 3}
               value={synopsis}
               onChange={(e) => setSynopsis(e.target.value)}
-              placeholder={kind === 'gameplay' ? 'Contoh: aku menolong Aldi yang dikerjai teman-temannya, ternyata dia menyimpan rahasia besar…' : kind === 'hikmah' ? 'Contoh: untuk anak muda yang capek kerja dan sering membandingkan diri di media sosial' : kind === 'geo' ? 'Contoh: kenapa pesawat jarang terbang lurus di atas Tibet?' : kind === 'cooking' ? 'Contoh: lele goreng + nasi hangat + sambal ulek' : kind === 'motion' ? 'Contoh: kenapa langit berwarna biru, tapi senja berwarna jingga…' : kind === 'cartoon' ? 'Contoh: 74 tentara merobohkan jembatan besi hanya dengan berbaris di atasnya…' : kind === 'affiliate' ? 'Contoh: gaya santai, buka dengan masalah membawa botol yang merepotkan, fokus ke bentuk dan cara pakainya.' : 'Contoh: Gajah Mada bersumpah tidak akan menikmati palapa sebelum Nusantara bersatu. Para menteri menertawakannya, tapi dia membuktikannya…'}
+              placeholder={kind === 'clipper' ? 'Tempel link YouTube, Kick, Twitch, dan lainnya. File video dari komputer dipilih di langkah berikutnya.' : kind === 'gameplay' ? 'Contoh: aku menolong Aldi yang dikerjai teman-temannya, ternyata dia menyimpan rahasia besar…' : kind === 'hikmah' ? 'Contoh: untuk anak muda yang capek kerja dan sering membandingkan diri di media sosial' : kind === 'geo' ? 'Contoh: kenapa pesawat jarang terbang lurus di atas Tibet?' : kind === 'cooking' ? 'Contoh: lele goreng + nasi hangat + sambal ulek' : kind === 'motion' ? 'Contoh: kenapa langit berwarna biru, tapi senja berwarna jingga…' : kind === 'cartoon' ? 'Contoh: 74 tentara merobohkan jembatan besi hanya dengan berbaris di atasnya…' : kind === 'affiliate' ? 'Contoh: gaya santai, buka dengan masalah membawa botol yang merepotkan, fokus ke bentuk dan cara pakainya.' : 'Contoh: Gajah Mada bersumpah tidak akan menikmati palapa sebelum Nusantara bersatu. Para menteri menertawakannya, tapi dia membuktikannya…'}
               className="resize-none bg-transparent text-lg leading-relaxed outline-none placeholder:text-muted/70"
             />
             <div className="flex flex-wrap items-center gap-2 border-t border-dashed border-line pt-3.5">
@@ -369,22 +371,22 @@ export function Home() {
                 />
               )}
               {kind === 'cooking' && <Select variant="pill" label="Suasana" value={styleId} onChange={setStyleId} options={COOKING_SCENES.map((c) => ({ value: c.styleId, label: c.label, note: c.hint }))} menuWidth={340} />}
-              <Select
+              {kind !== 'clipper' && <Select
                 variant="pill"
                 label="Durasi"
                 value={durationSec}
                 onChange={setDurationSec}
                 options={(kind === 'cooking' ? COOKING_DURATIONS : kind === 'geo' ? GEO_DURATIONS : kind === 'gameplay' ? GAMEPLAY_DURATIONS : kind === 'hikmah' ? HIKMAH_DURATIONS : DURATIONS.filter((d) => kind !== 'motion' || d.sec <= EDITORIAL_MAX_SECONDS)).map((d) => ({ value: d.sec, label: d.label }))}
-              />
+              />}
               <Select
                 variant="pill"
-                label="Bahasa"
+                label={kind === 'clipper' ? 'Bahasa yang diucapkan di video' : 'Bahasa'}
                 value={language}
                 onChange={setLanguage}
                 options={LANGUAGES.map((l) => ({ value: l.code, label: l.label }))}
                 menuWidth={200}
               />
-              {kind !== 'cooking' && <>
+              {kind !== 'cooking' && kind !== 'clipper' && <>
                 <Select variant="pill" label="Format" value={aspectRatio} onChange={setAspectRatio} options={ASPECTS} menuWidth={200} />
                 {kind !== 'geo' && kind !== 'hikmah' && kind !== 'gameplay' && <StyleMenu value={styleId} onChange={setStyleId} />}
                 <Select variant="pill" label="Suara narator" value={tts} onChange={setTts} options={ttsOptions} menuWidth={280} />

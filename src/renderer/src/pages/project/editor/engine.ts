@@ -301,6 +301,13 @@ export function usePlaybackEngine(
       if (!it.audio) continue
       const key = `${it.clip.id}|${it.audio.id}`
       keep.add(key)
+      // The same voice plays from another file once a narrator effect is picked or its files are ready (and the plain
+      // file again for "natural"); an element kept from before would go on playing the old one.
+      const loaded = map.get(key)
+      if (loaded && loaded.getAttribute('src') !== it.audio.url) {
+        loaded.pause()
+        map.delete(key)
+      }
       if (!map.has(key)) {
         const a = new Audio(it.audio.url)
         a.preload = 'auto'

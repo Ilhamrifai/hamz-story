@@ -656,6 +656,8 @@ export type FrontOpts = {
   phase?: number; expr?: Expr; mode?: "march" | "stroll" | "stand" | "sit" | "fall"; look?: number; blink?: boolean | number; lift?: number;
   prop?: Prop; tilt?: number; headTilt?: number; wave?: number; point?: boolean; carry?: Carry;
   headBob?: number; mouthOpen?: number; typing?: number; pointSide?: -1 | 1; pointAmount?: number;
+  /** Bang Story: with mode "sit", the height of the seat in drawing pixels; absent sits on the ground. */
+  seat?: number;
   /** canvas angle the key light comes FROM (painted crescent + thick outline side) */
   light?: number; facing?: -1 | 0 | 1; seed?: number;
   /** Bang Story: seen from behind (the near actor of an over-the-shoulder shot): no face, no buttons, hair over the head. */
@@ -833,14 +835,16 @@ const footStroke = (p: Pen, a: P2, b: P2, w: number, col: string) => {
 export const bodyFront = (p: Pen, o: Outfit, opts: FrontOpts) => {
   const { phase = 0, expr = "neutral", mode = "march", look = 0, blink = false, lift = 60, prop = null, tilt = 0, headTilt = 0, wave,
     point = false, carry, light = DEF_LIGHT, facing = 0, seed = 1, back = false,
-    headBob = 0, mouthOpen = 0, typing, pointSide = 1, pointAmount = 1 } = opts;
+    headBob = 0, mouthOpen = 0, typing, pointSide = 1, pointAmount = 1, seat = 0 } = opts;
   const round = o.figure === "round", BB = BUILD[o.build ?? "adult"], Bd = round ? roundBuild(BB) : BB;
   const skin = o.skin ?? SKIN, two = Math.PI * 2, lid = lidOf(blink);
   const H = round ? roundHead(seed, Bd.a, facing, o.shape) : headBlob(seed, Bd.a, facing, o.shape), W = 2 * H.a, HH = 2 * H.b, u = W / 100;
   const tall = (1 + Bd.torso + Bd.legs) * HH, sole = 975;
   // body bob 5 % (march) / 3 % (stroll) of the height, lowest at contact (phase 0 and 0.5)
   const bob = mode === "march" ? 0.025 * tall * Math.cos(2 * two * phase) : mode === "stroll" ? 0.015 * tall * Math.cos(2 * two * phase) : 0;
-  const torsoBot = mode === "sit" ? sole - 0.2 * HH : sole - Bd.legs * HH + bob;
+  // Bang Story: on a seat the hips rest at its height (never above standing height) and the shins hang to the ground.
+  const seated = mode === "sit" && seat > 0;
+  const torsoBot = seated ? sole - Math.min(seat, Bd.legs * HH * 0.92) : mode === "sit" ? sole - 0.2 * HH : sole - Bd.legs * HH + bob;
   const chin = torsoBot - Bd.torso * HH, hc = chin - H.b, crown = hc - H.b, hipY = torsoBot - 0.12 * HH;
   const thick = thickAngle(light), ow = 5 * u;
   const legCol = mix(o.pants, INK, round ? 0.72 : 0.55), armCol = mix(o.jacket, INK, 0.5), footCol = o.boots;
@@ -850,7 +854,8 @@ export const bodyFront = (p: Pen, o: Outfit, opts: FrontOpts) => {
   p.rot = null;
   if (mode === "sit") {
     for (const side of [-1, 1]) {
-      const h: P2 = [300 + side * 15 * u, hipY], k: P2 = [300 + side * 36 * u, hipY + 0.2 * HH], f: P2 = [300 + side * 44 * u, sole - 8 * u];
+      // Seen from the front a seated thigh points at the viewer, so the knee sits just under the hip and the shin drops straight down.
+      const h: P2 = [300 + side * 15 * u, hipY], k: P2 = seated ? [300 + side * 25 * u, hipY + 0.16 * HH] : [300 + side * 36 * u, hipY + 0.2 * HH], f: P2 = seated ? [300 + side * 27 * u, sole - 8 * u] : [300 + side * 44 * u, sole - 8 * u];
       p.stroke(curve(h, k, f), legW, legCol);
       footStroke(p, [f[0] - side * 2 * u, f[1]], [f[0] + side * 12 * u, f[1] - 5 * u], footW, footCol);
     }

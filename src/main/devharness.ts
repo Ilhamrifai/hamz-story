@@ -16,13 +16,14 @@ import { importFlowVideos, rememberPicked, writeFlowKit } from './flowKit'
 import { addStyleRefs } from './styleRefs'
 import { importClipMedia } from './generation'
 import { importGameplay } from './gameplay'
+import { clipperSource, importClipperFile } from './clipper'
 import { analyzeAudioReference } from './audioReference'
 import { bakePunchline } from './narration'
 import { scriptSentences, setPunchline } from '@shared/punchline'
 import { upscaleBy } from './upscaler'
 import { assetAbsPath, binPath } from './paths'
 import { probeDurationMs } from './services/audio'
-import { activeJobFor, createProject, getBundle, insertAsset, patchClip, patchEditor, replaceStory, saveSnapshot, touchProject } from './repo'
+import { activeJobFor, createProject, getBundle, getJob, insertAsset, patchClip, patchEditor, replaceStory, saveSnapshot, touchProject } from './repo'
 import { recordCheck, setSecret } from './secrets'
 import type { ApiProvider, ExportOptions } from '@shared/types'
 
@@ -119,9 +120,9 @@ function longer<T extends { arabic: string; translation: string }>(hadith: T | u
   return hadith && times > 1 ? { ...hadith, arabic: Array(times).fill(hadith.arabic).join(' '), translation: Array(times).fill(hadith.translation).join(' ') } : hadith
 }
 
-function seedCartoon(narration = 'Tujuh puluh empat tentara merobohkan jembatan besi hanya dengan berjalan.', durationMs = 8000): string {
-  const p = createProject({ synopsis: 'Demo: tentara merobohkan jembatan', durationSec: 60, language: 'id', cartoon: true })
-  replaceStory(p.id, 'Demo kartun', [], [{ title: 'Jembatan', story: 'Tentara berbaris', narration, visualPrompt: '', durationMs, motionType: 'camera', cameraPreset: 'kenburns', motionStrength: 'sedang', videoPrompt: '', transition: 'fade', characterNames: [] }])
+function seedCartoon(narration = 'Tujuh puluh empat tentara merobohkan jembatan besi hanya dengan berjalan.', durationMs = 8000, synopsis = 'Demo: tentara merobohkan jembatan', title = 'Jembatan', story = 'Tentara berbaris'): string {
+  const p = createProject({ synopsis, durationSec: 60, language: 'id', cartoon: true })
+  replaceStory(p.id, 'Demo kartun', [], [{ title, story, narration, visualPrompt: '', durationMs, motionType: 'camera', cameraPreset: 'kenburns', motionStrength: 'sedang', videoPrompt: '', transition: 'fade', characterNames: [] }])
   return p.id
 }
 
@@ -224,9 +225,14 @@ export function attachDevHarness(win: BrowserWindow): void {
     width?: number
     height?: number
     durationMs?: number
-    /** For main "seedCartoon": the demo clip's narration and length. */
+    /** For main "seedCartoon": the demo clip's narration and length, and optionally the story around it (a real-model test plans from these). */
     narration?: string
-    main?: 'editorialRender' | 'hikmahRender' | 'cartoon' | 'cartoonAuto' | 'seedCartoon' | 'seed' | 'export' | 'key' | 'overlays' | 'speech' | 'videos' | 'import' | 'upscale' | 'flowExport' | 'flowImport' | 'styleRefs' | 'editor' | 'gameplay' | 'clipboard' | 'audioReference' | 'punchBake'
+    synopsis?: string
+    title?: string
+    story?: string
+    main?: 'editorialRender' | 'hikmahRender' | 'cartoon' | 'cartoonAuto' | 'seedCartoon' | 'seed' | 'export' | 'key' | 'overlays' | 'speech' | 'videos' | 'import' | 'upscale' | 'flowExport' | 'flowImport' | 'styleRefs' | 'editor' | 'gameplay' | 'clipboard' | 'audioReference' | 'punchBake' | 'clipper'
+    /** For main "clipper": the language spoken in the source video (default: the app's). */
+    language?: string
     /** For main "editor": settings written into the demo project's editor, e.g. a saved analysis to show without calling a model. */
     patch?: Record<string, unknown>
     /** For main "punchBake": [first word, count] to mark instead of a whole sentence. */
@@ -253,6 +259,8 @@ export function attachDevHarness(win: BrowserWindow): void {
     hadith?: string
     /** For hikmahRender: the hadith text repeated this many times, to test the card with a very long hadith. */
     repeat?: number
+    /** For editorialRender and hikmahRender: 60 renders at the smoother rate (default 30). */
+    fps?: 30 | 60
     kind?: 'image' | 'video'
     /** For main "import": the clip's further picture (ClipShot id) the file becomes. */
     shotId?: string
@@ -290,17 +298,17 @@ export function attachDevHarness(win: BrowserWindow): void {
       try {
         if (step.main === 'seed') demoId = seedDemo()
         if (step.main === 'editorialRender' && step.file && step.exportTo) {
-          const rendered = await renderAnimation({ code: editorialCode(readFileSync(step.file, 'utf8')), width: step.width ?? 1920, height: step.height ?? 1080, durationMs: step.durationMs ?? 8000, output: step.exportTo, signal: new AbortController().signal, progress: () => {}, fonts: editorialFonts() })
-          const checked = await inspectEditorialVideo(step.exportTo, Math.round(rendered.durationMs / 1000 * 30), new AbortController().signal)
+          const rendered = await renderAnimation({ code: editorialCode(readFileSync(step.file, 'utf8')), width: step.width ?? 1920, height: step.height ?? 1080, durationMs: step.durationMs ?? 8000, output: step.exportTo, fps: step.fps, signal: new AbortController().signal, progress: () => {}, fonts: editorialFonts() })
+          const checked = await inspectEditorialVideo(step.exportTo, Math.round(rendered.durationMs / 1000 * (step.fps ?? 30)), new AbortController().signal, step.fps)
           if (log) appendFileSync(log, `[harness] editorial ${rendered.durationMs}ms ${rendered.encoder} frames=${checked.frames} notes=${JSON.stringify(checked.notes)}\n`)
         }
         if (step.main === 'hikmahRender' && step.file && step.exportTo) {
-          const rendered = await renderAnimation({ code: hikmahCode(readFileSync(step.file, 'utf8'), longer(hadithById(step.hadith), step.repeat)), width: step.width ?? 1080, height: step.height ?? 1920, durationMs: step.durationMs ?? 8000, output: step.exportTo, signal: new AbortController().signal, progress: () => {}, fonts: renderFonts(HIKMAH_FONTS) })
-          const checked = await inspectEditorialVideo(step.exportTo, Math.round(rendered.durationMs / 1000 * 30), new AbortController().signal)
+          const rendered = await renderAnimation({ code: hikmahCode(readFileSync(step.file, 'utf8'), longer(hadithById(step.hadith), step.repeat)), width: step.width ?? 1080, height: step.height ?? 1920, durationMs: step.durationMs ?? 8000, output: step.exportTo, fps: step.fps, signal: new AbortController().signal, progress: () => {}, fonts: renderFonts(HIKMAH_FONTS) })
+          const checked = await inspectEditorialVideo(step.exportTo, Math.round(rendered.durationMs / 1000 * (step.fps ?? 30)), new AbortController().signal, step.fps)
           if (log) appendFileSync(log, `[harness] hikmah ${rendered.durationMs}ms ${rendered.encoder} frames=${checked.frames} notes=${JSON.stringify(checked.notes)}\n`)
         }
         if (step.main === 'seedCartoon') {
-          demoId = seedCartoon(step.narration, step.durationMs)
+          demoId = seedCartoon(step.narration, step.durationMs, step.synopsis, step.title, step.story)
           if (log) appendFileSync(log, `[harness] cartoon project ${demoId}\n`)
         }
         // The shot list's "Otomatis" on every shot: logs what the narration picked, so the rule table is checked end to end.
@@ -343,6 +351,18 @@ export function attachDevHarness(win: BrowserWindow): void {
           const asset = await importGameplay(demoId, step.file)
           patchEditor(demoId, { gameplay: { background: { assetId: asset.id, inMs: step.durationMs ?? 0, volumeDb: -12, focusX: 0.5 } } })
           if (log) appendFileSync(log, `[harness] gameplay ${asset.localPath} ${asset.durationMs}ms ${asset.width}x${asset.height} audio=${asset.meta.hasAudio}\n`)
+        }
+        // A Clipper project from a video file, without the file dialog: copies it in and transcribes it, as the picker does.
+        if (step.main === 'clipper' && step.file) {
+          const project = createProject({ clipper: true, language: step.language })
+          demoId = project.id
+          const started = Date.now()
+          const job = importClipperFile(project.id, step.file)
+          for (let n = 0; n < 7200 && ['queued', 'running'].includes(getJob(job.id)?.status ?? ''); n++) await sleep(1000)
+          const done = getJob(job.id)
+          const source = clipperSource(project.id)
+          if (log) appendFileSync(log, `[harness] clipper ${project.id} ${done?.status ?? '?'} ${Date.now() - started}ms ${done?.error ?? ''} ${source ? `${source.width}x${source.height} ${source.durationMs}ms transcript=${JSON.stringify(source.meta.transcript ?? null)}` : 'tanpa sumber'}
+`)
         }
         if (step.main === 'videos' && demoId) addDemoVideos(demoId)
         // The Storyboard's "Video manual" without its folder and file dialogs.

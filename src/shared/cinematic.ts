@@ -1,4 +1,4 @@
-import type { CartoonFraming, CartoonMove, CartoonPlan, CartoonShot, CartoonTransition, CartoonView } from './cartoon'
+import { CARTOON_PLATES, cartoonPropBox, type CartoonFraming, type CartoonMove, type CartoonPlan, type CartoonShot, type CartoonTransition, type CartoonView } from './cartoon'
 
 /**
  * Picks a camera from what a narration line talks about. A model choosing freely tends to repeat medium shots or move the
@@ -201,7 +201,7 @@ export function recommendCamera(text: string, order: 'first' | 'middle' | 'last'
  * a high angle to a crane up. The steps are what the model is told and what Otomatis falls back to; words in a line
  * can still take their own camera.
  */
-export const STORY_PRESETS = ['mystery', 'howItWorks', 'sad', 'inspiring', 'action', 'history', 'horror', 'parable'] as const
+export const STORY_PRESETS = ['mystery', 'howItWorks', 'sad', 'inspiring', 'action', 'history', 'horror', 'parable', 'whatIf'] as const
 export type StoryPreset = (typeof STORY_PRESETS)[number]
 
 export interface PresetStep extends CameraChoice {
@@ -308,15 +308,29 @@ export const STORY_PRESET_INFO: Record<StoryPreset, StoryPresetInfo> = {
   // trouble, top shots wherever a layout explains the story, word cards for names and waiting, and an ending that repeats
   // the opening picture. See docs/keputusan-teknis.md.
   parable: {
-    label: 'Kisah hikmah / kampung', hint: 'Dolly mundur → montase whip → top shot → wide cermin pembuka.', explains: false, cards: true,
+    label: 'Kisah hikmah / kampung', hint: 'Dolly mundur → montase whip → klimaks dekat tanah → wide cermin pembuka.', explains: false, cards: true,
     steps: [
       { name: 'dolly out reveal', framing: 'full', move: 'dollyOut', view: 'normal', purpose: 'dibuka dekat di belakang tokoh, lalu mundur memperlihatkan masalahnya dan siapa berdiri di mana.' },
       { name: 'montase whip', framing: 'medium', move: 'hold', view: 'normal', purpose: 'tiap contoh masalah yang makin besar tampil singkat, berpindah dengan sapuan cepat.', transition: 'whip' },
-      { name: 'top shot', framing: 'top', move: 'hold', view: 'normal', purpose: 'dari atas, supaya cara kejadiannya langsung terbaca sekali lihat.' },
+      { name: 'klimaks dekat tanah', framing: 'wide', move: 'track', view: 'normal', purpose: 'bahaya datang diikuti dari samping dekat tanah; satu shot dari atas hanya untuk cara benda itu menyelamatkan.' },
       { name: 'wide cermin', framing: 'wide', move: 'hold', view: 'normal', purpose: 'penutup mengulang gambar pembuka, kini dengan cahaya pagi dan semua orang diam.' }
     ],
-    rules: 'Parable preset (a village moral tale told fast): open close behind a character and pull back (dollyOut) to reveal the problem and who stands where: the group on one side of the frame, the lone dissenter on the other, the thing they disagree about between them. This preset replaces the general transition rule, including the slow opening: most changes are plain cuts every 1.5 to 3 seconds; use whip for each new example in a montage of troubles and for a jump in time or place; fade only for a memory. When the narration names a person for the first time, give them a medium or closeup shot with a tag card of their name ("PAK SALIM"). Each escalating cost gets its own short shot, a little bigger than the last; use top for the worst one and for the mechanism of the payoff (a blocked road, water splitting around a rock), so the layout reads at a glance. Arguments are over the shoulder with the disputed thing between the two people. A confession or a doubt is a still closeup in night light. Squeeze waiting into one insert with a calendar or clock card ("HARI 14", "JAM 02.00") and a count into a tag card ("3x"). Hold the climax longest, 4 to 5 seconds. Reactions are held: a still closeup or a row of silent faces, never a moving camera. The last scene repeats the opening shot\'s set, framing and angle in golden light, everyone quiet.',
+    rules: 'Parable preset (a village moral tale told fast): open close behind a character and pull back (dollyOut) to reveal the problem and who stands where: the group on one side of the frame, the lone dissenter on the other, the thing they disagree about between them. This preset replaces the general transition rule, including the slow opening: most changes are plain cuts every 1.5 to 3 seconds; use whip for each new example in a montage of troubles and for a jump in time or place; fade only for a memory. When the narration names a person for the first time, give them a medium or closeup shot with a tag card of their name ("PAK SALIM"). Each escalating cost gets its own short shot, a little bigger than the last. top is a diagram, so it is rare: at most one top shot for the worst trouble (a vehicle that cannot turn) and exactly one of 4 to 5 seconds for the mechanism of the payoff (water splitting around a rock); never two top or aerial shots in a row. The rest of the climax stays near the ground, each shot a different size: a high or wide look over the place before it happens, the defender startled awake in a medium shot with a clock card, a low wide toward where the danger comes from, a side track along the danger as it travels, a full shot with a kick when it hits. Arguments are over the shoulder with the disputed thing between the two people. A confession or a doubt is a still closeup in night light. Squeeze waiting into one insert with a calendar or clock card ("HARI 14", "JAM 02.00") and a count into a tag card ("3x"). Hold the climax longest, 4 to 5 seconds. Reactions are held: a still closeup or a row of silent faces, never a moving camera. The last scene repeats the opening shot\'s set, framing and angle in golden light, everyone quiet.',
     words: w('hikmah|pelajaran hidup|nasihat|wasiat|amanah|pesan (?:almarhum|bapak|ayah|ibu|kakek|nenek)|sesepuh|tetua|sekampung|satu kampung|warga (?:kampung|desa)|rapat desa|kepala desa|perumpamaan|parable|moral of')
+  },
+  // Measured from a policy explainer Short (70 s, 19 shots, average 3.7 s): every figure is a thing in a miniature town,
+  // one continuous move opens it, whips jump between figures, a crane climbs whatever is huge, and the widest pull-back
+  // is kept for the last four seconds. See docs/keputusan-teknis.md.
+  whatIf: {
+    label: 'Andai-andai / satir data', hint: 'Dolly mundur dari benda berangka → montase contoh → crane naik ke angka raksasa → mundur jauh di penutup.', explains: true,
+    steps: [
+      { name: 'dolly out dari angka', framing: 'medium', move: 'dollyOut', view: 'normal', purpose: 'dibuka dekat di benda yang memuat angka utama, lalu mundur ke orang-orang yang terkena dampaknya.' },
+      { name: 'montase contoh', framing: 'medium', move: 'track', view: 'normal', purpose: 'tiap contoh perubahan tampil singkat di tempatnya sendiri; kamera menyusur ke contoh berikutnya.', transition: 'whip' },
+      { name: 'crane naik', framing: 'low', move: 'crane', view: 'normal', purpose: 'kamera naik menyusuri batang atau tumpukan yang menjulang supaya besarnya angka terasa.' },
+      { name: 'mundur jauh', framing: 'wide', move: 'dollyOut', view: 'normal', purpose: 'penutup mundur jauh memperlihatkan semuanya sekaligus dan menjawab kalimat pembuka.' }
+    ],
+    rules: 'What-if data satire preset (a money or policy explainer told as a playful "what if"): every figure the narration says is a thing in the world with its text, never only a card: a priceboard for a price (text "OLD>NEW", flipped by a change on the word of the new value), a moneysack or a cashpile for a budget or a debt, two chartbar props for a comparison, a truck with text for money moving from one use to another, a house with text for the school, clinic or office it reaches. Open tight on the thing that holds the main figure and pull back (dollyOut) to the people it concerns; the first 6 seconds are one continuous move in one set. Each example of change gets its own shot of 2 to 4 seconds in its own place: whip when the topic jumps, glide inside one place, and a sideways track can pass two or three things standing in a row. When a figure is huge or a multiple ("80 kali", "ribuan triliun"), frame low and crane up a chartbar or a cashpile scaled 3 to 6 with the people tiny at its foot. Stage two people at the left and right of the frame facing each other, so a dollyIn between them lands on the thing or the person the punchline is about. People react to the figure in the same shot: a cheer when a price drops, a shocked face at a debt. A sobering turn switches the light to golden. The last shot pulls far back (wide, dollyOut) over everything shown and answers the opening line; no top or aerial shot before it.',
+    words: w('semisal|seandainya|andai(?:kan)?|bayangkan|kalau saja|anggaran|apbn|apbd|triliun|miliar|pajak|utang negara|subsidi|inflasi|defisit|what if|budget|trillion|billion|tax')
   }
 }
 
@@ -334,6 +348,8 @@ export const CARTOON_APPROACHES: { id: string; label: string; hint: string; rule
     rule: 'Touching: at most one gentle joke. A small kindness or sacrifice the viewer sees in hands and faces; a slower pace with one or two short pauses; the turn reveals what the kindness cost or meant; end on a quiet image, not a moral sentence.' },
   { id: 'comedy', label: 'Komedi sehari-hari', hint: 'Situasi yang relate makin kacau, ditutup punchline',
     rule: 'Everyday comedy: a situation every viewer knows (a queue, a group chat, payday, a lazy coworker) escalates over three to five beats, each bigger and funnier; the jokes come from the situation and the faces, never from mocking anyone for who they are; the last line is a punchline that flips the opening.' },
+  { id: 'whatif', label: 'Andai-andai (satir data)', hint: 'Dibuka "semisal…", beberapa perubahan nyata, satu masalah besar, lalu balik ke kenyataan', preset: 'whatIf',
+    rule: 'What-if satire about money, prices or policy: open with a playful "what if" in one sentence ("Semisal nih, ...") and at once one concrete daily figure that makes it tangible. Ground it in the next sentence: say plainly that the figure is real. Then three to five changes the what-if would bring, one sentence each with one figure or one thing a viewer could see (a price on a board, a road, a clinic), ordered from the household to the country and linked loosely ("Pertama", "Habis itu", "Gak cuma itu"). One short beat of who loses out, as a dry joke. Then fairness: one or two sentences on what the criticised thing is good for, and the real problem with it. Then the turn: the one big figure that makes the what-if impossible for now. End by answering the opening in one dry line (it can only happen "di sini", in this video). Use only figures, names and programmes the user supplied in the idea: never invent a number, a law or a quote, and where the idea gives no figure for a beat, describe the change without one. Criticise decisions and numbers, never a person\'s character, religion or origin.' },
   { id: 'inspiring', label: 'Perjuangan dan inspirasi', hint: 'Dari diremehkan sampai berhasil, tanpa kebetulan', preset: 'inspiring',
     rule: 'Inspiring: open on the low point (mocked, broke, failing) in one line; show the effort as concrete repeated tries that each cost something; success comes from the effort and a real fact, never from luck; end on a payoff image that echoes the opening low point.' }
 ]
@@ -452,7 +468,107 @@ export function directPlan(plan: CartoonPlan): CartoonPlan {
       b.reason = `${b.reason ? `${b.reason} ` : ''}Shot ketiga yang sama berturut-turut, jadi kamera mendekat pelan.`.trim()
     }
   }
+  steadyBirdsEye(shots, plan)
+  sideOnVehicles(shots, plan)
+  insideTheSet(shots, plan)
+  frontOnPlates(shots, plan)
   return { ...plan, shots }
+}
+
+/**
+ * A thing the shot is about that carries words (a price board, a sack with its budget, a named building) is filmed
+ * from the side the words are on: a camera more than 40 degrees off the plate moves to 25 degrees off it, on the side
+ * it already stood on. Vehicles carry their words on their long sides, which sideOnVehicles already turns to.
+ */
+function frontOnPlates(shots: CartoonShot[], plan: CartoonPlan): void {
+  for (const s of shots) {
+    const prop = plan.sets.find((set) => set.id === s.set)?.props.find((p) => p.id === s.subject)
+    const plate = prop ? CARTOON_PLATES[prop.kind] : undefined
+    if (!prop || !plate || plate.face === 'sides' || !(prop.text.trim() || plate.fallback) || s.follow || s.over || ['top', 'aerial', 'pov'].includes(s.framing)) continue
+    const fronts = plate.face === 'both' ? [prop.yaw, prop.yaw + 180] : [prop.yaw]
+    if (fronts.some((f) => angleGap(s.angle, f) <= 40)) continue
+    const options = fronts.flatMap((f) => [f + 25, f - 25])
+    s.angle = options.reduce((best, a) => (angleGap(a, s.angle) < angleGap(best, s.angle) ? a : best))
+    s.angle = ((s.angle + 540) % 360) - 180
+    s.reason = `${s.reason ? `${s.reason} ` : ''}Kamera pindah ke depan tulisannya supaya terbaca.`.trim()
+  }
+}
+
+const BIRDS_EYE: CartoonFraming[] = ['top', 'aerial']
+
+/**
+ * A run of shots from straight above keeps only its longest one. From above a scene is a diagram: one such shot explains
+ * a layout, a second in a row is the same flat map again, and a model told that a story "uses top shots" filmed a whole
+ * landslide as six of them. The others come back to the ground in changing sizes, from changing sides.
+ */
+function steadyBirdsEye(shots: CartoonShot[], plan: CartoonPlan): void {
+  for (let i = 0; i < shots.length; i++) {
+    if (!BIRDS_EYE.includes(shots[i].framing)) continue
+    let end = i
+    while (end + 1 < shots.length && BIRDS_EYE.includes(shots[end + 1].framing)) end++
+    if (end > i) {
+      let keep = i
+      for (let k = i; k <= end; k++) if (shots[k].end - shots[k].start > shots[keep].end - shots[keep].start) keep = k
+      let n = 0
+      for (let k = i; k <= end; k++) {
+        if (k === keep) continue
+        const s = shots[k], prop = plan.sets.find((set) => set.id === s.set)?.props.some((p) => p.id === s.subject)
+        s.framing = (prop ? (['wide', 'full', 'low'] as const) : (['wide', 'full', 'medium'] as const))[n % 3]
+        if (Math.abs(s.angle) < 10) s.angle = [25, -30, 45, -45][n % 4]
+        s.reason = `${s.reason ? `${s.reason} ` : ''}Shot dari atas beruntun diganti sudut dari dekat tanah; hanya satu yang tetap dari atas.`.trim()
+        n++
+      }
+    }
+    i = end
+  }
+}
+
+/** Props with a clear long side that read only from that side: end-on, a motorbike is two thin wheels and a truck a box. */
+const LONG_ALONG_Z = ['car', 'pickup', 'truck', 'ambulance', 'cart', 'boat']
+const LONG_ALONG_X = ['motorbike', 'bicycle', 'excavator']
+
+/**
+ * A vehicle the shot is about is seen from its side or three-quarter and whole: a camera within 35 degrees of its long
+ * axis moves to 60 degrees off it, on the side it already stood on, and a medium or closeup of it widens to full (a
+ * detail of a vehicle is an insert).
+ */
+function sideOnVehicles(shots: CartoonShot[], plan: CartoonPlan): void {
+  for (const s of shots) {
+    const prop = plan.sets.find((set) => set.id === s.set)?.props.find((p) => p.id === s.subject)
+    const alongZ = prop && LONG_ALONG_Z.includes(prop.kind), alongX = prop && LONG_ALONG_X.includes(prop.kind)
+    if (!prop || (!alongZ && !alongX) || s.follow || s.over || ['top', 'aerial', 'pov', 'insert', 'macro', 'extreme'].includes(s.framing)) continue
+    if (s.framing === 'medium' || s.framing === 'closeup') s.framing = 'full'
+    // Where the long axis points, in the same degrees as the shot angle (0 is toward +z, 90 toward +x).
+    const axis = prop.yaw + (alongZ ? 0 : 90)
+    const off = angleGap(s.angle, axis), along = Math.min(off, 180 - off)
+    if (along >= 35) continue
+    const options = [axis + 60, axis - 60, axis + 120, axis - 120]
+    s.angle = options.reduce((best, a) => (angleGap(a, s.angle) < angleGap(best, s.angle) ? a : best))
+    s.angle = ((s.angle + 540) % 360) - 180
+    s.reason = `${s.reason ? `${s.reason} ` : ''}Kendaraan diambil dari samping supaya bentuknya terbaca.`.trim()
+  }
+}
+
+/**
+ * A big thing standing at the edge of the set (a hill, a wall, a row of houses) is filmed from the middle of the set,
+ * never from behind it. A model wrote "the sound comes from the hill" as a low shot of its custom hill at angle 180:
+ * the lens stood behind the hill with nothing but its dark back in frame, two seconds of one flat colour.
+ */
+function insideTheSet(shots: CartoonShot[], plan: CartoonPlan): void {
+  for (const s of shots) {
+    const prop = plan.sets.find((set) => set.id === s.set)?.props.find((p) => p.id === s.subject)
+    if (!prop || s.follow || ['top', 'aerial', 'pov'].includes(s.framing)) continue
+    const box = cartoonPropBox(prop), yaw = (prop.yaw * Math.PI) / 180
+    if (2 * Math.max(box.hx, box.hz) * prop.scale < 6) continue
+    const x = prop.x + (box.cx * Math.cos(yaw) + box.cz * Math.sin(yaw)) * prop.scale, z = prop.z + (-box.cx * Math.sin(yaw) + box.cz * Math.cos(yaw)) * prop.scale
+    const far = Math.hypot(x, z)
+    if (far < 5) continue
+    const outward = (Math.atan2(x, z) * 180) / Math.PI, off = ((s.angle - outward + 540) % 360) - 180
+    if (Math.abs(off) >= 75) continue
+    // Mirrored to the inner side, keeping how far off the straight line the shot stood.
+    s.angle = ((outward + 180 - off + 540) % 360) - 180
+    s.reason = `${s.reason ? `${s.reason} ` : ''}Kamera dipindah ke sisi dalam supaya tidak berdiri di belakang benda besar itu.`.trim()
+  }
 }
 
 /** Labels for the shot list and the override menu. */

@@ -1,10 +1,12 @@
-import { useEffect, type ReactNode } from 'react'
-import { Play, Volume2 } from 'lucide-react'
+import { useEffect, useMemo, type ReactNode } from 'react'
+import { Play, Sparkles, Volume2 } from 'lucide-react'
 import { TRANSITIONS, TRANSITION_MAX_SEC, TRANSITION_MIN_SEC, transitionSecOf } from '@shared/motion'
 import { MOTION_SOUND_LABELS, TRANSITION_SOUNDS } from '@shared/motionSound'
+import { pickTransitions, transitionLabel } from '@shared/transitionAuto'
 import type { Clip, TransitionId } from '@shared/types'
 import { Button, Switch, cx } from '../../../components/ui'
 import { clipNumber } from '../../../lib/format'
+import { useApp } from '../../../store/app'
 import { useProject } from '../../../store/project'
 import { useAudition } from './engine'
 import { TRANSITION_ICONS, TRANSITION_NOTES, secondsLabel } from './TransitionButton'
@@ -37,6 +39,16 @@ export function TransitionPanel({ clip, next, index }: { clip: Clip; next: Clip;
 
   const joints = clips.slice(0, -1)
   const allSame = joints.every((c) => c.transition === clip.transition && transitionSecOf(c) === seconds)
+  const toast = useApp((s) => s.toast)
+  // Read from the narration alone (shared/transitionAuto.ts), so the suggestion is instant and free to try.
+  const picks = useMemo(() => pickTransitions(clips), [clips])
+  const suggestion = picks[index]
+  const differing = joints.filter((c, i) => picks[i] && c.transition !== picks[i].transition).length
+  const applyAll = (): void => {
+    joints.forEach((c, i) => { if (picks[i] && c.transition !== picks[i].transition) updateClip(c.id, { transition: picks[i].transition }) })
+    toast('info', differing ? `${differing} sambungan disesuaikan dengan narasinya.` : 'Semua sambungan sudah sesuai narasinya.')
+    preview()
+  }
 
   return (
     <>
@@ -47,6 +59,27 @@ export function TransitionPanel({ clip, next, index }: { clip: Clip; next: Clip;
           {clipNumber(index)} → {clipNumber(index + 1)}
         </span>
       </div>
+      {suggestion && (
+        <Section title="Otomatis sesuai narasi">
+          <p className="text-[13px] leading-relaxed text-ink-2">
+            Saran untuk sambungan ini: <b className="text-ink">{transitionLabel(suggestion.transition)}</b>. {suggestion.reason}
+          </p>
+          <div className="flex flex-wrap gap-2">
+            <Button size="sm" variant="accent" icon={<Sparkles className="size-4" />} onClick={applyAll}>
+              Otomatis semua sambungan
+            </Button>
+            {clip.transition !== suggestion.transition && (
+              <Button size="sm" onClick={() => { updateClip(clip.id, { transition: suggestion.transition }); preview() }}>
+                Pakai di sambungan ini
+              </Button>
+            )}
+          </div>
+          <p className="text-xs leading-relaxed text-muted">
+            Transisi dipilih dari kalimat pembuka tiap klip: lompatan waktu, pindah tempat, jawaban, kejutan, atau urutan poin. Tidak memakai kuota AI dan
+            tidak mengubah durasi transisi. Kamu tetap bisa mengganti satu per satu di bawah.
+          </p>
+        </Section>
+      )}
       <Section title="Jenis transisi">
         <p className="truncate text-[13px] text-ink-2" title={`${clip.title} → ${next.title}`}>
           {clip.title} → {next.title}

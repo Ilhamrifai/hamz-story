@@ -17,6 +17,8 @@ import type { Hadith } from './hadith'
 import type { HadithImportDraft, HadithImportEdit } from './hadithImport'
 import type { AudioReference } from './audioReference'
 import type { SentenceIdea } from './gameplay'
+import type { PunchlinePick } from './punchline'
+import type { ClipperLayers, ClipperLayout, ClipperMoment, ClipperTrack, ClipperTranscript, ClipperUploadRequest, ClipperUrlOptions, UploadPostProfile, YtdlpStatus } from './clipper'
 
 /** A picture in the user's meme library (main/memes.ts). */
 export interface Meme {
@@ -111,7 +113,43 @@ export interface StudioApi {
     /** Picture ideas for the narration's sentences; one request to the active model. */
     suggestPictures(projectId: string): Promise<SentenceIdea[]>
     /** Script sentences worth reading in the deep punchline voice (shared/punchline.ts); one request, nothing is rewritten. */
-    suggestPunchlines(projectId: string): Promise<{ clipId: string; word: number; count: number }[]>
+    suggestPunchlines(projectId: string): Promise<PunchlinePick[]>
+  }
+  /** Clipper projects: a long video cut into vertical shorts (shared/clipper.ts, main/clipper.ts). */
+  clipper: {
+    /** Opens a file picker, then copies the video in and transcribes it as a job; null when cancelled. */
+    pickSource(projectId: string): Promise<Job | null>
+    /** Downloads the link's video with yt-dlp and transcribes it, as one job. */
+    importUrl(projectId: string, url: string, options: ClipperUrlOptions): Promise<Job>
+    /** Transcribes the source again with local Whisper. */
+    transcribe(projectId: string): Promise<Job>
+    /** The source's words with their times; null before it was transcribed. */
+    transcript(projectId: string): Promise<ClipperTranscript | null>
+    /** The story model's pick of moments, best first; not saved. Progress arrives as 'clipper' events. */
+    findMoments(projectId: string, count: number): Promise<ClipperMoment[]>
+    /** The spoken words of these moments in the project's translation language, by moment id; not saved. */
+    translate(projectId: string, momentIds: string[]): Promise<Record<string, NonNullable<ClipperMoment['translation']>>>
+    /**
+     * The camera paths of these moments' face-following screens, by moment id; not saved. Runs on this computer (the
+     * face model is downloaded on first use) and reports progress as 'clipper' events.
+     */
+    track(projectId: string, momentIds: string[]): Promise<Record<string, ClipperTrack>>
+    /** Screens suggested by the story model from up to three frames at these source times (one request with pictures). */
+    suggestLayout(projectId: string, atMs: number[]): Promise<ClipperLayout>
+    /** Renders one moment to MP4 with the text pictures the renderer drew; the job's result asset is the clip. */
+    render(projectId: string, momentId: string, layers: ClipperLayers): Promise<Job>
+    /** Posts a rendered clip through Upload-Post; the answers are kept on the clip's asset (meta.uploads). */
+    upload(projectId: string, assetId: string, request: ClipperUploadRequest): Promise<Job>
+    /** Shows a rendered clip in the file manager. */
+    reveal(assetId: string): Promise<void>
+    ytdlpStatus(): Promise<YtdlpStatus>
+    /** Downloads the current yt-dlp release (checked against its published SHA-256), or refreshes it. */
+    installYtdlp(): Promise<YtdlpStatus>
+  }
+  /** Upload-Post (app.upload-post.com); its key is saved and tested like the others, under 'upload-post'. */
+  uploadPost: {
+    /** The account's profiles and which networks each has connected. */
+    profiles(): Promise<UploadPostProfile[]>
   }
   /** The user's meme library, shared by every project (main/memes.ts). */
   memes: {
@@ -136,7 +174,8 @@ export interface StudioApi {
   }
   /** Narrator voice effects: every clip voice rendered with the project effect (voice asset id → URL). */
   voiceFx: {
-    prepare(projectId: string): Promise<Record<string, string>>
+    /** `fxId` is the effect the editor shows; without it the saved project's effect is used. */
+    prepare(projectId: string, fxId?: string): Promise<Record<string, string>>
   }
   /** Shorts/Reels: a few scenes of a long video as a new 9:16 project. */
   shorts: {

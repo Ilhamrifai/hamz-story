@@ -23,7 +23,7 @@ export function useVoiceFxUrls(projectId: string | undefined, fx: VoiceFxId | un
     let alive = true
     useVoiceFxState.setState({ preparing: true, error: null })
     window.api.voiceFx
-      .prepare(projectId)
+      .prepare(projectId, fx)
       .then((u) => {
         if (!alive) return
         setUrls(u)

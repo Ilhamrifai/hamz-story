@@ -34,6 +34,7 @@ Electron 44 mengunduh programnya saat pertama dipakai. Kalau `node_modules/elect
 | `node scripts/check-cartoon-performance-ui.cjs` | setelah build: render kartun 1080p/30 fps dengan GPU asli, pratinjau 1180×720, daftar aksi per tokoh, ekspor komposisi dan seed/ekspor demo biasa; data sementara, tanpa API |
 | `node scripts/check-upscaler.cjs` | paket macOS Intel/Apple Silicon dan Windows x64, checksum, resume/batal, kelengkapan model, antrean GPU dan cache atomik; tanpa jaringan |
 | `UPSCALER_TEST_ZIP=/path/paket-resmi.zip node scripts/check-upscaler-ui.cjs` | setelah build: pemasangan ZIP resmi terverifikasi melalui Electron/IPC, UI 1180×720, pertajam ilustrasi 2× dan ekspor MP4; GPU asli, data sementara |
+| `node scripts/check-clipper.cjs` | aturan Clipper: waktu kata dari subtitle json3, potongan dari nomor baris, layar dan crop, tata letak dari kotak AI, pengaturan tersimpan, kunci render, dan jalur kamera yang mengikuti wajah (orang berjalan, deteksi palsu, dua wajah, wajah hilang); tanpa jaringan |
 | `node scripts/check-audio-mix.cjs` | regresi offline envelope pratinjau vs sampel FFmpeg, trim/sumber, overlap, Shorts dan render efek dalam kelompok/jendela; tanpa API |
 | `node scripts/check-audio-editor.cjs` | setelah build: dev harness Electron 1180×720 dengan dialog native tiruan, impor/geser/trim/split/hapus efek, persistensi, duplikasi dan ekspor MP4; data sementara |
 | `node scripts/check-transition-sound.cjs` | jadwal whoosh antarklip, durasi, mute, edit/hapus, deduplikasi, perpustakaan dan cadangan sintetis; tanpa API |
@@ -78,6 +79,7 @@ $env:STUDIO_USER_DATA = "C:\temp\bangstory-dev"; npm run dev
 | `STUDIO_LOG` | file untuk menampung `console` renderer dan error harness |
 | `STUDIO_HF_BASE` | base URL Higgsfield tiruan (mock) supaya UI bisa diuji tanpa kredit |
 | `STUDIO_WHISPER_URL` | URL model Whisper alternatif (misalnya server lokal) untuk menguji unduhan |
+| `STUDIO_UPLOAD_POST_URL` | alamat server Upload-Post tiruan, untuk menguji unggah klip Clipper tanpa akun |
 | `STUDIO_GEMINI_URL`, `STUDIO_LISTEN_MS` | server Gemini tiruan dan batas waktu per percobaan untuk menguji Referensi audio (hanya mode pengembangan) |
 
 ## Dev harness (pengujian otomatis)
@@ -122,12 +124,14 @@ node_modules\electron\dist\electron.exe .
 | `main: "styleRefs"` + `styleId`, `files` | menambah gambar contoh gaya (PNG/JPG) tanpa dialog file, seperti *Tambah contoh* di pemilih gaya |
 | `main: "editor"` + `patch` | menulis pengaturan editor proyek demo, misalnya hasil analisis tersimpan (`audioReference`) untuk menguji tampilannya tanpa memanggil model |
 | `main: "gameplay"` + `file`, `durationMs` | menjadikan proyek demo Roblox Story: gambar klipnya dilepas dan `file` dipasang sebagai rekaman gameplay (seperti tombol Pilih rekaman, termasuk konversi MKV), mulai dari `durationMs` |
+| `main: "clipper"` + `file`, `language?` | membuat proyek Clipper dari `file` tanpa dialog (menyalin atau mengonversi, lalu transkripsi Whisper), menunggu sampai selesai, dan mencatat ukuran, durasi, dan jumlah kata ke `STUDIO_LOG`. Butuh model Whisper di folder data uji |
 | `main: "clipboard"` + `file` | menaruh gambar PNG di clipboard sistem, untuk menguji tombol Tempel dan Ctrl+V |
 | `main: "punchBake"` + `clip`, `words?`, `exportTo` | menandai kalimat klip ke-`clip` sebagai punchline (seluruh narasi, atau `words: [dari, jumlah]`), lalu memberi efek punchline pada suara klip itu dan menyalin hasilnya ke `exportTo`. Jalankan setelah `main: "speech"`; tidak memanggil TTS |
 | `main: "key"` + `provider`, `ok` | menyimpan kunci palsu dengan status tes lulus/gagal |
-| `main: "hikmahRender"` + `file`, `exportTo`, `hadith`, `repeat?` | merender badan kode Canvas dari `file` dengan kit Hikmah hadis dan kartu hadis `hadith` (id di `shared/hadith.ts`), tanpa AI; jumlah frame masuk `STUDIO_LOG`. `repeat` menggandakan teks hadis untuk menguji kartu hadis panjang |
+| `STUDIO_LOG` + animasi kode yang gagal dirender | badan kode yang gagal disimpan sebagai `<STUDIO_LOG>.failed-<waktu>.js` (hanya mode pengembangan). Job yang gagal tidak menyimpan apa pun, jadi inilah satu-satunya cara melihat kode dari model sungguhan yang macet atau error; render ulang dengan `hikmahRender` untuk mempersempit penyebabnya |
+| `main: "hikmahRender"` + `file`, `exportTo`, `hadith`, `repeat?`, `fps?` | merender badan kode Canvas dari `file` dengan kit Hikmah hadis dan kartu hadis `hadith` (id di `shared/hadith.ts`), tanpa AI; jumlah frame masuk `STUDIO_LOG`. `repeat` menggandakan teks hadis untuk menguji kartu hadis panjang; `fps: 60` merender di 60 fps (juga untuk `editorialRender`) |
 | `main: "export"` + `exportTo`, `projectId` | mengekspor proyek demo (atau proyek tertentu) ke folder |
-| `main: "seedCartoon"` + `narration`, `durationMs` | membuat proyek Motion kartun 3D satu klip (narasi dan durasi bisa diatur) |
+| `main: "seedCartoon"` + `narration`, `durationMs`, `synopsis`, `title`, `story` | membuat proyek Motion kartun 3D satu klip (narasi dan durasi bisa diatur; sinopsis, judul, dan cerita klip untuk tes dengan model sungguhan) |
 | `main: "cartoon"` + `file`, `clip` | menyimpan rencana adegan dari `file` (JSON seperti jawaban AI) lalu merendernya tanpa AI; path MP4 masuk `STUDIO_LOG` |
 | `main: "cartoonAuto"` + `file`, `clip` | menyimpan rencana dari `file`, menekan **Otomatis** di setiap shot, lalu mencatat framing, gerak, tampilan, dan alasannya ke `STUDIO_LOG` |
 | `js` | menjalankan JavaScript di halaman (boleh `async`); hasil `console.log` masuk ke `STUDIO_LOG` |

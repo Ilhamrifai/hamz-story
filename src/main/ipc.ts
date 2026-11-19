@@ -1,6 +1,10 @@
 import { importCartoonReferences } from './cartoonReferences'
 import { analyzeAudioReference, AUDIO_REFERENCE_EXTENSIONS } from './audioReference'
 import { importGameplay, suggestPunchlines, suggestSentencePictures } from './gameplay'
+import { clipperTranscript, findClipperMoments, importClipperFile, importClipperUrl, renderClipperMoment, revealClipperClip, suggestClipperLayout, trackClipperMoments, transcribeClipper, translateClipperMoments, uploadClipperMoment } from './clipper'
+import { installYtdlp, ytdlpStatus } from './services/ytdlp'
+import * as uploadPost from './services/uploadPost'
+import { CLIPPER_EXTENSIONS, type ClipperLayers, type ClipperUploadRequest, type ClipperUrlOptions } from '@shared/clipper'
 import { addMemeFromAsset, addMemes, listMemes, removeMeme, useMeme } from './memes'
 import { GAMEPLAY_EXTENSIONS } from '@shared/gameplay'
 import { randomInt, randomUUID } from 'node:crypto'
@@ -139,6 +143,7 @@ async function testProvider(provider: ApiProvider, key?: string): Promise<KeyTes
   if (provider === 'elevenlabs') return eleven.testKey(key)
   if (provider === 'gemini-tts') return gemini.testKey(key, 'tts')
   if (provider === 'openai-image') return openaiImage.testEndpoint(undefined, key)
+  if (provider === 'upload-post') return uploadPost.testKey(key)
   return llm.testLlm(provider, key)
 }
 
@@ -201,6 +206,25 @@ export function registerIpc(): void {
     const result = await dialog.showOpenDialog(ownerWindow(), { title: 'Pilih rekaman gameplay', filters: [{ name: 'Video', extensions: GAMEPLAY_EXTENSIONS }], properties: ['openFile'] })
     return result.canceled || !result.filePaths[0] ? null : importGameplay(projectId, result.filePaths[0])
   })
+  // Clipper: the source path comes only from this native picker; a link goes to yt-dlp as one argument.
+  handle('clipper:pickSource', async (projectId: string) => {
+    getProject(projectId)
+    const result = await dialog.showOpenDialog(ownerWindow(), { title: 'Pilih video yang mau dipotong', filters: [{ name: 'Video', extensions: CLIPPER_EXTENSIONS }], properties: ['openFile'] })
+    return result.canceled || !result.filePaths[0] ? null : importClipperFile(projectId, result.filePaths[0])
+  })
+  handle('clipper:importUrl', (projectId: string, url: string, opts: ClipperUrlOptions) => importClipperUrl(projectId, String(url ?? ''), opts))
+  handle('clipper:transcribe', (projectId: string) => transcribeClipper(projectId))
+  handle('clipper:transcript', (projectId: string) => clipperTranscript(projectId))
+  handle('clipper:findMoments', (projectId: string, count: number) => findClipperMoments(projectId, Number(count)))
+  handle('clipper:translate', (projectId: string, momentIds: string[]) => translateClipperMoments(projectId, Array.isArray(momentIds) ? momentIds.map(String) : []))
+  handle('clipper:track', (projectId: string, momentIds: string[]) => trackClipperMoments(projectId, Array.isArray(momentIds) ? momentIds.map(String) : []))
+  handle('clipper:suggestLayout', (projectId: string, atMs: number[]) => suggestClipperLayout(projectId, Array.isArray(atMs) ? atMs.map(Number) : []))
+  handle('clipper:render', (projectId: string, momentId: string, layers: ClipperLayers) => renderClipperMoment(projectId, momentId, layers))
+  handle('clipper:upload', (projectId: string, assetId: string, req: ClipperUploadRequest) => uploadClipperMoment(projectId, assetId, req))
+  handle('clipper:reveal', (assetId: string) => revealClipperClip(assetId))
+  handle('clipper:ytdlpStatus', () => ytdlpStatus())
+  handle('clipper:installYtdlp', () => installYtdlp())
+  handle('uploadPost:profiles', () => uploadPost.listProfiles())
   handle('audioReference:analyze', async (projectId: string) => {
     getProject(projectId)
     const result = await dialog.showOpenDialog(ownerWindow(), { title: 'Pilih video atau audio referensi', filters: [{ name: 'Video atau audio', extensions: AUDIO_REFERENCE_EXTENSIONS }], properties: ['openFile'] })
@@ -210,7 +234,7 @@ export function registerIpc(): void {
   handle('affiliate:applyReference', applyReferenceShots)
   handle('affiliate:saveReferenceGuide', saveReferenceGuide)
   handle('presets:list', () => listPresets())
-  handle('voiceFx:prepare', (projectId: string) => prepareVoiceFx(projectId))
+  handle('voiceFx:prepare', (projectId: string, fxId?: string) => prepareVoiceFx(projectId, typeof fxId === 'string' ? fxId : undefined))
   handle('shorts:suggest', (projectId: string) => suggestShorts(projectId))
   handle('shorts:create', (projectId: string, clipIds: string[], title: string) =>
     createShorts(projectId, Array.isArray(clipIds) ? clipIds.map(String) : [], String(title ?? ''))

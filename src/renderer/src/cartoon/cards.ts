@@ -1,6 +1,7 @@
 import type { CartoonPlan } from '@shared/cartoon'
 import type { CartoonCard, CartoonCardIcon } from '@shared/cartoonCards'
-import { actorAt } from './camera'
+import { modeAt } from '@shared/cartoonPerformance'
+import { actorAt, sitDrop } from './camera'
 import { headTop } from './cinematic'
 
 type G = CanvasRenderingContext2D
@@ -225,24 +226,38 @@ export function drawCartoonCards(g: G, plan: CartoonPlan, index: number, t: numb
       const [fill, ink] = TONE[card.tone]
       g.font = `900 ${Math.round(u * 22)}px ${FONT}`
       const tw = g.measureText(card.text).width, w = tw + u * 26, h = u * 38
-      const y = card.position === 'center' ? height * 0.3 : top + height * 0.06
-      const x = clamp(sideX - w / 2, width * 0.04, width * 0.96 - w)
+      // A tag that names someone hangs just over their head (lower when they sit), the way the reference pins a name
+      // badge on a character: at the top of the frame it read as a title, far from the person it was about.
+      const owner = shot.actors.find((a) => a.id === card.target)
+      const spot = owner ? actorAt(owner, t) : null
+      const crown = owner && spot ? project(spot.x, headTop(plan, owner.id) + 0.12 - (modeAt(owner, t) === 'sit' ? sitDrop(plan.cast.find((c) => c.id === owner.id)?.build ?? 'adult', owner.seat) : 0), spot.z) : null
+      const y = crown ? clamp(crown[1] - h - u * 8, top, floor - h) : card.position === 'center' ? height * 0.3 : top + height * 0.06
+      const x = clamp((crown ? crown[0] : sideX) - w / 2, width * 0.04, width * 0.96 - w)
       at(x + w / 2, y + h / 2)
       g.fillStyle = 'rgba(0,0,0,0.25)'; g.beginPath(); g.roundRect(x + u * 3, y + u * 4, w, h, u * 6); g.fill()
       g.fillStyle = fill; g.strokeStyle = INK; g.lineWidth = u * 2.2; g.beginPath(); g.roundRect(x, y, w, h, u * 6); g.fill(); g.stroke()
       g.fillStyle = ink; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(card.text, x + w / 2, y + h / 2 + u)
     } else if (card.kind === 'line') {
       const color = chalk ? CHALK : INK
-      g.font = `800 ${Math.round(u * 20)}px ${FONT}`
       const iconR = card.icon !== 'none' ? u * 17 : 0
-      const tw = g.measureText(card.text).width, w = tw + (iconR ? iconR * 2 + u * 12 : 0)
-      const x = clamp(sideX - w / 2, width * 0.06, width * 0.94 - w), y = lineY
-      lineY += u * 46
+      const lead = iconR ? iconR * 2 + u * 12 : 0
+      // A line longer than the frame is written smaller, then on two rows: it used to run off both edges of a vertical frame.
+      const room = width * 0.88 - lead
+      let size = u * 20
+      g.font = `800 ${Math.round(size)}px ${FONT}`
+      const full = g.measureText(card.text).width
+      if (full > room) { size = Math.max(u * 15, (size * room) / full); g.font = `800 ${Math.round(size)}px ${FONT}` }
+      const rows = g.measureText(card.text).width > room ? wrap(g, card.text, room).slice(0, 2) : [card.text]
+      const tw = Math.max(...rows.map((r) => g.measureText(r).width)), w = tw + lead
+      const step = size * 1.25
+      const x = clamp(sideX - w / 2, width * 0.06, Math.max(width * 0.06, width * 0.94 - w)), y = lineY
+      lineY += u * 46 + (rows.length - 1) * step
       // Writes on from left to right over half a second, like chalk.
       const reveal = clamp((t - card.at) / 0.5, 0, 1)
-      g.save(); g.beginPath(); g.rect(x - u * 4, y - u * 24, (w + u * 8) * reveal, u * 48); g.clip()
+      g.save(); g.beginPath(); g.rect(x - u * 4, y - u * 24, (w + u * 8) * reveal, u * 48 + (rows.length - 1) * step); g.clip()
       if (iconR) { g.save(); g.translate(x + iconR, y); drawCardIcon(g, card.icon, iconR); g.restore() }
-      g.fillStyle = color; g.textAlign = 'left'; g.textBaseline = 'middle'; g.fillText(card.text, x + (iconR ? iconR * 2 + u * 12 : 0), y + u)
+      g.fillStyle = color; g.textAlign = 'left'; g.textBaseline = 'middle'
+      rows.forEach((row, i) => g.fillText(row, x + lead, y + u + i * step))
       g.restore()
     } else if (card.kind === 'chart') {
       const w = width * 0.78, h = height * 0.24, x = (width - w) / 2, y = height * 0.24
@@ -283,13 +298,21 @@ export function drawCartoonCards(g: G, plan: CartoonPlan, index: number, t: numb
         wrap(g, card.text.toUpperCase(), w - u * 12).slice(0, 2).forEach((l, i) => g.fillText(l, x + w / 2, y + h * 0.82 + i * u * 13 - (card.text.length > 14 ? u * 6 : 0)))
       }
     } else if (card.kind === 'calendar') {
-      const w = u * 58, h = u * 64, x = card.position === 'right' ? width * 0.9 - w : width * 0.1, y = top + height * 0.05
+      // A page a phone viewer can read at a glance, in the middle unless a side is asked for: the word before the number
+      // in the red header, the number big, the word after it below ("MUNDUR / 2 / MINGGU"); a text without a number
+      // (a weekday) fills the page itself. The old page was a corner thumbnail that cut its label at ten letters.
+      const w = u * 104, h = u * 112, x = card.position === 'right' ? width * 0.94 - w : card.position === 'left' ? width * 0.06 : (width - w) / 2, y = top + height * 0.05
       at(x + w / 2, y + h / 2)
-      g.fillStyle = '#ffffff'; g.strokeStyle = INK; g.lineWidth = u * 1.8; g.beginPath(); g.roundRect(x, y, w, h, u * 4); g.fill(); g.stroke()
-      g.fillStyle = RED; g.beginPath(); g.roundRect(x, y, w, u * 16, [u * 4, u * 4, 0, 0]); g.fill(); g.stroke()
-      const [label, value] = (() => { const m = card.text.match(/^(.*?)(\d+)\s*$/); return m ? [m[1].trim(), m[2]] : [card.text, ''] })()
-      g.fillStyle = '#ffffff'; g.font = `800 ${Math.round(u * 8)}px ${FONT}`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText((label || card.text).toUpperCase().slice(0, 10), x + w / 2, y + u * 8.5)
-      g.fillStyle = INK; g.font = `900 ${Math.round(u * 28)}px ${FONT}`; g.fillText(value || '•', x + w / 2, y + h * 0.62)
+      g.fillStyle = 'rgba(0,0,0,0.25)'; g.beginPath(); g.roundRect(x + u * 3, y + u * 4, w, h, u * 7); g.fill()
+      g.fillStyle = '#ffffff'; g.strokeStyle = INK; g.lineWidth = u * 2.4; g.beginPath(); g.roundRect(x, y, w, h, u * 7); g.fill(); g.stroke()
+      g.fillStyle = RED; g.beginPath(); g.roundRect(x, y, w, u * 28, [u * 7, u * 7, 0, 0]); g.fill(); g.stroke()
+      const parts = card.text.toUpperCase().match(/^(.*?)(\d+)(.*)$/)
+      const [label, value, unit] = parts ? [parts[1].trim(), parts[2], parts[3].trim()] : ['', card.text.toUpperCase().trim(), '']
+      const fitted = (text: string, weight: number, size: number, room: number): void => { g.font = `${weight} ${Math.round(size)}px ${FONT}`; const m = g.measureText(text).width; if (m > room) g.font = `${weight} ${Math.round(size * room / m)}px ${FONT}` }
+      g.textAlign = 'center'; g.textBaseline = 'middle'
+      if (label) { g.fillStyle = '#ffffff'; fitted(label, 800, u * 15, w - u * 14); g.fillText(label, x + w / 2, y + u * 15) }
+      g.fillStyle = INK; fitted(value, 900, parts ? u * 50 : u * 30, w - u * 16); g.fillText(value, x + w / 2, y + h * (unit ? 0.55 : 0.62))
+      if (unit) { fitted(unit, 800, u * 14, w - u * 14); g.fillText(unit, x + w / 2, y + h * 0.86) }
     } else if (card.kind === 'book') {
       const w = width * 0.86, h = height * 0.3, x = (width - w) / 2, y = height * 0.2
       at(x + w / 2, y + h / 2)

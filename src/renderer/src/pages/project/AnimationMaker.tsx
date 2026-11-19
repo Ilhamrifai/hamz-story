@@ -6,7 +6,7 @@ import { explainerStyle } from '@shared/explainer'
 import type { AnimationIdea } from '@shared/types'
 import type { MotionDraft } from '@shared/motionScene'
 import { explainerReferenceContext, referenceFrameSamples, selectedReferenceShots, type VideoReferenceAnalysis } from '@shared/videoReference'
-import { Button, Field, Modal, Progress, cx, inputCls } from '../../components/ui'
+import { Button, Chip, Field, Modal, Progress, cx, inputCls } from '../../components/ui'
 import { errorText, secLabel } from '../../lib/format'
 import { useElapsed } from '../../lib/progress'
 import { useApp } from '../../store/app'
@@ -234,6 +234,15 @@ export function AnimationMaker({ clipId, shotId = null, open: controlledOpen, on
       {structured && open && <MotionScenePanel clipId={clipId} shotId={shotId} source={source} direction={direction} disabled={busy || running || recommending || referenceBlocked} onDraft={setDraft} />}
       {structured && draft && draft.direction !== direction && <p className="text-xs text-sun-ink">Arahan berubah. Klik Susun ulang dengan AI untuk menerapkannya ke layer.</p>}
       <p className="text-[13px] leading-relaxed text-muted">Durasi mengikuti bagian ini, maksimal 60 detik per bagian. Total video bisa lebih panjang. Buat narasi dulu agar gerak memakai waktu kata yang tersedia; tanpa suara, waktunya berupa perkiraan. Periksa label dan diagram hasil AI sebelum dipublikasikan.</p>
+      {project && <div className="flex flex-wrap items-center gap-2">
+        <Chip className="h-7 px-2.5 text-[12px]" on={project.editor.animationFps === 60} disabled={busy || running}
+          onClick={() => useProject.getState().updateEditor({ animationFps: project.editor.animationFps === 60 ? undefined : 60 })}>
+          Gerak super mulus · 60 fps
+        </Chip>
+        <span className="text-xs text-muted">{project.editor.animationFps === 60
+          ? 'Render 2x lebih lama. Berlaku untuk animasi yang dibuat setelah ini; ekspor video akhir di 60 fps supaya kehalusannya terasa.'
+          : 'Bawaan 30 fps. Nyalakan kalau geraknya terasa patah-patah.'}</span>
+      </div>}
       <CriticPanel assetId={currentVideo} disabled={busy || running || recommending} onUseFixes={applyFixes} />
       {!!currentVideo && !busy && <p className="text-[13px] text-ink-2">Hasil baru akan menjadi video aktif bagian ini. Video sebelumnya tetap tersimpan sebagai versi.</p>}
       {busy && <div className="flex flex-col gap-2" role="status">

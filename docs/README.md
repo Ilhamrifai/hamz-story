@@ -11,6 +11,7 @@ Mulai dari [AGENTS.md](../AGENTS.md): ringkasan proyek, perintah, peta kode, dan
 | [arsitektur.md](arsitektur.md) | Proses Electron, IPC, event, antrean job, penyimpanan file dan database, keamanan |
 | [data-model.md](data-model.md) | Skema SQLite, migrasi, arti setiap kolom klip dan pengaturan editor, cara menambah kolom |
 | [alur-produksi.md](alur-produksi.md) | Ide → naskah → visual → gambar/video → narasi → caption, termasuk prompt AI |
+| [clipper.md](clipper.md) | Format Clipper: sumber video, transkrip, momen pilihan AI, tata letak, render, Upload-Post |
 | [editor-dan-ekspor.md](editor-dan-ekspor.md) | Model timeline, pratinjau, transisi, gerak kamera, caption, dan susunan render FFmpeg |
 | [layanan-ai.md](layanan-ai.md) | LLM, TTS, Higgsfield, Whisper, YouTube embed, kunci API, cara menambah penyedia/model |
 | [Audit Bang Motion & sumber hadis](audits/bang-motion.md) | Keamanan repo Bang Motion, aturan yang diambil, asal dan cara memeriksa teks Arab hadis Hikmah hadis |

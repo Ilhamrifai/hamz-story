@@ -15,6 +15,7 @@ import { ScriptStep } from './ScriptStep'
 import { ShortsDialog } from './ShortsDialog'
 import { StoryboardStep } from './StoryboardStep'
 import { ThumbnailStep } from './ThumbnailStep'
+import { ClipperPage } from './clipper/ClipperPage'
 
 export function ProjectPage({ id }: { id: string }) {
   const { load, unload, loaded, project, clips, assets } = useProject()
@@ -61,6 +62,9 @@ export function ProjectPage({ id }: { id: string }) {
         Membuka proyek…
       </div>
     )
+
+  // A Clipper project is one workspace around its source video, not the five steps of a written story.
+  if (project.editor.clipper) return <ClipperPage />
 
   const done: Step[] = []
   if (clips.length) done.push(1)

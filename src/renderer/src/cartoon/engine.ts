@@ -5,10 +5,12 @@ import { drawCartoonCards } from './cards'
 import { FlatEngine } from './flat'
 import * as THREE from 'three'
 import { BlendFunction, BloomEffect, EffectComposer, EffectPass, RenderPass, ToneMappingEffect, ToneMappingMode } from 'postprocessing'
-import { lightningAt, propChangeAt, type CartoonLight, type CartoonPlan, type CartoonShot } from '@shared/cartoon'
+import { cartoonFlipAt, lightningAt, propChangeAt, type CartoonLight, type CartoonPlan, type CartoonShot } from '@shared/cartoon'
 import { Stage } from './actors'
 import { CAMERA_NEAR, blockingProps, blurOf, cameraAt, cameraPaths, drawLightning, flashAt, layersAt, motionSmearAt } from './camera'
 import { CinematicLayer, drawCallouts } from './cinematic'
+import { drawKites } from './kite'
+import { PLATE_FLIP_SEC, plateAt } from './plates'
 import { buildSet, makeStars, type BuiltSet } from './sets'
 import { GRADES, GRADE_STRENGTH, GradeEffect, gradeFor } from './vendor/grade'
 import { InkPass, NOINK } from './vendor/ink'
@@ -207,6 +209,16 @@ export class CartoonEngine {
       group.position.set((group.userData.baseX ?? 0) + c.x, (group.userData.baseY ?? 0) + c.lift, (group.userData.baseZ ?? 0) + c.z)
       group.rotation.z = (-c.tilt * Math.PI) / 180
     }
+    // Plates that flip to a second value: the old words close, the new ones spring open, and they stay.
+    for (const flip of built.plates) {
+      const now = plateAt(this.plan, shot.set, flip.prop, flip.text, t)
+      const picture = cartoonFlipAt(this.plan, shot.set, flip.prop.id, t) >= PLATE_FLIP_SEC * 0.33 ? flip.after : flip.before
+      for (const face of flip.faces) {
+        const material = face.material as THREE.MeshBasicMaterial
+        if (material.map !== picture) { material.map = picture; material.needsUpdate = true }
+        face.scale.y = (face.userData.open as number) * now.open
+      }
+    }
     const setting = this.plan.sets.find((s) => s.id === shot.set)?.setting
     const lightName: CartoonLight = setting === 'space' ? 'night' : shot.light
     const L = LIGHTS[lightName], K = LOOK[lightName]
@@ -371,6 +383,9 @@ export class CartoonEngine {
       const v = new THREE.Vector3(x, y, z).project(this.camera)
       return v.z > 1 || v.z < -1 ? null : [(v.x * 0.5 + 0.5) * this.width, (-v.y * 0.5 + 0.5) * this.height]
     }
+    // Kites go under the cards: a drawing over the picture in both looks, its string in the flyer's hand.
+    const right = new THREE.Vector3().setFromMatrixColumn(this.camera.matrixWorld, 0)
+    drawKites(this.context, this.plan, layers[layers.length - 1].index, time, project, { x: right.x, z: right.z }, undefined, { width: this.width, height: this.height })
     drawCartoonCards(this.context, this.plan, layers[layers.length - 1].index, time, project, this.width, this.height, false)
     drawCartoonChat(this.context, this.plan.shots[layers[layers.length - 1].index].chat, time, this.width, this.height)
   }

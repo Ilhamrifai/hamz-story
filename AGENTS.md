@@ -33,6 +33,7 @@ src/
     cooking.ts     format Masak Anime: rencana segmen, rantai frame terakhir ke video berikutnya
     geo.ts         format Peta geografi: narasi + prompt peta per segmen, 10 ide; videonya memakai rantai cooking.ts
     gameplay.ts    format Roblox Story: rekaman gameplay sebagai latar (salin/konversi MP4), saran gambar per kalimat; aturannya di shared/gameplay.ts
+    clipper.ts     format Clipper: video panjang → transkrip → momen pilihan AI → klip vertikal (render FFmpeg, unggah Upload-Post); aturannya di shared/clipper.ts
     memes.ts       perpustakaan meme pribadi (semua proyek), disalin ke proyek saat dipakai
     critic.ts      kritikus AI independen untuk video motion (rubrik di shared/critic.ts)
     videoSounds.ts cari bunyi video AI (puncak gerak + model), pakai suara asli video
@@ -46,13 +47,14 @@ src/
     fontMetrics.ts lebar teks dari file TTF (untuk kotak caption di ekspor)
     jobs.ts, events.ts  antrean job + event ke renderer
     secrets.ts     kunci API terenkripsi (safeStorage/DPAPI)
-    services/      klien API: gemini, elevenlabs, higgsfield, llm (OpenAI-compatible), audio, http
+    services/      klien API: gemini, elevenlabs, higgsfield, llm (OpenAI-compatible), audio, http, ytdlp (unduh video dari link), uploadPost
     devharness.ts  otomatisasi uji (hanya mode pengembangan)
   preload/         jembatan aman: window.api (lihat src/shared/api.ts)
   shared/          kode yang dipakai main DAN renderer (tipe, aturan gerak, caption, timeline)
   renderer/src/    tampilan React + Tailwind v4 + Zustand
     pages/project/  langkah Ide, Naskah, Storyboard, Editor, Thumbnail
     pages/project/editor/  pratinjau (Player), Timeline, Inspector (panel kanan), engine pemutaran
+    pages/project/clipper/ ruang kerja Clipper: sumber video, daftar momen, pratinjau dua layar, panel teks dan unggah
 resources/         font caption, whisper-cli.exe + DLL, file lisensi
 docs/              dokumentasi pengembang
 ```
@@ -63,7 +65,7 @@ docs/              dokumentasi pengembang
    `src/shared/` lalu dipakai pratinjau (renderer) dan ekspor (main):
    `motion.ts` (gerak kamera, transisi), `captions.ts` (gaya, font, pemenggalan baris caption),
    `timeline.ts` (potongan suara/musik, kata caption per klip), `ducking.ts` (kapan dan seberapa musik dikecilkan),
-   `overlays.ts`, `higgsfield.ts`.
+   `overlays.ts`, `higgsfield.ts`, `clipper.ts` (layar, potongan, dan baris terjemahan klip Clipper).
    Jangan menghitung ulang aturan itu di satu sisi saja.
 2. **Kunci API milik pengguna (BYOK).** Kunci hanya disimpan terenkripsi lewat `secrets.ts`, hanya dikirim ke
    layanannya masing-masing, dan tidak pernah dicetak ke log, error, atau file.
@@ -98,6 +100,7 @@ docs/              dokumentasi pengembang
 | Arsitektur, proses, IPC, penyimpanan | [docs/arsitektur.md](docs/arsitektur.md) |
 | Skema database dan tipe data | [docs/data-model.md](docs/data-model.md) |
 | Alur produksi (naskah → visual → suara → caption) | [docs/alur-produksi.md](docs/alur-produksi.md) |
+| Clipper (video panjang → klip pendek, Upload-Post) | [docs/clipper.md](docs/clipper.md) |
 | Editor, timeline, pratinjau, ekspor | [docs/editor-dan-ekspor.md](docs/editor-dan-ekspor.md) |
 | Layanan AI dan kunci API | [docs/layanan-ai.md](docs/layanan-ai.md) |
 | Setup, dev harness, build, rilis | [docs/pengembangan.md](docs/pengembangan.md) |

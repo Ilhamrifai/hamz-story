@@ -1,17 +1,34 @@
 import * as THREE from 'three'
-import { CARTOON_FLAT_PROPS, lightningAt, propChangeAt, type CartoonPlan, type CartoonProp, type CartoonShot } from '@shared/cartoon'
+import { CARTOON_KITE, CARTOON_PLATES, cartoonKiteSide, cartoonPropBox, lightningAt, propChangeAt, type CartoonPlan, type CartoonProp, type CartoonSet, type CartoonShot } from '@shared/cartoon'
 import { CARTOON_DRAW_UNIT } from '@shared/cartoonPerformance'
 import { Stage, type FlatFigure, type FlatFx } from './actors'
 import { actorAt, drawLightning, flashAt, layersAt } from './camera'
 import { drawCartoonCards } from './cards'
 import { drawCartoonChat } from './chat'
 import { drawCallouts, headTop } from './cinematic'
-import { FLAT_BACK, flatWeatherBack, flatWeatherFront, nightVeil, paintFlatBackdrop, paintFlatDressing, paintFlatLife, paintFlatProp, type FlatView } from './flatScenery'
+import { drawKites } from './kite'
+import { FLAT_BACK, flatWeatherBack, flatWeatherFront, isFlatPainted, nightVeil, paintFlatBackdrop, paintFlatDressing, paintFlatLife, paintFlatParts, paintFlatProp, type FlatView } from './flatScenery'
+import { paintPlate, plateAt, plateOf } from './plates'
+import { partsOf } from './sets'
 import { Pen } from './vendor/toon'
 
 /** Metres from the lens to the stage: a long lens, so depth barely changes size and the picture reads as flat. */
 const DISTANCE = 14
-const FLAT_PROPS = new Set<string>(CARTOON_FLAT_PROPS)
+/** Tallest a hand-painted or kit prop counts when the camera makes room for it: a house or a palm must not turn a shot of two people into a landscape. */
+const KEEP_TOP = 4.2
+/** How far a frame may grow past its framing word to keep in what the shot is about. */
+const GROW_CLOSE = 1.6
+const GROW_FAR = 1.35
+/** Half width and top (metres at scale 1) of the hand-painted drawings that are much smaller than the 3D prop they stand for. */
+const PAINTED_SIZE: Record<string, [number, number]> = { house: [2.1, 3], tree: [1.4, 3.8], pine: [1.4, 3.8], palm: [1.7, 4.2], lamp: [0.2, 3.2], banner: [1.2, 2.1], sign: [0.9, 1.6] }
+/** Where the words go on the hand-painted drawings, which are not the size of the 3D props the plate table measures. */
+const PAINTED_PLATE: Record<string, { y: number; w: number; h: number } | undefined> = { house: { y: 2.3, w: 2.6, h: 0.5 }, stall: { y: 0.62, w: 1.6, h: 0.4 }, foodcart: { y: 0.62, w: 1.6, h: 0.4 }, crate: { y: 0.35, w: 0.62, h: 0.36 } }
+/** Room a person takes on the stage either side of their feet, arms included. */
+const BODY = 0.38
+const kiteSide = cartoonKiteSide
+
+/** Stage room something takes: left, right and top, in metres. */
+interface Extent { x0: number; x1: number; y1: number }
 /** Drawing scales (px per design unit) a person is cached at; the nearest one up is used and drawn down. */
 const TIERS = [0.12, 0.18, 0.25, 0.35, 0.5, 0.7, 1, 1.4, 2, 2.8, 4]
 const WHIP_IN = 0.16
@@ -68,9 +85,13 @@ export class FlatEngine {
     const xs = named.map((a) => actorAt(a, shot.start).x)
     const span = xs.length ? Math.max(...xs) - Math.min(...xs) : 0
     const middle = xs.length ? (Math.max(...xs) + Math.min(...xs)) / 2 : subject.x
-    const head = shot.actors.some((a) => a.id === shot.subject) ? headTop(this.plan, shot.subject) : 1.6
+    // The one person the shot names. Without one, a shot is about everyone in it: a medium of "both of them" used to
+    // centre on whoever was listed first and leave the other outside a narrow vertical frame.
+    const lead = shot.actors.find((a) => a.id === (shot.follow?.target ?? shot.subject))
+    const group = !lead && !subject.prop && named.length > 1
+    const head = lead ? headTop(this.plan, lead.id) : named.length ? Math.max(...named.map((a) => headTop(this.plan, a.id))) : 1.6
     const framing = shot.framing
-    let height: number, y: number, x = subject.x
+    let height: number, y: number, x = group && !track ? middle : subject.x
     if (framing === 'wide' || framing === 'aerial' || framing === 'top') {
       // A wide shot still shows people at about a third of the frame height; a smaller figure reads as a miniature.
       height = Math.max(portrait ? 6.2 : 5, (span + 3) / this.aspect)
@@ -86,17 +107,73 @@ export class FlatEngine {
       height = 0.85
       y = head - 0.36
     } else {
-      height = Math.max(portrait ? 4.6 : 3.8, (span + 2.2) / this.aspect)
+      // A vertical frame is narrow: with the same margin as a horizontal one, two people 1.8 m apart came out a
+      // quarter of the frame high.
+      height = Math.max(portrait ? 4.6 : 3.8, (span + (portrait ? 1.6 : 2.2)) / this.aspect)
       x = track || span < 0.1 ? subject.x : middle
       y = height * 0.3
     }
     if (subject.prop) { y = Math.max(y, 0.7); x = subject.x }
     // On a board or paper the cards are the subject: the stage stays centred and the lead stands small at their own side.
     const plainStage = shot.backdrop === 'board' || shot.backdrop === 'paper'
-    if (plainStage && (shot.cards ?? []).some((c) => c.kind !== 'speech' && c.kind !== 'thought')) {
+    const cards = shot.cards ?? []
+    if (plainStage && cards.some((c) => c.kind !== 'speech' && c.kind !== 'thought')) {
       height = portrait ? 6.4 : 4.6
       x = 0
       y = height * 0.3
+    } else {
+      // A face shot stays a face shot; every other framing makes room for what the shot is about.
+      const face = !!lead && (framing === 'closeup' || framing === 'extreme' || framing === 'insert' || framing === 'macro')
+      const set = this.plan.sets.find((s) => s.id === shot.set)
+      // A shot of a thing takes in only the people standing at it.
+      const who = lead ? [lead] : subject.prop ? named.filter((a) => Math.abs(actorAt(a, shot.start).x - subject.x) < 2.2) : named
+      const people: Extent[] = who.map((a) => { const p = actorAt(a, track ? t : shot.start); return { x0: p.x - BODY, x1: p.x + BODY, y1: headTop(this.plan, a.id) } })
+      const things = set && !face ? this.kept(shot, set, who, !!lead, track ? t : null) : { about: [], held: [], beside: [] }
+      // What may never be cut: the thing a shot names, otherwise its people.
+      const must = subject.prop && set ? [this.extent(shot, subject.prop, shot.start)] : people
+      if (!face && (things.about.length || things.held.length || things.beside.length || group)) {
+        const close = framing === 'medium' || framing === 'pov' || framing === 'closeup' || framing === 'insert' || framing === 'macro'
+        const cap = height * (close ? GROW_CLOSE : GROW_FAR)
+        const half = (height * this.aspect) / 2, bottom = y - height / 2
+        let x0 = x - half, x1 = x + half, top = y + height / 2
+        // The frame a set of things needs: wide enough for all of them, and tall enough for the highest. For a tall
+        // thing the ground under the feet first thins to an eighth of the frame, so the people do not shrink for it.
+        const needed = (a0: number, a1: number, peak: number): number => {
+          const wide = Math.max(height, (a1 - a0) / this.aspect)
+          return peak - bottom > wide ? Math.max(wide, Math.min(peak - bottom, peak / 0.88)) : wide
+        }
+        for (const e of [...people, ...things.about]) { x0 = Math.min(x0, e.x0 - 0.3); x1 = Math.max(x1, e.x1 + 0.3); top = Math.max(top, e.y1 + 0.35) }
+        // What merely stands with the people never pushes out what the shot names. The kite they fly comes in while
+        // the frame can still hold it; any other small thing beside them only when it costs almost nothing, or two
+        // people shrink to make room for a bird at the far edge.
+        const admit = (list: Extent[], limit: () => number): void => {
+          for (const e of list) {
+            const a0 = Math.min(x0, e.x0 - 0.3), a1 = Math.max(x1, e.x1 + 0.3), peak = Math.max(top, e.y1 + 0.35)
+            if (needed(a0, a1, peak) <= limit()) { x0 = a0; x1 = a1; top = peak }
+          }
+        }
+        admit(things.held, () => cap)
+        admit(things.beside, () => Math.min(cap, needed(x0, x1, top) * 1.25))
+        // The people of a shot stay whole even past the cap: two people far apart in a narrow frame are a wider shot,
+        // not a shot of one and a half people. A thing keeps to the cap, so an insert of a sign stays an insert.
+        const whole = group ? (Math.max(...must.map((e) => e.x1), x) - Math.min(...must.map((e) => e.x0), x) + 0.4) / this.aspect : 0
+        const grown = Math.max(Math.min(cap, needed(x0, x1, top)), whole)
+        // When not everything fits, what the shot names stays whole and the rest is cut, never the other way round.
+        const reach = (grown * this.aspect) / 2 - 0.1
+        const p0 = Math.min(...must.map((e) => e.x0), x), p1 = Math.max(...must.map((e) => e.x1), x)
+        const lo = p1 - reach, hi = p0 + reach
+        x = lo <= hi ? Math.max(lo, Math.min(hi, (x0 + x1) / 2)) : (p0 + p1) / 2
+        // Growing adds sky, not ground: the bottom edge rises only as far as the highest thing needs. A crane climbs
+        // it instead: from the people at its foot up to its top, the way a tall bar or a mountain of debt is shown.
+        const raised = Math.max(bottom, top - grown)
+        y = (shot.move === 'crane' ? bottom + (raised - bottom) * ease(Math.max(0, Math.min(1, (t - shot.start) / Math.max(0.1, shot.end - shot.start)))) : raised) + grown / 2
+        height = grown
+      }
+      // Lines and tags are written across the top of the frame; the head moves below them instead of under them.
+      if (cards.some((c) => c.kind === 'line' || c.kind === 'calendar' || (c.kind === 'tag' && !c.target && c.position !== 'center'))) {
+        const need = Math.max(head, ...people.map((e) => e.y1)) + height * 0.27
+        if (y + height / 2 < need) y = need - height / 2
+      }
     }
     const u = Math.max(0, Math.min(1, (t - shot.start) / Math.max(0.1, shot.end - shot.start)))
     const move = shot.move
@@ -114,6 +191,62 @@ export class FlatEngine {
       return { x: from.x + (pose.x - from.x) * k, y: from.y + (pose.y - from.y) * k, height: from.height + (pose.height - from.height) * k }
     }
     return pose
+  }
+
+  /** How a prop painted from parts is turned for the flat stage: a vehicle lying along z shows its long side, not its nose. */
+  private yawOf(prop: CartoonProp): number {
+    if (prop.kind === 'custom') return prop.yaw
+    const b = cartoonPropBox(prop), a = (prop.yaw * Math.PI) / 180
+    const shown = b.hx * Math.abs(Math.cos(a)) + b.hz * Math.abs(Math.sin(a)), turned = b.hx * Math.abs(Math.sin(a)) + b.hz * Math.abs(Math.cos(a))
+    return shown < turned * 0.8 ? prop.yaw + 90 : prop.yaw
+  }
+
+  /** The stage room a prop takes at time t, with the shot's changes applied. */
+  private extent(shot: CartoonShot, prop: CartoonProp, t: number): Extent {
+    const c = propChangeAt(shot, prop.id, t), k = prop.scale * c.scale, x = prop.x + c.x
+    if (prop.kind === 'kite') {
+      const reach = kiteSide(prop) * (CARTOON_KITE.dx + 0.1 + CARTOON_KITE.size * 0.5) * k
+      return { x0: Math.min(x, x + reach), x1: Math.max(x, x + reach), y1: Math.max(1, (CARTOON_KITE.dy + 0.3 + CARTOON_KITE.size * 0.65) * k + c.lift) }
+    }
+    const painted = PAINTED_SIZE[prop.kind]
+    if (painted) return { x0: x - painted[0] * k, x1: x + painted[0] * k, y1: Math.min(KEEP_TOP, (prop.y ?? 0) + c.lift + painted[1] * k * c.height) }
+    const b = cartoonPropBox(prop), a = (this.yawOf(prop) * Math.PI) / 180
+    const half = (b.hx * Math.abs(Math.cos(a)) + b.hz * Math.abs(Math.sin(a))) * k
+    const cx = x + (b.cx * Math.cos(a) + b.cz * Math.sin(a)) * k
+    // A thing that carries its number on top (a tall chart bar, a mountain of money) is as tall as it is: the number
+    // is the point of the shot.
+    return { x0: cx - half, x1: cx + half, y1: Math.min(CARTOON_PLATES[prop.kind] ? Infinity : KEEP_TOP, (prop.y ?? 0) + c.lift + b.y1 * k * c.height) }
+  }
+
+  /** The props a shot is about: its subject, what its people point at, look at or handle, and what changes in it. */
+  private about(shot: CartoonShot, set: CartoonSet): Set<string> {
+    const named = new Set<string>([shot.subject, ...(shot.changes ?? []).map((c) => c.target)])
+    for (const a of shot.actors) { if (a.lookAt) named.add(a.lookAt); for (const cue of a.actions ?? []) named.add(cue.target) }
+    return new Set(set.props.filter((p) => named.has(p.id)).map((p) => p.id))
+  }
+
+  /**
+   * The props the camera makes room for, over the whole shot so the frame does not breathe while a kite climbs: what
+   * the shot is about, and small or flying things standing with its people. A shot of one named person only adds the
+   * kite they fly: the table beside them does not turn a medium into a full.
+   */
+  private kept(shot: CartoonShot, set: CartoonSet, who: CartoonShot['actors'], single: boolean, following: number | null): { about: Extent[]; held: Extent[]; beside: Extent[] } {
+    const named = this.about(shot, set)
+    const at = who.map((a) => actorAt(a, following ?? shot.start).x)
+    const out = { about: [] as Extent[], held: [] as Extent[], beside: [] as Extent[] }
+    for (const prop of set.props) {
+      if (prop.z < FLAT_BACK) continue
+      const moments = [shot.start, (shot.start + shot.end) / 2, shot.end - 1e-3].map((t) => this.extent(shot, prop, t))
+      // A camera that travels with its people takes a travelling thing where it is now; a still one holds its whole path.
+      const now = following === null ? null : this.extent(shot, prop, following)
+      const e = { x0: now ? now.x0 : Math.min(...moments.map((m) => m.x0)), x1: now ? now.x1 : Math.max(...moments.map((m) => m.x1)), y1: Math.max(...moments.map((m) => m.y1)) }
+      if (named.has(prop.id)) { out.about.push(e); continue }
+      // The kite one of these people holds.
+      if (prop.kind === 'kite') { if (at.some((x) => Math.abs(x - (e.x0 + e.x1) / 2) < 1.6)) out.held.push(e); continue }
+      const small = prop.kind === 'bird' || prop.kind === 'custom' || e.y1 <= 2.4
+      if (!single && small && at.some((x) => x > e.x0 - 0.9 && x < e.x1 + 0.9)) out.beside.push(e)
+    }
+    return out
   }
 
   private aim(p: Pose): void {
@@ -194,14 +327,37 @@ export class FlatEngine {
     const leads = figures.filter((f) => !f.background)
     type Item = { z: number; paint: () => void }
     const items: Item[] = []
-    if (backdrop === 'scene') for (const prop of set.props) {
-      if (!FLAT_PROPS.has(prop.kind) || prop.z < FLAT_BACK) continue
+    // A spotlight stage is bare: only what the shot is about stands in the light with the person.
+    const about = backdrop === 'spotlight' ? this.about(shot, set) : null
+    if (backdrop === 'scene' || backdrop === 'spotlight') for (const prop of set.props) {
+      // Kites are drawn by drawKites, over the people, with their string in a hand.
+      if (prop.kind === 'kite' || prop.z < FLAT_BACK || (about && !about.has(prop.id))) continue
       const c = propChangeAt(shot, prop.id, t)
       const z = prop.z + c.z
       items.push({ z, paint: () => {
+        const k = prop.scale * c.scale, s = this.ppm(z) * k
         const [sx, sy] = this.project(prop.x + c.x, c.lift + (prop.y ?? 0), z)
         g.save(); g.translate(sx, sy); g.rotate((c.tilt * Math.PI) / 180); g.scale(1, c.height); g.translate(-sx, -sy)
-        paintFlatProp(g, prop, sx, sy, this.ppm(z) * prop.scale * c.scale)
+        if (isFlatPainted(prop.kind)) paintFlatProp(g, prop, sx, sy, s, t)
+        else {
+          // Everything else is painted from the parts the 3D engine would build it from, custom props included.
+          const parts = partsOf(prop)
+          if (parts) paintFlatParts(g, parts, this.yawOf(prop), sx, sy, s)
+        }
+        // The words a prop carries on itself (a price, a budget, a name), with the flip to their second value.
+        const written = plateOf(prop)
+        if (written) {
+          const turn = (this.yawOf(prop) * Math.PI) / 180, sides = written.plate.face === 'sides'
+          // The flat stage is seen from the front, so a board or a sack always shows its words; a truck shows the
+          // plate on its side only when that side is what is painted.
+          if (!sides || Math.abs(Math.sin(turn)) > 0.3) {
+            const own = PAINTED_PLATE[prop.kind]
+            const at = plateAt(this.plan, shot.set, prop, written.text, t)
+            const w = (own?.w ?? written.plate.w) * s, h = (own?.h ?? written.plate.h) * s * at.open
+            const cx = sx + (sides ? (written.plate.along ?? 0) * Math.sin(turn) : 0) * s, cy = sy - (own?.y ?? written.plate.y) * s
+            paintPlate(g, cx - w / 2, cy - h / 2, w, h, at.words, written.plate.look, prop.color)
+          }
+        }
         g.restore()
       } })
     }
@@ -211,6 +367,7 @@ export class FlatEngine {
       items.push({ z: f.drawing.z, paint: () => this.figure(g, f) })
     }
     items.sort((a, b) => a.z - b.z).forEach((item) => item.paint())
+    if (backdrop === 'scene' || backdrop === 'spotlight') drawKites(g, this.plan, index, t, this.project, { x: 1, z: 0 }, (id) => !about || about.has(id))
     for (const f of fx) this.effect(g, f)
     flatWeatherFront(g, view, set.setting, backdrop, set.weather)
   }

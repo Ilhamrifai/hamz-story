@@ -48,7 +48,8 @@ function SaveStatus() {
   )
 }
 
-export function ProjectHeader({ doneSteps, right }: { doneSteps: Step[]; right?: ReactNode }) {
+/** `steps: false` leaves the step bar out, for a project that is one workspace (Clipper). */
+export function ProjectHeader({ doneSteps, right, steps = true }: { doneSteps: Step[]; right?: ReactNode; steps?: boolean }) {
   const { project, updateProject, save, flush } = useProject()
   const { go } = useApp()
   const [editing, setEditing] = useState(false)
@@ -110,7 +111,7 @@ export function ProjectHeader({ doneSteps, right }: { doneSteps: Step[]; right?:
         </div>
       </div>
 
-      <nav aria-label="Langkah pembuatan" className="flex items-center gap-1 rounded-full border border-line bg-sand p-1">
+      <nav aria-label="Langkah pembuatan" className={cx('items-center gap-1 rounded-full border border-line bg-sand p-1', steps ? 'flex' : 'hidden')}>
         {STEPS.map((s) => {
           const active = project.step === s.n
           const done = doneSteps.includes(s.n) && !active

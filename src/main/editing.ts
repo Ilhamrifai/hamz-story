@@ -47,6 +47,8 @@ async function voicePart(audio: Asset, clipId: string, fromMs: number, toMs: num
   const lo = fromMs / 1000
   const hi = toMs == null ? Infinity : toMs / 1000
   const words = (audio.meta.words ?? []).filter((w) => w.start >= lo && w.start < hi).map((w) => ({ ...w, start: w.start - lo, end: Math.min(w.end, hi) - lo }))
+  // The punchlines move with the cut, so a narrator effect still leaves them alone in each half.
+  const punchSpans = (audio.meta.punchSpans ?? []).filter((p) => p.to > lo && p.from < hi).map((p) => ({ from: Math.max(p.from, lo) - lo, to: Math.min(p.to, hi) - lo }))
   const asset = insertAsset({
     projectId: audio.projectId,
     clipId,
@@ -56,7 +58,7 @@ async function voicePart(audio: Asset, clipId: string, fromMs: number, toMs: num
     prompt,
     localPath: rel,
     durationMs: (toMs ?? audio.durationMs ?? fromMs) - fromMs,
-    meta: { ...audio.meta, words }
+    meta: { ...audio.meta, words, ...(punchSpans.length ? { punchSpans } : { punchSpans: undefined }) }
   })
   emit.asset(asset)
   return asset

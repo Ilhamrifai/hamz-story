@@ -44,7 +44,8 @@ export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => 
     setJobId((id) => (id && isRunning(useProject.getState().jobs[id]) ? id : null))
     void Promise.all([window.api.exporter.defaultFolder(), window.api.upscaler.status()]).then(([folder, up]) => {
       setUpscalerReady(up.state === 'ready')
-      // Motion kartun rendered at 60 fps only looks smoother in a 60 fps video, so such a project starts there.
+      // An animation rendered at 60 fps (Motion kartun, code animation) only looks smoother in a 60 fps video, so such a
+      // project starts there.
       const assets = useProject.getState().assets
       const smooth = clips.some((c) => c.videoAssetId && (assets[c.videoAssetId]?.meta.animation as { fps?: unknown } | undefined)?.fps === 60)
       setOpts({

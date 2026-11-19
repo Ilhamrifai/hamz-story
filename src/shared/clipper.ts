@@ -1,0 +1,902 @@
+// "Clipper": one long video (a stream, a podcast, a tutorial) is transcribed, the AI picks its best moments, and each
+// moment becomes a vertical short with captions, a hook text and, when wanted, two stacked screens cut from the same
+// source. Everything that decides what a clip looks like is here, read by the preview (renderer/pages/project/clipper)
+// and by the FFmpeg render (main/clipper.ts), so the two cannot drift apart.
+import { chunkWords, layoutCaptionLines, POPPINS_CELL, type CaptionChunk } from './captions'
+import type { WordTiming } from './types'
+
+export interface Size {
+  w: number
+  h: number
+}
+
+export interface Rect {
+  x: number
+  y: number
+  w: number
+  h: number
+}
+
+/** Clips are always 9:16 at 1080p, the size TikTok, Reels and Shorts all take. */
+export const CLIPPER_FRAME: Size = { w: 1080, h: 1920 }
+export const CLIPPER_FPS = 30
+
+/** What the AI is asked for: 15 to 60 second moments, as the short-video feeds favour. */
+export const CLIPPER_MIN_SEC = 15
+export const CLIPPER_MAX_SEC = 60
+/** A moment set by hand may be shorter or longer than the AI's range (three minutes is the platforms' own limit). */
+export const CLIPPER_HARD_MIN_SEC = 3
+export const CLIPPER_HARD_MAX_SEC = 180
+export const CLIPPER_COUNTS = [3, 5, 8, 10, 15]
+export const CLIPPER_DEFAULT_COUNT = 8
+export const CLIPPER_MAX_ZOOM = 6
+/** A source the preview can play directly, or one FFmpeg converts once (as for a gameplay recording). */
+export const CLIPPER_EXTENSIONS = ['mp4', 'mov', 'm4v', 'webm', 'mkv', 'avi', 'wmv', 'flv']
+export const CLIPPER_MAX_SOURCE_SEC = 4 * 60 * 60
+
+/**
+ * Captions as short clips show them: a few big uppercase words at a time, in the lower third. Applied when a Clipper
+ * project is created; every setting can still be changed.
+ */
+export const CLIPPER_CAPTIONS = { captionStyle: 'tebal', captionFont: 'anton', captionScale: 0.8, captionWords: 3, captionPlace: { x: 0.5, y: 0.7 } } as const
+
+export type ClipperLayoutKind = 'single' | 'split' | 'fit'
+
+/**
+ * The part of the source a screen shows: its centre as fractions of the source picture, and how far it is zoomed in
+ * (1 is the largest piece of the screen's shape that fits in the source).
+ */
+export interface PanelCrop {
+  x: number
+  y: number
+  zoom: number
+}
+
+export interface ClipperLayout {
+  /** single: one screen; split: two stacked screens from the same source; fit: the whole picture over a blurred copy. */
+  kind: ClipperLayoutKind
+  /** split: the top screen's share of the frame height. */
+  splitAt: number
+  /** single uses the first; split uses both, top then bottom. */
+  panels: [PanelCrop, PanelCrop]
+  /**
+   * The screen (0: the only or top one, 1: the bottom one) whose picture follows a face through the clip, along the
+   * camera path tracked for each moment (ClipperTrack). Unset keeps every screen where it was placed.
+   */
+  follow?: 0 | 1
+}
+
+/** A face found in a frame, as fractions of the source picture. */
+export interface FaceBox {
+  x: number
+  y: number
+  w: number
+  h: number
+  score: number
+}
+
+/** The faces seen at one instant of a moment (seconds from its start). */
+export interface FaceSample {
+  t: number
+  faces: FaceBox[]
+}
+
+/** One camera move: from `at`, over `len` seconds, the crop's centre shifts by (dx, dy), easing in and out. */
+export interface TrackRamp {
+  at: number
+  len: number
+  dx: number
+  dy: number
+}
+
+/**
+ * The camera path of a screen that follows a face: where the crop's centre starts (fractions of the source) and the
+ * few moves it makes. The camera rests between moves, like one on a heavy tripod, so the path is short however long
+ * the clip is; the preview evaluates it per frame (trackAt) and FFmpeg gets the same sum as a crop expression.
+ */
+export interface ClipperTrack {
+  /** trackKey of what it was tracked for; another cut or other screens make it stale. */
+  key: string
+  x0: number
+  y0: number
+  ramps: TrackRamp[]
+  /** How many of the looked-at instants showed the face, for the user. */
+  found: number
+  samples: number
+}
+
+export type HookLook = 'light' | 'dark' | 'yellow'
+
+export interface ClipperHook {
+  show: boolean
+  /**
+   * Centre of the text block, as a fraction of the frame height. Null follows each clip's own screens (hookY): under
+   * the seam of two screens, otherwise near the top.
+   */
+  y: number | null
+  /** Size as a multiple of the default. */
+  scale: number
+  look: HookLook
+  /** Seconds it stays on screen from the start; 0 keeps it for the whole clip. */
+  sec: number
+}
+
+export type SubtitleMode = 'original' | 'translation' | 'both'
+
+export interface ClipperSubtitles {
+  show: boolean
+  mode: SubtitleMode
+  /** Language code the spoken words are translated into; empty when no translation is wanted. */
+  translateTo: string
+  /** Centre of the translated line's first row, as a fraction of the frame height. */
+  translationY: number
+}
+
+/** The user's own picture across the frame (a channel bar on the seam of two screens, a logo strip). */
+export interface ClipperBanner {
+  assetId: string
+  /** Centre, as a fraction of the frame height. Null follows each clip's own screens (bannerY): on the seam of two, otherwise along the top. */
+  y: number | null
+  /** Width as a fraction of the frame width; the height follows the picture. */
+  width: number
+}
+
+/** A small channel name over the picture, so a re-upload still shows whose clip it is. */
+export interface ClipperWatermark {
+  text: string
+  y: number
+}
+
+export interface TranslatedLine {
+  /** Seconds from the start of the moment. */
+  start: number
+  end: number
+  text: string
+}
+
+export interface ClipperMoment {
+  id: string
+  /** Where it sits in the source. */
+  startMs: number
+  endMs: number
+  /** Title for YouTube Shorts (at most 100 characters). */
+  title: string
+  /** The text shown over the clip. */
+  hook: string
+  /** Caption for TikTok and Instagram, with hashtags. */
+  description: string
+  /** Why the AI picked it, for the user. Empty for a moment added by hand. */
+  reason: string
+  /** The AI's guess at how well it will do, 0 to 100. */
+  score: number
+  /** This clip's own screens; unset follows the project's layout. */
+  layout?: ClipperLayout
+  /** The spoken words in another language; `key` is translationKey of what it was made from. */
+  translation?: { lang: string; key: string; lines: TranslatedLine[] }
+  /** The camera path of the screen that follows a face (layout.follow), tracked for this cut. */
+  track?: ClipperTrack
+}
+
+export interface ClipperSettings {
+  /** The link the source was downloaded from. */
+  url?: string
+  layout: ClipperLayout
+  moments: ClipperMoment[]
+  hook: ClipperHook
+  subtitles: ClipperSubtitles
+  banner?: ClipperBanner | null
+  watermark?: ClipperWatermark | null
+}
+
+/** The rendered file of one moment: an asset of kind "export" carries this in its meta. */
+export interface ClipperUploadResult {
+  id: string
+  ok: boolean
+  message: string
+  url: string | null
+}
+
+export interface ClipperUpload {
+  at: number
+  requestId: string | null
+  platforms: ClipperUploadResult[]
+}
+
+/** Where Upload-Post can send a vertical clip. `titled`: the network has a title apart from its caption. */
+export const UPLOAD_PLATFORMS: { id: string; label: string; titled: boolean }[] = [
+  { id: 'tiktok', label: 'TikTok', titled: false },
+  { id: 'instagram', label: 'Instagram Reels', titled: false },
+  { id: 'youtube', label: 'YouTube Shorts', titled: true },
+  { id: 'facebook', label: 'Facebook Reels', titled: true }
+]
+
+export const YOUTUBE_TITLE_MAX = 100
+
+const clamp = (v: number, lo: number, hi: number): number => Math.min(hi, Math.max(lo, v))
+const num = (v: unknown, fallback: number): number => (typeof v === 'number' && Number.isFinite(v) ? v : fallback)
+const text = (v: unknown, max: number): string => (typeof v === 'string' ? v.trim().slice(0, max) : '')
+
+// ---------- settings as stored ----------
+
+const centre = (): PanelCrop => ({ x: 0.5, y: 0.5, zoom: 1 })
+
+function toCrop(value: unknown): PanelCrop {
+  const v = (value ?? {}) as Partial<PanelCrop>
+  return { x: clamp(num(v.x, 0.5), 0, 1), y: clamp(num(v.y, 0.5), 0, 1), zoom: clamp(num(v.zoom, 1), 1, CLIPPER_MAX_ZOOM) }
+}
+
+export function toClipperLayout(value: unknown): ClipperLayout {
+  const v = (value ?? {}) as Partial<ClipperLayout>
+  const panels = Array.isArray(v.panels) ? v.panels : []
+  return {
+    kind: v.kind === 'split' || v.kind === 'fit' ? v.kind : 'single',
+    splitAt: clamp(num(v.splitAt, 0.4), 0.2, 0.8),
+    panels: [toCrop(panels[0]), toCrop(panels[1])],
+    ...(v.follow === 0 || v.follow === 1 ? { follow: v.follow } : {})
+  }
+}
+
+function toTrack(value: unknown): ClipperTrack | null {
+  const v = (value ?? {}) as Partial<ClipperTrack>
+  if (typeof v.key !== 'string' || !Number.isFinite(v.x0) || !Number.isFinite(v.y0) || !Array.isArray(v.ramps)) return null
+  const ramps = v.ramps.flatMap((r) => (r && [r.at, r.len, r.dx, r.dy].every((n) => Number.isFinite(n)) && r.len > 0 ? [{ at: Math.max(0, r.at), len: r.len, dx: r.dx, dy: r.dy }] : []))
+  return { key: v.key, x0: clamp(v.x0!, 0, 1), y0: clamp(v.y0!, 0, 1), ramps: ramps.slice(0, TRACK_MAX_RAMPS), found: Math.max(0, Math.round(num(v.found, 0))), samples: Math.max(0, Math.round(num(v.samples, 0))) }
+}
+
+/**
+ * Where the hook sits unless the user moved it: under the seam of two screens (below the banner, when one lies on
+ * the seam), otherwise near the top.
+ */
+function defaultHookY(layout: ClipperLayout, banner = false): number {
+  return layout.kind === 'split' ? clamp(layout.splitAt + (banner ? 0.095 : 0.065), 0.1, 0.9) : banner ? 0.2 : 0.16
+}
+
+/** Where a banner sits unless the user moved it: on the seam of two screens, otherwise along the top edge. */
+function defaultBannerY(layout: ClipperLayout): number {
+  return layout.kind === 'split' ? layout.splitAt : 0.06
+}
+
+function toMoment(value: unknown): ClipperMoment | null {
+  const v = (value ?? {}) as Partial<ClipperMoment>
+  if (typeof v.id !== 'string' || !v.id) return null
+  const startMs = Math.max(0, Math.round(num(v.startMs, 0)))
+  const endMs = Math.round(num(v.endMs, startMs))
+  if (endMs - startMs < CLIPPER_HARD_MIN_SEC * 1000) return null
+  const t = v.translation
+  const lines = t && Array.isArray(t.lines)
+    ? t.lines.flatMap((l) => (l && typeof l.text === 'string' && Number.isFinite(l.start) && Number.isFinite(l.end) ? [{ start: l.start, end: l.end, text: l.text.slice(0, 300) }] : []))
+    : []
+  const track = v.track ? toTrack(v.track) : null
+  return {
+    id: v.id,
+    startMs,
+    endMs: Math.min(endMs, startMs + CLIPPER_HARD_MAX_SEC * 1000),
+    title: text(v.title, 160),
+    hook: text(v.hook, 160),
+    description: text(v.description, 2200),
+    reason: text(v.reason, 400),
+    score: clamp(Math.round(num(v.score, 0)), 0, 100),
+    ...(v.layout ? { layout: toClipperLayout(v.layout) } : {}),
+    ...(t && typeof t.lang === 'string' && typeof t.key === 'string' && lines.length ? { translation: { lang: t.lang, key: t.key, lines } } : {}),
+    ...(track ? { track } : {})
+  }
+}
+
+/** A project's Clipper settings with every field present, or null when it is not a Clipper project. */
+export function clipperSettings(editor: { clipper?: unknown }): ClipperSettings | null {
+  if (!editor.clipper || typeof editor.clipper !== 'object') return null
+  const v = editor.clipper as Partial<ClipperSettings>
+  const layout = toClipperLayout(v.layout)
+  const hook = (v.hook ?? {}) as Partial<ClipperHook>
+  const sub = (v.subtitles ?? {}) as Partial<ClipperSubtitles>
+  const banner = v.banner
+  const mark = v.watermark
+  return {
+    ...(typeof v.url === 'string' && v.url ? { url: v.url.slice(0, 2000) } : {}),
+    layout,
+    moments: (Array.isArray(v.moments) ? v.moments : []).flatMap((m) => toMoment(m) ?? []),
+    hook: {
+      show: hook.show !== false,
+      y: typeof hook.y === 'number' && Number.isFinite(hook.y) ? clamp(hook.y, 0.04, 0.96) : null,
+      scale: clamp(num(hook.scale, 1), 0.6, 1.6),
+      look: hook.look === 'dark' || hook.look === 'yellow' ? hook.look : 'light',
+      sec: clamp(num(hook.sec, 0), 0, CLIPPER_HARD_MAX_SEC)
+    },
+    subtitles: {
+      show: sub.show !== false,
+      mode: sub.mode === 'translation' || sub.mode === 'both' ? sub.mode : 'original',
+      translateTo: text(sub.translateTo, 8),
+      translationY: clamp(num(sub.translationY, 0.785), 0.04, 0.96)
+    },
+    banner: banner && typeof banner.assetId === 'string' && banner.assetId
+      ? { assetId: banner.assetId, y: typeof banner.y === 'number' && Number.isFinite(banner.y) ? clamp(banner.y, 0, 1) : null, width: clamp(num(banner.width, 1), 0.2, 1) }
+      : null,
+    watermark: mark && typeof mark.text === 'string' && mark.text.trim() ? { text: mark.text.trim().slice(0, 40), y: clamp(num(mark.y, 0.62), 0.04, 0.96) } : null
+  }
+}
+
+/** Where the hook sits in a clip with these screens: where the user put it, or the place that suits the screens. */
+export const hookY = (settings: ClipperSettings, layout: ClipperLayout): number => settings.hook.y ?? defaultHookY(layout, !!settings.banner)
+
+/** Where the banner sits in a clip with these screens. */
+export const bannerY = (settings: ClipperSettings, layout: ClipperLayout): number => settings.banner?.y ?? defaultBannerY(layout)
+
+/** The screens a moment is cut with: its own, or the project's. */
+export const momentLayout = (settings: ClipperSettings, moment: Pick<ClipperMoment, 'layout'>): ClipperLayout => moment.layout ?? settings.layout
+
+// ---------- screens ----------
+
+/** Where each screen sits in the output frame. Heights are even: H.264 4:2:0 cannot hold an odd-sized panel. */
+export function panelFrames(layout: ClipperLayout, frame: Size = CLIPPER_FRAME): Rect[] {
+  if (layout.kind !== 'split') return [{ x: 0, y: 0, w: frame.w, h: frame.h }]
+  const top = Math.round((frame.h * clamp(layout.splitAt, 0.2, 0.8)) / 2) * 2
+  return [{ x: 0, y: 0, w: frame.w, h: top }, { x: 0, y: top, w: frame.w, h: frame.h - top }]
+}
+
+/** The largest piece of the source with a screen's shape (width / height), in source pixels. */
+function fullCrop(aspect: number, src: Size): Size {
+  const w = Math.min(src.w, src.h * aspect)
+  return { w, h: w / aspect }
+}
+
+/** The source pixels a screen shows, kept inside the picture. */
+export function cropRect(crop: PanelCrop, aspect: number, src: Size): Rect {
+  const full = fullCrop(aspect, src)
+  const zoom = clamp(crop.zoom, 1, CLIPPER_MAX_ZOOM)
+  const w = full.w / zoom
+  const h = full.h / zoom
+  return { x: clamp(crop.x * src.w - w / 2, 0, src.w - w), y: clamp(crop.y * src.h - h / 2, 0, src.h - h), w, h }
+}
+
+/** The crop a rectangle dragged on the source stands for: its centre, and the zoom its width implies. */
+export function cropFromRect(rect: Pick<Rect, 'x' | 'y' | 'w'>, aspect: number, src: Size): PanelCrop {
+  const full = fullCrop(aspect, src)
+  const w = clamp(rect.w, full.w / CLIPPER_MAX_ZOOM, full.w)
+  const h = w / aspect
+  const x = clamp(rect.x, 0, src.w - w)
+  const y = clamp(rect.y, 0, src.h - h)
+  return { x: (x + w / 2) / src.w, y: (y + h / 2) / src.h, zoom: full.w / w }
+}
+
+export interface PanelView {
+  /** Place in the output frame. */
+  dst: Rect
+  /** Piece of the source shown there. */
+  src: Rect
+}
+
+/**
+ * Every screen of a single or split layout: where it goes and which piece of the source fills it. `at` is where the
+ * camera of a face-following screen stands at this instant (trackAt); without it every screen shows what was placed.
+ */
+export function panelViews(layout: ClipperLayout, src: Size, frame: Size = CLIPPER_FRAME, at?: { panel: number; x: number; y: number } | null): PanelView[] {
+  return panelFrames(layout, frame).map((dst, i) => ({ dst, src: cropRect(at && at.panel === i ? { ...layout.panels[i], x: at.x, y: at.y } : layout.panels[i], dst.w / dst.h, src) }))
+}
+
+// ---------- a screen that follows a face ----------
+
+/** How often the source is looked at for faces. A camera that rests between moves needs no more. */
+export const TRACK_FPS = 5
+export const TRACK_MAX_RAMPS = 120
+/** A detection below this is more often a pattern in the picture than a face. */
+const FACE_MIN_SCORE = 0.7
+/** How far (as a share of the crop's size) the face may wander from the centre before the camera follows. */
+const TRACK_DEAD_ZONE = 0.2
+/** How long the face must stay out there, so one odd detection never moves the camera. */
+const TRACK_TRIGGER_SEC = 0.4
+/** After this long without the face, the camera looks for a face again instead of waiting where it was. */
+const TRACK_LOST_SEC = 1.2
+/** A face to follow is chosen from what is seen over this long, and counts as staying when seen this share of it. */
+const TRACK_ACQUIRE_SEC = 2
+const TRACK_STEADY = 0.6
+/** Pan speed in crop widths per second, and the shortest and longest a move may take. */
+const TRACK_SPEED = 0.9
+const TRACK_MIN_MOVE = 0.35
+const TRACK_MAX_MOVE = 1.2
+/** A face that reappears more than this many crop widths away is another shot: the camera cuts instead of panning. */
+const TRACK_CUT_DISTANCE = 1.1
+const TRACK_CUT_MOVE = 0.08
+/** The camera aims a little below the middle of the face, so the chin and shoulders are in the picture. */
+const TRACK_HEADROOM = 0.12
+
+/** The screen that follows a face in this layout, or null when none does. */
+export function followPanel(layout: ClipperLayout): 0 | 1 | null {
+  if (layout.follow === undefined || layout.kind === 'fit') return null
+  return layout.kind === 'split' ? layout.follow : 0
+}
+
+/** The followed screen's crop as placed: centre and size as fractions of the source. */
+export function followView(layout: ClipperLayout, src: Size, frame: Size = CLIPPER_FRAME): { x: number; y: number; w: number; h: number } | null {
+  const panel = followPanel(layout)
+  if (panel === null) return null
+  const dst = panelFrames(layout, frame)[panel]
+  const r = cropRect(layout.panels[panel], dst.w / dst.h, src)
+  return { x: (r.x + r.w / 2) / src.w, y: (r.y + r.h / 2) / src.h, w: r.w / src.w, h: r.h / src.h }
+}
+
+/** What a camera path was tracked for: the cut, and the followed screen's shape, zoom and placed spot. */
+export function trackKey(sourceId: string, m: Pick<ClipperMoment, 'startMs' | 'endMs'>, layout: ClipperLayout): string {
+  const panel = followPanel(layout)
+  if (panel === null) return ''
+  const p = layout.panels[panel]
+  return [sourceId, m.startMs, m.endMs, layout.kind, panel, layout.kind === 'split' ? layout.splitAt.toFixed(3) : '', p.zoom.toFixed(2), p.x.toFixed(2), p.y.toFixed(2)].join(':')
+}
+
+/** The camera path to use for a moment, or null when no screen follows a face or the path is stale. */
+export function activeTrack(settings: ClipperSettings, m: ClipperMoment, sourceId: string): ClipperTrack | null {
+  const layout = momentLayout(settings, m)
+  return followPanel(layout) !== null && m.track && m.track.key === trackKey(sourceId, m, layout) ? m.track : null
+}
+
+const smooth = (u: number): number => u * u * (3 - 2 * u)
+
+/** Where the followed screen's centre is at clip second `t`. The render's crop expression is this same sum. */
+export function trackAt(track: Pick<ClipperTrack, 'x0' | 'y0' | 'ramps'>, t: number): { x: number; y: number } {
+  let x = track.x0
+  let y = track.y0
+  for (const r of track.ramps) {
+    const u = smooth(clamp((t - r.at) / r.len, 0, 1))
+    x += r.dx * u
+    y += r.dy * u
+  }
+  return { x, y }
+}
+
+const round = (v: number, digits: number): number => Math.round(v * 10 ** digits) / 10 ** digits
+
+/**
+ * A camera path from the faces seen through a moment. One face is followed: the largest inside the screen as it was
+ * placed (else the largest anywhere), then whichever face is nearest to where it last was, so two people in the
+ * picture do not make the camera jump between them. The camera holds still while the face stays near the centre and
+ * re-centres with one eased move when it leaves, as a person behind a tripod would.
+ */
+export function buildTrack(samples: FaceSample[], view: { x: number; y: number; w: number; h: number }): Omit<ClipperTrack, 'key'> {
+  const sorted = [...samples].sort((a, b) => a.t - b.t)
+  // The crop cannot leave the picture, so neither can a camera position worth moving to.
+  const fit = (p: { x: number; y: number }): { x: number; y: number } => ({
+    x: view.w >= 1 ? 0.5 : clamp(p.x, view.w / 2, 1 - view.w / 2),
+    y: view.h >= 1 ? 0.5 : clamp(p.y, view.h / 2, 1 - view.h / 2)
+  })
+  const mid = (f: FaceBox): { x: number; y: number } => ({ x: f.x + f.w / 2, y: f.y + f.h / 2 })
+  const facesOf = (s: FaceSample): FaceBox[] => s.faces.filter((f) => f.score >= FACE_MIN_SCORE && f.w > 0 && f.h > 0)
+  /** How far `f` is from where `from` was, in sizes of that face. */
+  const apart = (f: FaceBox, from: FaceBox): number => Math.hypot((mid(f).x - mid(from).x) / from.w, (mid(f).y - mid(from).y) / from.h)
+
+  // 1. Which face, instant by instant.
+  const seen: ({ x: number; y: number } | null)[] = []
+  let last: FaceBox | null = null
+  let aim = { x: view.x, y: view.y }
+  let lostFor = 0
+  /**
+   * The face to follow from instant `from` on, judged over the next moments rather than one frame: a face that is
+   * there most of that time, preferring one inside the screen as placed (or where the face last was), then the
+   * largest. A pattern the detector takes for a face flickers in and out, so it loses to any face that stays.
+   */
+  const acquire = (from: number): FaceBox | null => {
+    const until = sorted[from].t + TRACK_ACQUIRE_SEC
+    const groups: { first: FaceBox; latest: FaceBox; count: number; area: number }[] = []
+    let looked = 0
+    for (let k = from; k < sorted.length && sorted[k].t <= until; k++) {
+      looked++
+      for (const f of facesOf(sorted[k])) {
+        const g = groups.find((x) => apart(f, x.latest) < 1)
+        if (g) {
+          g.latest = f
+          g.count++
+          g.area += f.w * f.h
+        } else groups.push({ first: f, latest: f, count: 1, area: f.w * f.h })
+      }
+    }
+    if (!groups.length) return null
+    const size = (g: (typeof groups)[number]): number => g.area / g.count
+    const inside = (g: (typeof groups)[number]): boolean => Math.abs(mid(g.first).x - aim.x) <= view.w / 2 && Math.abs(mid(g.first).y - aim.y) <= view.h / 2
+    const steady = groups.filter((g) => g.count >= looked * TRACK_STEADY)
+    if (!steady.length) return groups.reduce((best, g) => (g.count > best.count || (g.count === best.count && size(g) > size(best)) ? g : best)).first
+    const pool = steady.some(inside) ? steady.filter(inside) : steady
+    return pool.reduce((best, g) => (size(g) > size(best) ? g : best)).first
+  }
+  sorted.forEach((s, i) => {
+    const dt = i ? s.t - sorted[i - 1].t : 0
+    const faces = facesOf(s)
+    const nearest = (to: FaceBox, reach: number): FaceBox | null => {
+      let pick: FaceBox | null = null
+      let best = reach
+      for (const f of faces) {
+        const d = apart(f, to)
+        if (d < best) {
+          best = d
+          pick = f
+        }
+      }
+      return pick
+    }
+    // The same face has moved less than about a face and a half since it was last seen; a longer absence allows more.
+    let pick: FaceBox | null = last ? nearest(last, 1.5 + lostFor * 2) : null
+    if (!pick && (!last || lostFor + dt >= TRACK_LOST_SEC)) {
+      // The chosen face may only appear a few instants from now; until then nothing is followed.
+      const chosen = acquire(i)
+      if (chosen) pick = nearest(chosen, 1)
+    }
+    if (pick) {
+      last = pick
+      lostFor = 0
+      aim = mid(pick)
+      seen.push(fit({ x: aim.x, y: aim.y + TRACK_HEADROOM * pick.h }))
+    } else {
+      lostFor += dt
+      seen.push(null)
+    }
+  })
+
+  // 2. A detector's box trembles by a pixel or two; the middle of three neighbours does not.
+  const median = (a: number, b: number, c: number): number => Math.max(Math.min(a, b), Math.min(Math.max(a, b), c))
+  const targets = seen.map((p, i) => {
+    const a = seen[i - 1]
+    const b = seen[i + 1]
+    return p && a && b ? { x: median(a.x, p.x, b.x), y: median(a.y, p.y, b.y) } : p
+  })
+
+  // 3. The camera: still while the face is near the centre, one eased move when it has left for a moment.
+  const first = targets.findIndex((p) => p)
+  let cam = first >= 0 && sorted[first].t <= 1 ? { ...targets[first]! } : fit(view)
+  const start = { x: round(cam.x, 5), y: round(cam.y, 5) }
+  cam = { ...start }
+  const ramps: TrackRamp[] = []
+  let busyUntil = 0
+  let outSince: number | null = null
+  targets.forEach((p, i) => {
+    const t = sorted[i].t
+    if (t < busyUntil || !p || ramps.length >= TRACK_MAX_RAMPS) {
+      if (t < busyUntil) outSince = null
+      return
+    }
+    if (Math.abs(p.x - cam.x) <= TRACK_DEAD_ZONE * view.w && Math.abs(p.y - cam.y) <= TRACK_DEAD_ZONE * view.h) {
+      outSince = null
+      return
+    }
+    outSince ??= t
+    if (t - outSince < TRACK_TRIGGER_SEC) return
+    // Aim where the face settles over the next moment, not where it is mid-stride.
+    const ahead = targets.filter((q, k) => q && sorted[k].t >= t && sorted[k].t <= t + 0.6) as { x: number; y: number }[]
+    const to = { x: ahead.reduce((n, q) => n + q.x, 0) / ahead.length, y: ahead.reduce((n, q) => n + q.y, 0) / ahead.length }
+    const dx = round(to.x - cam.x, 5)
+    const dy = round(to.y - cam.y, 5)
+    const far = Math.max(Math.abs(dx) / view.w, Math.abs(dy) / view.h)
+    const len = far > TRACK_CUT_DISTANCE ? TRACK_CUT_MOVE : round(clamp(far / TRACK_SPEED, TRACK_MIN_MOVE, TRACK_MAX_MOVE), 3)
+    // The whole clip is known, so the move starts when the face first left the centre, not when that was confirmed.
+    const at = round(outSince, 3)
+    ramps.push({ at, len, dx, dy })
+    cam = { x: cam.x + dx, y: cam.y + dy }
+    busyUntil = at + len
+    outSince = null
+  })
+  return { x0: start.x, y0: start.y, ramps, found: seen.filter(Boolean).length, samples: sorted.length }
+}
+
+/** Blur of the copy behind a fitted picture, as the standard deviation in output pixels (CSS blur() uses the same unit). */
+export const FIT_BLUR = 28
+
+/** "fit": the whole picture across the frame's width over a copy that fills the frame. */
+export function fitViews(src: Size, frame: Size = CLIPPER_FRAME): { back: PanelView; front: PanelView } {
+  const h = Math.min(frame.h, Math.round((frame.w * src.h) / src.w / 2) * 2)
+  const w = h === frame.h ? Math.round((frame.h * src.w) / src.h / 2) * 2 : frame.w
+  return {
+    back: { dst: { x: 0, y: 0, w: frame.w, h: frame.h }, src: cropRect(centre(), frame.w / frame.h, src) },
+    front: { dst: { x: Math.round((frame.w - w) / 2), y: Math.round((frame.h - h) / 2), w, h }, src: { x: 0, y: 0, w: src.w, h: src.h } }
+  }
+}
+
+/** A box the AI found in a frame, as fractions of the source picture. */
+export interface FoundBox {
+  x: number
+  y: number
+  w: number
+  h: number
+}
+
+/**
+ * Screens from what the AI saw in a few frames: a webcam box inside a screen recording becomes two screens (the
+ * face on top, the main content below), a person filling the frame becomes one screen centred on them, anything else
+ * shows the whole picture. The boxes are rough, so the result is a starting point the user adjusts.
+ */
+export function layoutFromBoxes(found: { scene: 'facecam' | 'person' | 'screen'; face: FoundBox | null; content: FoundBox | null }, src: Size, frame: Size = CLIPPER_FRAME): ClipperLayout {
+  const base: ClipperLayout = { kind: 'single', splitAt: 0.4, panels: [centre(), centre()] }
+  const { face, content } = found
+  if (found.scene === 'facecam' && face) {
+    const layout: ClipperLayout = { ...base, kind: 'split' }
+    const [top, bottom] = panelFrames(layout, frame)
+    // The largest piece of the top screen's shape inside the webcam box, so no game picture leaks in around the face.
+    const topAspect = top.w / top.h
+    const w = Math.min(face.w * src.w, face.h * src.h * topAspect)
+    const faceCrop = cropFromRect({ x: (face.x + face.w / 2) * src.w - w / 2, y: (face.y + face.h / 2) * src.h - w / topAspect / 2, w }, topAspect, src)
+    const main = content ?? { x: 0, y: 0, w: 1, h: 1 }
+    const bottomAspect = bottom.w / bottom.h
+    // The content screen keeps the picture's full height unless the AI found a clearly smaller region.
+    const cw = clamp(Math.min(main.w * src.w, main.h * src.h * bottomAspect), fullCrop(bottomAspect, src).w / 2, src.w)
+    const contentCrop = cropFromRect({ x: (main.x + main.w / 2) * src.w - cw / 2, y: (main.y + main.h / 2) * src.h - cw / bottomAspect / 2, w: cw }, bottomAspect, src)
+    return { ...layout, panels: [faceCrop, contentCrop] }
+  }
+  if (found.scene === 'person' && face) {
+    // The face sits in the upper third of a vertical frame, so the crop centres a little below it.
+    return { ...base, panels: [{ x: clamp(face.x + face.w / 2, 0, 1), y: clamp(face.y + face.h / 2 + 0.12, 0, 1), zoom: 1 }, centre()] }
+  }
+  return { ...base, kind: found.scene === 'screen' ? 'fit' : 'single' }
+}
+
+// ---------- words, captions and translation ----------
+
+/** A moment's words in clip time (seconds from its start). */
+export function momentWords(words: WordTiming[], m: Pick<ClipperMoment, 'startMs' | 'endMs'>): WordTiming[] {
+  const from = m.startMs / 1000
+  const to = m.endMs / 1000
+  const out: WordTiming[] = []
+  for (const w of words) {
+    if (w.start >= to - 0.05) break
+    if (w.start < from - 0.05) continue
+    const start = Math.max(0, w.start - from)
+    out.push({ text: w.text, start, end: Math.min(to - from, Math.max(start, w.end - from)) })
+  }
+  return out
+}
+
+/** Phrases short enough to read as one subtitle line; each is translated as a unit and shown while it is spoken. */
+export function translationPhrases(words: WordTiming[]): CaptionChunk[] {
+  return chunkWords(words, 9, 56)
+}
+
+/** What a translation was made from; a moved cut or another language makes the stored one stale. */
+export function translationKey(m: Pick<ClipperMoment, 'startMs' | 'endMs'>, lang: string): string {
+  return `${lang}:${m.startMs}-${m.endMs}`
+}
+
+/** The translation to show for a moment, or null when there is none, it is stale, or the mode hides it. */
+export function activeTranslation(settings: ClipperSettings, m: ClipperMoment): TranslatedLine[] | null {
+  const { subtitles } = settings
+  if (!subtitles.show || subtitles.mode === 'original' || !subtitles.translateTo) return null
+  const t = m.translation
+  return t && t.lang === subtitles.translateTo && t.key === translationKey(m, t.lang) ? t.lines : null
+}
+
+/** The translated line on screen at clip second `t`; it holds through short pauses like a caption does. */
+export function translationAt(lines: TranslatedLine[], t: number): TranslatedLine | null {
+  for (let i = 0; i < lines.length; i++) {
+    const next = lines[i + 1]
+    const until = next ? Math.min(next.start, lines[i].end + 0.6) : lines[i].end + 0.6
+    if (t >= lines[i].start && t < until) return lines[i]
+  }
+  return null
+}
+
+/** The translated line's look: smaller than the captions, in a dark rounded box so it reads over any picture. */
+export const TRANSLATION_STYLE = {
+  /** Font size as a fraction of the frame height. */
+  size: 0.024,
+  family: 'Poppins',
+  weight: 600,
+  /** The same face for libass: its file in resources/fonts and its own family name there. */
+  file: 'Poppins-SemiBold.ttf',
+  assFont: 'Poppins SemiBold',
+  cell: POPPINS_CELL,
+  color: '#FFFFFF',
+  box: '#1F1D1A',
+  boxAlpha: 0.78,
+  /** Padding and corner radius as shares of the font size. */
+  pad: 0.42,
+  radius: 0.45,
+  maxWidth: 0.86
+} as const
+
+export interface TranslationBlock {
+  lines: string[]
+  /** Font size in pixels. */
+  px: number
+  lineH: number
+  pad: number
+  radius: number
+  /** The text block (padding excluded), kept inside the frame. */
+  left: number
+  top: number
+  w: number
+  h: number
+}
+
+/**
+ * Lines and place of one translated line. Its first row is centred on `y` and further rows go below it, so a long
+ * line never climbs into the caption above. `measure` gives a text's width in pixels at the returned size: the
+ * preview measures with a canvas, the export with the font file, and both get the same breaks.
+ */
+export function translationBlock(textLine: string, measure: (t: string, px: number) => number, frame: Size, y: number): TranslationBlock {
+  const s = TRANSLATION_STYLE
+  const px = s.size * frame.h
+  const broken = layoutCaptionLines(textLine.split(/\s+/).filter(Boolean), (t) => measure(t, px), frame.w * s.maxWidth)
+  const lines = broken.map((l) => l.join(' '))
+  const w = Math.max(0, ...lines.map((l) => measure(l, px)))
+  const lineH = px * s.cell
+  const h = lines.length * lineH
+  const pad = px * s.pad
+  return { lines, px, lineH, pad, radius: px * s.radius, left: (frame.w - w) / 2, top: clamp(y * frame.h - lineH / 2, pad, Math.max(pad, frame.h - h - pad)), w, h }
+}
+
+// ---------- transcript for the AI ----------
+
+export interface TranscriptLine {
+  /** Seconds in the source. */
+  start: number
+  end: number
+  text: string
+}
+
+const LINE_WORDS = 16
+const LINE_CHARS = 100
+const LINE_PAUSE = 0.7
+
+/**
+ * The transcript as numbered lines for the model: one sentence or breath each, so a line break is always a natural
+ * place to cut. The model answers with line numbers, which cannot fall inside a word the way free seconds can.
+ */
+export function transcriptLines(words: WordTiming[]): TranscriptLine[] {
+  const lines: TranscriptLine[] = []
+  let cur: WordTiming[] = []
+  let chars = 0
+  const flush = (): void => {
+    if (!cur.length) return
+    lines.push({ start: cur[0].start, end: Math.max(cur[0].start, cur[cur.length - 1].end), text: cur.map((w) => w.text).join(' ') })
+    cur = []
+    chars = 0
+  }
+  words.forEach((w, i) => {
+    cur.push(w)
+    chars += w.text.length + 1
+    const next = words[i + 1]
+    if (/[.!?…]["')\]]?$/.test(w.text) || !next || next.start - w.end > LINE_PAUSE || cur.length >= LINE_WORDS || chars >= LINE_CHARS) flush()
+  })
+  return lines
+}
+
+/**
+ * The cut for lines `first`..`last` (0-based, inclusive): widened or narrowed by whole lines until it fits the length
+ * range, then padded a little so the first and last word are not clipped. Null when the lines make no usable clip.
+ */
+export function cutFromLines(lines: TranscriptLine[], first: number, last: number, durationSec: number, minSec = CLIPPER_MIN_SEC, maxSec = CLIPPER_MAX_SEC): { startMs: number; endMs: number } | null {
+  if (!lines.length) return null
+  let a = clamp(Math.round(Math.min(first, last)), 0, lines.length - 1)
+  let b = clamp(Math.round(Math.max(first, last)), 0, lines.length - 1)
+  const length = (): number => lines[b].end - lines[a].start
+  while (length() > maxSec && b > a) b--
+  while (length() < minSec && b < lines.length - 1 && lines[b + 1].end - lines[a].start <= maxSec) b++
+  while (length() < minSec && a > 0 && lines[b].end - lines[a - 1].start <= maxSec) a--
+  // The pad never reaches into the neighbouring line's words.
+  const start = Math.max(0, lines[a].start - 0.25, a > 0 ? lines[a - 1].end : 0)
+  const end = Math.min(durationSec > 0 ? durationSec : Infinity, lines[b].end + 0.35, b < lines.length - 1 ? Math.max(lines[b].end, lines[b + 1].start) : Infinity)
+  if (end - start < CLIPPER_HARD_MIN_SEC) return null
+  return { startMs: Math.round(start * 1000), endMs: Math.round(Math.min(end, start + CLIPPER_HARD_MAX_SEC) * 1000) }
+}
+
+/**
+ * Word times from YouTube's json3 captions. Automatic captions carry one word per segment with its own offset;
+ * captions typed by a person carry whole sentences, whose words share the caption's time by length.
+ */
+export function wordsFromJson3(json: unknown): WordTiming[] {
+  const events = (json as { events?: unknown })?.events
+  if (!Array.isArray(events)) return []
+  const out: WordTiming[] = []
+  for (const ev of events as { tStartMs?: unknown; dDurationMs?: unknown; segs?: unknown }[]) {
+    if (!ev || !Array.isArray(ev.segs) || typeof ev.tStartMs !== 'number') continue
+    const evStart = ev.tStartMs / 1000
+    const evEnd = evStart + (typeof ev.dDurationMs === 'number' ? ev.dDurationMs : 0) / 1000
+    const segs = (ev.segs as { utf8?: unknown; tOffsetMs?: unknown }[]).filter((s) => s && typeof s.utf8 === 'string')
+    segs.forEach((seg, i) => {
+      const tokens = (seg.utf8 as string).split(/\s+/).filter(Boolean)
+      if (!tokens.length) return
+      const start = evStart + (typeof seg.tOffsetMs === 'number' ? seg.tOffsetMs : 0) / 1000
+      const nextSeg = segs.slice(i + 1).find((s) => (s.utf8 as string).trim())
+      const end = Math.max(start, nextSeg && typeof nextSeg.tOffsetMs === 'number' ? evStart + nextSeg.tOffsetMs / 1000 : evEnd)
+      if (tokens.length === 1) return void out.push({ text: tokens[0], start, end })
+      const weights = tokens.map((t) => Math.max(2, t.length))
+      const total = weights.reduce((x, y) => x + y, 0)
+      let t = start
+      tokens.forEach((tok, k) => {
+        const d = ((end - start) * weights[k]) / total
+        out.push({ text: tok, start: t, end: t + d })
+        t += d
+      })
+    })
+  }
+  out.sort((x, y) => x.start - y.start)
+  // Automatic captions stay on screen long after a word is said; a word ends when the next begins, or after a moment.
+  out.forEach((w, i) => {
+    const next = out[i + 1]
+    w.end = Math.max(w.start, Math.min(w.end, next ? next.start : w.end, w.start + 1.2))
+  })
+  return out
+}
+
+// ---------- render identity ----------
+
+function hash(s: string): string {
+  let h = 0x811c9dc5
+  for (let i = 0; i < s.length; i++) {
+    h ^= s.charCodeAt(i)
+    h = Math.imul(h, 0x01000193)
+  }
+  return (h >>> 0).toString(36)
+}
+
+/**
+ * Everything that decides a moment's pixels and sound, as one short key. The render stores it on the file, so the
+ * workspace can tell a clip that is up to date from one whose cut, screens or texts changed since.
+ */
+export function momentRenderKey(
+  editor: { captionStyle?: unknown; captionFont?: unknown; captionColor?: unknown; captionHighlight?: unknown; captionBg?: unknown; captionScale?: unknown; captionSize?: unknown; captionWords?: unknown; captionPlace?: unknown; captionPosition?: unknown },
+  settings: ClipperSettings,
+  moment: ClipperMoment,
+  sourceId: string
+): string {
+  return hash(JSON.stringify([
+    sourceId, moment.startMs, moment.endMs, momentLayout(settings, moment),
+    // Only present when a screen follows a face, so clips rendered before this existed keep their key.
+    ...(followPanel(momentLayout(settings, moment)) !== null ? [activeTrack(settings, moment, sourceId)] : []),
+    settings.hook.show ? [settings.hook, moment.hook] : null,
+    settings.subtitles.show ? [settings.subtitles, activeTranslation(settings, moment), editor.captionStyle, editor.captionFont, editor.captionColor, editor.captionHighlight, editor.captionBg, editor.captionScale, editor.captionSize, editor.captionWords, editor.captionPlace, editor.captionPosition] : null,
+    settings.banner ?? null, settings.watermark ?? null
+  ]))
+}
+
+/** A title as a file or folder name Windows accepts. */
+export function safeFileName(title: string, fallback: string): string {
+  return title.replace(/[<>:"/\\|?*\u0000-\u001f]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 70).replace(/[. ]+$/, '') || fallback
+}
+
+/** A clip's file name: its number first, so the folder sorts like the list. */
+export function clipFileName(index: number, title: string): string {
+  return `${String(index + 1).padStart(2, '0')} ${safeFileName(title, 'klip')}`
+}
+
+// ---------- what crosses the IPC boundary ----------
+
+/** A Clipper project's title until its source video names it. */
+export const CLIPPER_UNTITLED = 'Clipper tanpa judul'
+
+export interface ClipperTranscript {
+  language: string
+  /** Where the word times came from: local Whisper, or the video site's own captions. */
+  source: 'whisper' | 'youtube'
+  words: WordTiming[]
+}
+
+export interface ClipperUrlOptions {
+  height: 720 | 1080
+  /** Use the site's captions for word times when it has them (seconds instead of minutes of Whisper). */
+  siteCaptions: boolean
+}
+
+/** The pictures the renderer drew for a clip, as PNG data URLs the size of the frame; null when a layer is empty. */
+export interface ClipperLayers {
+  /** Banner and watermark: on screen for the whole clip. */
+  always: string | null
+  /** The hook text: on screen for the hook's time. */
+  hook: string | null
+}
+
+export interface ClipperUploadRequest {
+  platforms: string[]
+  /** YouTube and Facebook title. */
+  title: string
+  /** The caption on TikTok and Instagram, the description elsewhere. */
+  description: string
+}
+
+/** yt-dlp, the downloader behind "paste a link": fetched once from its GitHub releases, refreshed on request. */
+export interface YtdlpStatus {
+  state: 'missing' | 'downloading' | 'ready'
+  /** The release date yt-dlp names its versions by, e.g. "2026.10.22". */
+  version: string | null
+  error: string | null
+}
+
+export interface UploadPostProfile {
+  /** The value sent as `user` with an upload. */
+  username: string
+  /** Ids of UPLOAD_PLATFORMS this profile has an account connected for, with the account's name. */
+  accounts: { id: string; name: string }[]
+}

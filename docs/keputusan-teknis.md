@@ -370,10 +370,21 @@ hanya melihat sisi gelap, dan bayangan pohon yang panjang menutup seluruh frame.
 
 ## Motion kartun 3D: shot dari balik bahu dihitung dari dua titik layar
 
-Shot `over` meniru video referensi: kepala tokoh dekat di sudut bawah, subjek di sepertiga atas. Posisi kamera dengan angka
-tetap gagal, karena saat subjek jauh FOV menyempit dan kepala keluar frame. Jadi `overShoulder` (`cartoon/camera.ts`)
-memilih FOV dan kemiringan kamera supaya kepala jatuh di 55% ke bawah dan 62% ke samping, dan subjek di 30% ke atas, lalu
-menggeser kamera ke samping sesuai FOV itu. Tokoh `over` digambar dari belakang (`back` di `bodyFront`); tokoh lain tetap
+Shot `over` meniru video referensi: kepala tokoh dekat di sudut bawah, subjek di atas tengah pada sisi seberangnya.
+`overShoulder` (`cartoon/camera.ts`) menghitung empat hal sekaligus dari dua titik layar itu (`OTS_PLACE`): geser kamera
+ke samping, putar balik ke garis pandang, tinggi kamera, dan kemiringannya.
+
+- Versi pertama hanya memilih FOV dan kemiringan, lalu membidik lurus ke subjek dari tinggi tetap 2 m. Itu benar untuk
+  kapal di cakrawala, tetapi dua orang yang berdiri 3 m berhadapan hampir sama tinggi: kepala tokoh dekat jatuh di
+  tengah frame dan menutup wajah lawan bicaranya. Di tes model sungguhan, dua dari tujuh shot satu klip berisi gumpalan
+  hitam di tengah.
+- Frame 9:16 punya aturan sendiri. Kepala yang berjarak 2,4 m dari lensa lebih lebar dari separuh frame tegak, jadi di
+  sana kepala didorong ke pojok (90% ke samping, 86% ke bawah) dan frame tidak pernah lebih sempit dari
+  `OTS_TALL_VIEW` (2,6 m di posisi subjek). Closeup dari balik bahu di 9:16 karenanya tampil seukuran medium.
+- Tangen setengah sudut lensa dijepit di kedua ujung: batas bawah supaya kepala dekat tidak memenuhi frame saat subjek
+  jauh, batas atas supaya subjek tidak mengecil jadi titik.
+
+Tokoh `over` digambar dari belakang (`back` di `bodyFront`); tokoh lain tetap
 selalu menghadap kamera, karena arah hadap dari AI sering asal dan wajah adalah tempat ceritanya. Semak atau batu latar
 depan ditaruh oleh engine per shot, bukan oleh AI: posisinya dihitung dari kamera pembuka shot dan dilewati bila terlalu
 dekat dengan tokoh atau prop, sehingga tidak pernah menutup wajah.
@@ -742,6 +753,14 @@ dirender", sehingga pengguna mengulang tiga kali dengan hasil sama.
   animasi kode, termasuk Hikmah dan editorial.
 - Sebelum encoder dijalankan, `__animationCheck` menggambar kode pada setiap 0,5 detik (`checkTimes`). Error menjadi
   `AnimationCodeError` berisi detik dan pesan Chromium (tanpa kode), yang aman ditampilkan dan dikirim balik ke model.
+- **Gambar uji itu memakai kanvas 16x lebih kecil per sisi**, sementara kode tetap menerima `w` dan `h` asli. Jangan
+  dikembalikan ke ukuran penuh. Kanvas ukuran penuh digambar oleh GPU tanpa ditunggu, jadi 70-an gambar uji dari
+  bagian 35 detik hanya mengantre. Frame pertama yang sungguhan lalu harus menunggu seluruh antrean dan kena batas 8
+  detik: "Kode animasi terlalu lama menggambar satu frame", padahal tidak ada frame yang lambat. Gejalanya khas:
+  gagal ±8 detik setelah "Memeriksa kode animasi", hanya di 1080x1920, hanya pada bagian panjang dengan adegan
+  ramai; kode yang sama lolos di ukuran kecil atau durasi 2 detik. Ditemukan lewat tes model sungguhan: klip hadis
+  35,6 detik gaya Kisah perumpamaan gagal dua kali berturut-turut. Pengecualian JavaScript tidak bergantung pada
+  jumlah piksel, jadi kanvas kecil menangkap error yang sama; pemeriksaannya sekarang selesai sekitar 1 detik.
 - `generateAnimation` memberi model satu putaran perbaikan (`failedAttempt` + `REPAIR_RULES`). Tidak lebih dari satu,
   supaya kuota tidak habis diam-diam; kegagalan kedua dilaporkan dengan pesan error aslinya. Rencana layer (cutout)
   dibuat aplikasi sendiri, jadi tidak ikut diperbaiki AI.
@@ -1274,36 +1293,105 @@ Higgsfield yang punya opsi 1:1). Google Flow hanya bisa membuat 16:9 dan 9:16, j
 bawaannya dipotong ke kotak tengah (`squareCrop` di `generation.ts`) sebelum disimpan. Dengan begitu kotak di video selalu sama, apa pun
 penyedianya.
 
-## Suara punchline: satu rekaman dua pembicara, efek dipasang sesudahnya
+## Suara punchline: dua pembicara, kata demi kata, dengan dentuman bass
 
-Video cerita gameplay memakai dua suara: narator cepat dan suara berat untuk punchline pendek. Kalimat punchline ditandai
+Video cerita gameplay memakai dua suara: narator cepat dan suara berat untuk punchline pendek. Kata punchline ditandai
 `<berat>…</berat>` langsung di `clip.narration` (aturan dan penghitungnya di `shared/punchline.ts`), sehingga tanda ikut
 tersimpan, terduplikasi, dan terdeteksi basi tanpa kolom baru.
+
+- **Tanda per kata, bukan per kalimat.** Suara berat paling kena di 2–4 kata penutup kalimat (`PUNCH_MIN_WORDS`,
+  `PUNCH_MAX_WORDS`); satu kalimat penuh terasa terlalu panjang dan efek nada turun kehilangan pukulannya. Panel Kalimat
+  menandai kata lewat `setPunchline` dengan indeks kata naskah. Saran AI tidak diminta menghitung indeks kata, karena model
+  sering salah hitung: model mengutip frasanya, lalu `phraseSpan` mencarinya di kalimat (tanpa peduli huruf besar dan tanda
+  baca) dan memangkasnya ke 2–4 kata. Kutipan yang tidak ditemukan diganti kata penutup kalimat. Saran AI mengganti tanda
+  di kalimat yang dipilihnya saja; tanda di kalimat lain tetap.
 
 - **Satu rekaman, dua pembicara.** Dengan Gemini, narasi yang punya tanda direkam lewat `multiSpeakerVoiceConfig`: pembicara
   `Narator` dan `Punchline`, dengan `speechMetadata.style` per bagian (gaya narator, atau `PUNCH_STYLE` untuk punchline). Kalau
   direkam terpisah lalu disambung, jeda dan intonasi di sambungan terdengar patah. Kalau model menolak mode dua pembicara,
   `speakTake` jatuh ke satu suara (tag dibuang) supaya narasi tetap jadi. Suara punchline tidak pernah sama dengan suara
   narator (`punchVoiceFor`).
-- **Efek dipasang setelah kata dikenali.** Whisper dan pemotongan per adegan berjalan di rekaman asli, baru kemudian
-  `bakePunchline` memotong bagian punchline dari waktu katanya (sedikit lebih awal dan lebih lama, tanpa menabrak kata
-  tetangga), lalu memperlambatnya seperti piringan hitam yang makin pelan (`tapeSlow`). Nada turun dari -2 semiton di
-  awal kalimat ke -10 semiton di akhirnya (kurva `punchRate`, pelan di awal dan makin curam ke akhir). Ini meniru video
-  referensi: kata pertama masih "besar" (sekitar 128 Hz), kata terakhir sangat berat (sekitar 50 Hz). Perlambatan
-  dihitung per sampel di JS dengan interpolasi Hermite, bukan dengan potongan `asetrate` di ffmpeg, karena potongan
-  menimbulkan sambungan yang terdengar dan nadanya melompat, bukan meluncur. Sesudah itu ffmpeg memasang `PUNCH_FILTER`:
-  bass +6 dB di 95 Hz, gema ringan 5 tap (40–290 ms), dan limiter. `aecho` memutar sisa tap setelah suaranya habis, jadi
-  ekor gema (`PUNCH_RING_SEC`) sama dengan tap terpanjang. Karena itu jangan menambah `apad`, atau jedanya jadi dobel.
-  Waktu kata di dalam punchline dan sesudahnya digeser dengan `stretchWords` (`punchPlayedSec` + ekor gema), jadi caption
-  tetap pas. Efek dilewati kalau jumlah kata hasil pengenalan tidak sama dengan naskah, karena posisi punchline tidak bisa
-  dipastikan.
+- **Yang diukur dari video referensi.** Di klip referensi ("Selama 10 menit…"), suara dipisah dari bass-nya dengan
+  filter lalu diukur per kata. Hasilnya bukan satu luncuran nada: kata-katanya diucapkan satu per satu dengan jeda
+  (0,12 detik, lalu 0,3 detik sebelum kata terakhir), kata pertama di nada suaranya sendiri (130 Hz), kata berikutnya
+  lebih rendah (96 Hz, lalu 95 → 83 Hz), dan di bawahnya ada dentuman bass yang mulai tepat di kata kedua, meluncur dari
+  80 ke 34 Hz, sekeras suaranya. Pengukuran pertama, tanpa memisahkan bass, mengira luncuran bass itu sebagai nada suara.
+- **Suara berat membaca kata demi kata, tapi tidak boleh "lambat".** `wordByWord` menyisipkan `<short pause>` di antara
+  kata punchline hanya di teks yang dikirim ke Gemini (naskah dan caption tetap). `PUNCH_STYLE` awalnya meminta suara
+  lambat dengan jeda: Gemini lalu menyeret dua kata sampai 2,5 detik. Sekarang gayanya berat, pendek, dan cepat. Kata yang
+  berdiri sendiri tetap dibaca terlalu panjang (sekitar 0,9 detik per kata; di referensi 0,3–0,5 detik), jadi tiap kata
+  dipercepat dulu tanpa mengubah nada (`atempo`, paling banyak 1,8×) ke panjang wajar menurut jumlah hurufnya
+  (`PunchLine.tempo`).
+- **Punchline dicari di audionya, bukan dari waktu kata.** Whisper dan pemotongan per adegan berjalan di rekaman asli,
+  lalu `bakePunchline` menyusun ulang adegan dengan `punchPlan`. Waktu kata suara berat tidak bisa dipercaya: kata
+  terakhirnya sering berakhir terlalu cepat, sehingga sisa kalimat lolos dari efek, dan kata narator berikutnya sering
+  diberi waktu di atas sisa kalimat itu. Karena itu:
+  - Sebuah punchline adalah semua bunyi (`audibleParts`) di antara kata narator sebelum dan sesudahnya.
+  - Kalau nada suara berat dan narator berbeda paling sedikit 3 semiton (`pitchTrack`), nadanya yang memutuskan: bunyi
+    bernada narator di tepi dikembalikan ke narator, dan bunyi bernada suara berat sampai 0,5 detik di luar batas ikut
+    masuk. Kalau nadanya mirip (misalnya satu suara di ElevenLabs), batas waktu kata yang dipakai.
+  - Kata-kata punchline (`units`) adalah bunyi di antara jeda terpanjangnya (paling sedikit 0,14 detik, paling banyak
+    sejumlah kata dikurangi satu). Jeda konsonan letup lebih pendek dari itu, jadi tidak membelah kata.
+  - Jeda dirapatkan: sekitar 0,15 detik sebelum punchline, dan sesudahnya hanya ekor (`PUNCH_RING_SEC`, 0,5 detik).
+    Jeda di awal adegan tidak diubah; setelah punchline yang menutup adegan disisakan 0,25 detik.
+  - Kalau tiap kata ketemu, caption kata punchline memakai waktu unitnya; kalau tidak, dibagi menurut panjang huruf
+    (`planWords`). Kata narator memakai waktunya sendiri yang digeser. Kata narator yang waktunya jatuh di dalam punchline
+    dipindah ke setelah ekor dan mendapat kembali panjangnya.
+- **Efeknya per kata (`lineLayout`).** Kata pertama dibiarkan, kata terakhir turun 8 semiton, kata di antaranya di
+  tengah-tengah dengan turunan yang cepat di awal (0, -5,3, -8 untuk tiga kata), dan kata terakhir masih turun 2 semiton
+  dari awal ke akhirnya. Di antara kata disisipkan jeda sendiri, yang terpanjang sebelum kata terakhir. Tiap kata
+  diperlambat seperti piringan hitam (`tapeSlow`), jadi kata yang lebih rendah juga lebih lambat. Punchline yang tidak
+  terbaca per kata (satu suara, atau tanpa jeda) meluncur turun utuh dari -2 ke -10 semiton seperti sebelumnya.
+  Perlambatan dihitung per sampel di JS dengan interpolasi Hermite, bukan dengan potongan `asetrate` di ffmpeg, karena
+  potongan menimbulkan sambungan yang terdengar. Suaranya lalu diberi `PUNCH_VOICE_FILTER` (bass +6 dB di 95 Hz dan gema
+  ringan 5 tap, 40–290 ms). Efek dilewati kalau jumlah kata hasil pengenalan tidak sama dengan naskah, karena posisi
+  punchline tidak bisa dipastikan.
+- **Dentuman bass (`bassDrop`).** Dibuat sendiri, bukan file suara: nada rendah 80 → 34 Hz dengan sedikit distorsi supaya
+  nada atasnya masih terdengar di speaker HP, sekeras suara punchline-nya, mulai 0,06 detik sebelum kata kedua dan
+  memudar di ekor. Bass dicampur sebagai file kedua (`amix`, `normalize=0`) supaya gema dan EQ suara tidak mengenainya.
+  File bass sepanjang punchline plus ekor, jadi panjang campurannya pasti dan caption sesudahnya pas.
+- **Efek narator melewati punchline.** Efek suara narator (`shared/voiceFx.ts`) dibuat untuk narator: semuanya memotong
+  frekuensi rendah dan "Cepat & Tinggi" menaikkan nada, yang membatalkan suara berat dan bass-nya. Posisi punchline
+  disimpan di `asset.meta.punchSpans` (`planSpans`), dan `voiceWithFx` memasang efek hanya di bagian narator; punchline
+  hanya dinaikkan 2 dB (`PUNCH_UNDER_FX`). Tiap potongan dikembalikan ke panjang persisnya (`apad` lalu `atrim`), karena
+  filter yang mengubah laju sampel bisa mengembalikan potongan beberapa milidetik lebih pendek. `VOICE_FX_VERSION` naik
+  ke 3 supaya file efek lama dibuat ulang. Saat klip dibelah (`editing.ts`), `punchSpans` ikut dibagi dan digeser.
+- **Adegan yang ditutup punchline dipotong lebih hati-hati.** Di rekaman sungguhan, potongan antaradegan pernah jatuh di
+  jeda di dalam punchline, sehingga 1,4 detik suara berat masuk ke awal adegan berikutnya. Untuk adegan seperti itu
+  `geminiTake` mencari jeda antaradegan sampai akhir kata pertama adegan berikutnya (akhir kata itu tetap benar walau
+  awalnya meleset), dan jeda panjang antaradegan menang atas jeda pendek di dalam punchline.
 - **Pratinjau sama dengan ekspor**, karena efeknya sudah ada di file suara klip, bukan dihitung saat diputar.
-- **ElevenLabs dan TTS lain** tidak menerima tag ini: `toElevenLabsText` dan `speak()` membuangnya, lalu efek pita tetap
-  dipasang di bagian punchline, jadi tetap terdengar lebih berat walau suaranya sama.
+- **ElevenLabs dan TTS lain** tidak menerima tag ini: `toElevenLabsText` dan `speak()` membuangnya. Punchline-nya lalu
+  dibaca narator dalam satu tarikan, jadi efeknya meluncur turun utuh (bukan per kata) dengan dentuman bass yang sama.
 - **Mengubah tanda = rekam ulang.** `narrationChange` menganggap perbedaan kata di dalam tanda sebagai perubahan kata, bukan
   sekadar tanda baca, karena sinkron teks tidak bisa mengganti suaranya.
 - Efek narator `tinggi` menaikkan nada (`asetrate` 52344/48000) lalu `atempo` 0,917 mengembalikan durasinya persis. Kecepatan
   bicara tetap diatur `voicePace`, tidak ikut berubah karena efek.
+- Efek narator `cempreng` menaikkan nada dan forman 6 semiton sekaligus (`asetrate` 67882 lalu `atempo` 0,707107, jadi
+  durasinya tetap; selisih waktu terukur paling banyak sekitar 15 ms), lalu EQ. Angkanya dicari dengan mengukur narator
+  video referensi, lalu diputuskan telinga pengguna dari contoh-contoh yang dirender:
+  - Referensi: nada tengah 182 Hz (rentang 160–276 Hz), forman suara kecil (F1 570, F2 1630, F3 3240 Hz), sekitar 4,4
+    suku kata per detik. Suara cowok Gemini tanpa efek ada di F1 390–440, F2 1380–1450, F3 2600–2740 Hz.
+  - Nada suara Gemini sangat bergantung pada gaya bicara. Puck: Natural 118 Hz, Mendongeng 168 Hz, Bersemangat 193 Hz
+    (pada 1,2×). Dengan gaya Bersemangat semua suara cowok yang diukur sudah di 186–242 Hz (Charon, Puck, Iapetus, Orus,
+    Fenrir, Achird), jadi menaikkannya lagi membuat nadanya jauh di atas referensi.
+  - Yang dipilih pengguna sebagai paling mirip: Puck, gaya Natural, kecepatan 1×, naik 6 semiton (167 Hz, forman 510,
+    1520, 3040 Hz, warna suara selisih sekitar 2 dB per pita). Menurut angka, naik 8 semiton lebih pas lagi (184 Hz,
+    forman 540, 1650, 3260 Hz), tapi belum dinilai telinga.
+  - Versi pertama efek ini hanya EQ, dan versi kedua naik 3 semiton untuk suara bergaya Bersemangat. Keduanya keliru:
+    yang membuat suara terdengar cempreng adalah formannya, dan forman hanya ikut naik kalau suaranya diputar lebih
+    tinggi, jadi suara dasarnya harus rendah dan tenang.
+  - Menggeser forman tanpa menaikkan nada (`rubberband` dengan `formant=preserved`) sudah dicoba dan tidak dipakai:
+    diukur terhadap rekaman yang sama, formannya kembali ke posisi semula.
+  - Pengukur forman di sini (LPC orde 18, median per pita) membaca lebih rendah setelah suara digeser, jadi angkanya
+    hanya dipakai untuk membandingkan, bukan sebagai nilai mutlak.
+- **Pratinjau efek narator pernah tidak berbunyi sama sekali.** Dua penyebab, keduanya di luar `voiceFx.ts`:
+  - Pemutar (`editor/engine.ts`) menyimpan elemen audio per `klip|aset` dan tidak menggantinya saat URL berubah, jadi
+    suara tanpa efek yang dimuat lebih dulu terus diputar. Sekarang elemen dibuat ulang kalau `src`-nya berbeda.
+  - `voiceFx:prepare` membaca efek dari proyek di database, padahal perubahan di editor baru tersimpan sesaat kemudian,
+    jadi yang disiapkan adalah efek dari klik sebelumnya. Sekarang editor mengirim efek yang sedang ditampilkannya.
+  Cara mengujinya tanpa mendengar: di dev harness, bungkus `window.Audio` sebelum membuka Editor dan hitung URL
+  `/audio/` (tanpa efek) dan `/fx/…-<efek>-` yang dibuat setelah tiap klik.
 
 ## Render Motion kartun lebih halus: supersampling dan 60 fps, bukan motion blur
 
@@ -1319,6 +1407,17 @@ Diukur dengan klip 12 detik (1080x1920, kamera mengikuti tokoh berjalan) di lapt
   Rencana kartun adalah fungsi waktu, jadi 60 fps cukup mengambil frame dua kali lebih rapat. Hasilnya 217 detik untuk
   12 detik, frame di antaranya tajam. Dialog ekspor mulai di 60 fps kalau ada klip kartun 60 fps, karena ekspor 30 fps
   membuang separuh frame-nya.
+- **Animasi kode punya sakelar yang sama** (`editor.animationFps`, chip di dialog Animasi dari naskah; berlaku untuk
+  Hikmah hadis, motion graphic, dan editorial). Kode Canvas menggambar dari `t` saja, jadi `renderAnimation` cukup
+  memanggilnya dua kali lebih rapat. Pemeriksaan jumlah frame (`inspectEditorialVideo`) menerima fps-nya; sebelumnya
+  angka 30 tertanam di tiga tempat. Sakelarnya dipisah dari `cartoonFps` karena kedua mesin render tidak berbagi
+  kode dan satu proyek hanya memakai salah satunya.
+  - Terukur dengan model sungguhan (adegan kampung gaya Kisah perumpamaan, 1080x1920, laptop Intel tanpa GPU
+    khusus): sekitar 0,34 detik per frame. Bagian 23,7 detik butuh 11,6 menit di 60 fps (termasuk AI menulis kode),
+    bagian 35,6 detik butuh 6 menit di 30 fps.
+  - Batas waktu render sekarang mengikuti jumlah frame (`max(10 menit, 1 detik per frame)`). Batas 10 menit yang
+    tetap akan memotong bagian di atas 50 detik (atau 25 detik di 60 fps) tepat di akhir render. Macet tetap
+    tertangkap oleh batas 8 detik per frame.
 - **Motion blur dicoba lalu ditolak**, jangan diulang tanpa cara baru:
   - Rata-rata 5 render penuh dalam shutter 180° butuh 480 detik (7,6x). Garis tipis (lengan, kancing, mata) tetap
     tampak sebagai salinan terpisah, karena lengan berayun jauh lebih dari lebar garis di antara sampel.
@@ -1444,6 +1543,271 @@ yang tiangnya menggantung di udara. Ada tiga penyebab, masing-masing dengan perb
 
   Set laut, bawah air, dek, dan luar angkasa dilewati, karena di sana benda memang boleh mengambang.
 
+## Motion kartun: perbaikan dari tes model sungguhan (cerita batu kampung)
+
+Cerita video referensi (batu di jalan kampung, 80 detik) dijalankan utuh lewat aplikasi dengan model aktif pengguna:
+saran pemeran dan tempat, naskah, lalu lima klip disusun dan dirender. Tiap shot diperiksa dari satu frame di
+tengahnya. Yang ditemukan dan perbaikannya:
+
+- **Kendaraan rakitan tidak terbaca.** Truk, ambulans, ekskavator, dan arus lumpur tidak ada di daftar properti, jadi
+  model merakitnya dari 8–12 kotak `custom`. Di ponsel hasilnya tumpukan kotak. Sekarang bawaan (`KITS` di
+  `cartoon/sets.ts`): `truck`, `pickup`, `ambulance` (palang merah di semua sisi dan atap, supaya terbaca juga dari
+  atas), `excavator`, `log`, dan `mudflow`. Aturan perencana melarang merakit kendaraan dari bagian.
+  - `mudflow` versi pertama berupa lembaran rendah: jelas dari atas, tetapi dari setinggi mata hanya garis cokelat
+    tipis. Bagian depannya sekarang gelombang setinggi 2 m.
+  - Konteks cerita (`cartoonContext.ts`) untuk benda-benda ini hanya memberi petunjuk, tidak menambah properti
+    sesudah perencanaan. Ekskavator yang baru dipesan dalam rapat belum tentu ada di gambar.
+  - Properti kontekstual motor dan sepeda dulu dipasang `yaw` 90, padahal keduanya sudah membujur di sumbu x. Dari
+    kamera bawaan terlihat dua roda tipis dari depan. Sekarang hanya mobil yang diputar.
+- **Enam dari tujuh shot klimaks diambil dari atas.** Langkah ketiga preset "Kisah hikmah" bernama "top shot", dan
+  model menjadikannya gaya seluruh bagian itu. Langkahnya diganti "klimaks dekat tanah", aturannya membatasi `top`
+  (paling banyak satu untuk masalah terburuk dan tepat satu untuk cara benda itu menyelamatkan), dan `directPlan`
+  menjaganya: deretan `top`/`aerial` beruntun hanya menyisakan yang terpanjang (`steadyBirdsEye`), sisanya jadi
+  wide, full, atau low dari sudut berganti. Penjagaan ini ada di `directPlan`, bukan di pembaca rencana, supaya
+  pilihan kamera manual pengguna tidak ikut diubah.
+- **Kendaraan difoto dari ujungnya.** `sideOnVehicles` memindah kamera ke 60 derajat dari sumbu panjang kendaraan
+  kalau sudutnya kurang dari 35 derajat, dan melebarkan medium atau closeup kendaraan menjadi full.
+- **Kamera berdiri di belakang benda besar.** Model menulis "suara dari arah bukit" sebagai shot low ke bukit rakitan
+  dengan sudut 180: lensa berdiri di balik bukit dan seluruh frame satu warna gelap selama dua detik.
+  `insideTheSet` mencerminkan sudut ke sisi dalam untuk properti selebar 6 m atau lebih yang berdiri 5 m atau lebih
+  dari tengah set. Aturan perencana juga melarang membuat bukit, tanah, atau langit dari bagian `custom`.
+- **Shot low dan high ke benda diukur dari tingginya saja**, sehingga batu selebar 5 m memenuhi frame. Keduanya
+  sekarang ikut aturan muat-melintang seperti full dan wide.
+- **Orang di samping benda terpotong.** Shot wide ke properti, dan full yang mundur (`dollyOut`), sekarang melebar
+  sampai 1,8 kali supaya semua tokoh di shot itu masuk, lalu membidik di antara mereka. Itulah gambar pembuka video
+  referensi: warga di kiri, batu di tengah, Pak Salim di kanan.
+- **Kartu.** `tag` dengan `target` tokoh digantung tepat di atas kepalanya (lebih rendah kalau tokohnya duduk),
+  seperti lencana nama di referensi; dulu selalu di tepi atas frame. `calendar` dulu gambar kecil di pojok dengan
+  label terpotong sepuluh huruf; sekarang halaman besar di tengah dengan kata sebelum angka di kepala merah, angkanya
+  besar, dan kata sesudahnya di bawah.
+
+Hasil tes ulang dengan model yang sama: semua kendaraan memakai properti bawaan, klimaks hanya punya satu shot dari
+atas, tidak ada wajah yang tertutup tokoh depan, dan tidak ada frame satu warna.
+
+Putaran kedua menutup empat hal yang tersisa dari tes itu:
+
+- **Duduk di atas kursi.** Mode `sit` menggambar orang duduk di tanah, dan model menaruh tokohnya sekitar 0,7 m di
+  depan kursi yang dimaksud, jadi kursinya kosong di belakang orang yang duduk di tanah. `seatActors`
+  (`shared/cartoon.ts`, dijalankan pembaca rencana) memindah tokoh `sit` ke tepi depan kursi, kursi kantor, bangku,
+  atau sofa terdekat dalam 1,4 m dan mengisi `actor.seat` dengan tinggi dudukannya. `bodyFront` lalu menggambar
+  pinggul setinggi dudukan dengan betis turun lurus ke tanah. Kartunya berdiri di tepi depan, bukan di tengah kursi,
+  supaya dudukan tidak memotong badan. `seat` tidak pernah dibaca dari JSON; selalu dihitung ulang, jadi rencana
+  lama ikut membaik. Kamera dan kartu nama memakai `sitDrop` supaya bidikannya ikut naik.
+- **Malam terlalu gelap.** Sisi terang dan bayangan preset `night` (`vendor/lights.ts`) dinaikkan. Batu abu-abu dan
+  tokoh berbaju gelap tenggelam di langit malam, apalagi saat badai yang menggelapkan langit lagi.
+- **Benda panjang di frame 9:16.** Shot full boleh memotong ujung benda yang panjang dan rendah (sampai 62% dari
+  panjangnya) supaya tingginya sekitar seperlima frame. Wide tetap memuat seluruhnya.
+- **Rencana lama pengguna.** Dua proyek diperiksa: hampir semua benda terangkat memang ditopang, tetapi dengan celah.
+  `settleProps` sekarang:
+  - menurunkan benda yang berdiri tepat di atas sebuah permukaan dengan celah 2–30 cm (teko 7 cm di atas meja), apa
+    pun benda lebih tinggi di dekatnya. Dulu sandaran kursi di samping meja dihitung sebagai "tempat bergantung",
+    jadi tekonya dibiarkan mengambang;
+  - membiarkan benda `custom` di dekat dinding ruangan (`WALLS`, sama dengan angka yang diberitahukan ke perencana).
+    Versi pertama menjatuhkan foto berbingkai dari dinding kamar ke lantai;
+  - menganggap benda di samping orang sebagai "dipegang" hanya kalau tidak ada apa pun tepat di bawahnya dalam 0,8 m.
+    Paket teratas sebuah tumpukan ada di tumpukannya, bukan di tangan.
+
+- **Orang di antara lensa dan benda.** `clearTurn` dulu hanya menjaga wajah. Shot ke sebuah benda dengan orang di
+  sekitarnya sekarang ikut diperiksa: sudut diputar kalau ada orang di garis lensa ke benda itu atau tepat di depan
+  lensa. Di rencana lama pengguna, dolly ke pintu berakhir di wajah buram yang memenuhi separuh frame.
+
+## Motion kartun: supaya tokoh tidak kaku (dari repo skill acuan)
+
+Dua repo skill milik pengguna dibaca sebagai acuan: `bang-motion` (`references/kartun-panggung.md`,
+`anti-ppt.md`) dan `faceless-shorts` (`styles/stick-story`). Yang diambil hanya yang cocok dengan mesin kartu ini:
+
+- **Diam bukan berarti beku.** Acuan mengukur badan bergoyang ±1,1° tiap 1,7 detik pada tokoh yang tidak sedang
+  melakukan apa-apa. `cartoonActing` menambah goyangan itu ke kemiringan kartu, dengan fase dan periode berbeda per
+  tokoh supaya dua orang tidak pernah bergerak serempak, sedikit lebih besar saat tokohnya berbicara, plus pantulan
+  kecil mengikuti irama bicara. Semuanya transformasi kartu, jadi gambar tetap di-cache dan pratinjau sama dengan
+  ekspor.
+- **Goyangan kepala dan lengan tidak ikut diambil.** Di mesin ini keduanya bagian dari gambar yang di-cache per pose.
+  Kemiringan kepala yang berubah tiap frame berarti gambar baru tiap beberapa frame, dan nilai bukan nol juga
+  memindah tokoh dari gambar samping ke gambar depan (`useSide`), sehingga tokoh berkedip antara dua gambar.
+- **Satu aksi kecil per kalimat.** Aturan akting untuk perencana (`CARTOON_PERFORMANCE_RULES`) sekarang meminta
+  subjek tiap shot 1,5 detik ke atas melakukan satu hal kecil pada kata yang memicunya, dan lawan bicaranya
+  menanggapi dalam satu detik.
+- **Tokoh gelap di malam hari.** Catatan `stick-story` ("black figures vanish on night walls") sama dengan temuan
+  tes; di sini dijawab dengan menaikkan terang malam, bukan cahaya tepi per tokoh.
+
+Yang masih terbuka: tokoh di shot wide tetap kecil (acuan menjaga tokoh minimal 35% tinggi frame, mesin ini bisa
+turun ke 10% saat memuat batu besar dan beberapa orang di frame 9:16).
+
+## Motion kartun: gambar harus memuat benda dan aksi yang dibahas narasi
+
+Kasus nyata: adegan "Aku ajari ulur benangnya. Akhirnya terbang!" di gaya flat tampil sebagai satu anak yang berdiri
+dan menunjuk ke udara kosong. Rencana yang tersimpan (`videos/<id>.animation.json`) menunjukkan perencana sudah benar:
+ada layangan, gulungan benang, dan burung sebagai properti `custom`. Yang salah ada di empat tempat lain.
+
+- **Gaya flat membuang properti yang tidak dikenalnya.** `flat.ts` hanya menggambar jenis di `CARTOON_FLAT_PROPS` dan
+  melewati sisanya tanpa pesan, termasuk semua properti `custom`. Kritikus lalu melapor "tidak ada layangan",
+  perencana menambahkannya lagi, dan tetap tidak tergambar: putaran yang tidak bisa menang. Sekarang properti apa pun
+  yang punya bagian (rakitan perencana maupun kit 3D tanpa gambar flat) dilukis tampak depan oleh `paintFlatParts`:
+  kotak jadi persegi, silinder jadi batang membulat, kerucut jadi segitiga, bola jadi oval, bagian jauh lebih dulu.
+  Kendaraan yang memanjang ke z diputar supaya tampak samping (`yawOf`).
+- **Shot "berdua" hanya memuat satu orang.** Shot `medium` tanpa `subject` berpusat ke aktor pertama, dan di frame
+  9:16 (lebar 1,6 m) tokoh kedua jatuh di luar frame. Sekarang shot tanpa subject adalah shot semua tokoh bernama.
+- **Arahan kritikus dibaca sebagai "tulis kalimatnya".** `critiqueAsDirection` menulis "tampilkan "<kalimat>" di
+  layar", dan perencana menjawab dengan kartu `line` per kalimat: caption kedua yang melintang di kepala, sementara
+  layangannya tetap tidak ada. Kalimatnya sekarang "gambarkan isi kalimat ... lewat benda atau aksinya", aturan kartu
+  melarang menulis kalimat utuh, dan `withoutSpokenLines` membuang kartu `line` berisi empat kata atau lebih yang
+  persis diucapkan. Pembuangan ini hanya jalan saat menyusun, bukan saat membaca rencana, supaya kalimat yang diminta
+  pengguna lewat chat tetap tampil.
+- **Barang bawaan tokoh menutup tangan yang dibutuhkan adegan.** Roster menandai Ayah "selalu membawa HP", jadi HP itu
+  ada di tangannya sepanjang adegan main layangan. `handsBusy` (konteks bertanda `busy`: layangan, lari, permainan,
+  ibadah, sepeda, memancing) membuat barang itu disimpan di seluruh klip, kecuali di kalimat yang memang
+  membahasnya (`namesHold`). Ke perencana, kuncinya berganti dari `alwaysCarries` menjadi `usuallyCarries`.
+
+### Kamera flat memuat apa yang dibahas shot
+
+`pose()` di `flat.ts` menghitung frame dari kata framing seperti dulu, lalu melebarkannya untuk tiga tingkat benda:
+
+1. **Yang dibahas shot** (`about`): subject, target aksi dan `lookAt` para tokoh, dan target `changes`. Selalu masuk,
+   sampai batas tumbuh.
+2. **Layangan yang dipegang tokoh di shot itu**: masuk selama frame masih sanggup.
+3. **Benda kecil di samping tokoh** (di shot tanpa subject): masuk hanya kalau frame cukup tumbuh 25%. Tanpa batas
+   ini, seekor burung dua meter di kiri membuat dua tokoh menyusut jadi seperlima tinggi frame.
+
+Batas tumbuh 1,6 kali untuk framing dekat dan 1,35 kali untuk yang jauh, supaya kata framing tetap berarti. Tokoh
+(atau benda, kalau subject-nya benda) tidak pernah terpotong; yang dikorbankan selalu benda sampingan. Untuk benda
+tinggi, tanah di bawah kaki menipis dulu sampai seperdelapan frame sebelum frame membesar. Shot wajah (closeup ke
+seorang tokoh) tidak disentuh. Benda yang bergerak diukur di sepanjang shot supaya frame tidak "bernapas" saat
+layangan naik, kecuali di shot `track`, yang mengikuti posisinya saat itu. Shot dengan kartu di bagian atas
+(`line`, `tag` tanpa pemilik, `calendar`) menurunkan kepala ke bawah kartu.
+
+### Layangan dan burung bawaan
+
+- **Layangan adalah gambar, bukan model.** `drawKites` (`cartoon/kite.ts`) melukisnya di atas gambar jadi, dipakai
+  mesin flat dan 3D. Versi pertama adalah kit 3D: talinya berangkat dari titik tetap di samping pemegang dan
+  melintang di wajahnya, dan tidak ada yang bergoyang.
+- **Tali selalu dari tangan.** `performanceAt` mengembalikan `string` untuk tokoh bernama terdekat dari pangkal
+  layangan, dan `actors.ts` merentangkan lengannya ke arah layangan selama ia hanya berdiri. Meminta perencana
+  memberi aksi "point" gagal di tes: lengannya ikut menunjuk siapa pun yang bicara berikutnya. Posisi tangan diukur
+  dari gambar: lengan terentang berujung 0,6 m ke samping dan 0,52 m di bawah puncak kepala, untuk semua postur.
+- **`lift` dan `tilt` hanya menggerakkan layangannya.** Gulungan tetap di tangan saat layangan naik (`fromLift -2.8`
+  ke `0`) atau menukik (`toLift -3`, `toTilt 120`).
+- **Layangan terbang di atas rombongan.** `aimKites` di pembaca rencana memutar layangan ke sisi tempat orang lain
+  berdiri. Perencana menaruh pangkalnya di sisi luar pemegang dan membiarkannya terbang menjauh, sehingga frame 9:16
+  harus melebar sampai semua orang kecil.
+- **Di gaya 3D kamera tidak ikut memberi ruang.** Kamera 3D membingkai orangnya saja, jadi layangan yang seharusnya
+  di atas tepi frame diturunkan ke tepi itu (`frame` di `drawKites`), selama pemegangnya terlihat dan shot cukup
+  lebar untuk satu layangan utuh.
+- **Burung** adalah properti biasa (kit 3D dan gambar flat yang mengepak), terbang 2,15 m di atas pangkalnya.
+
+### Hasil tes dengan model sungguhan
+
+Dua klip dari proyek pengguna (roster dan naskahnya disalin ke folder data sementara), tiga panggilan model:
+
+| | Sebelum | Sesudah |
+|---|---|---|
+| "main layangan" | satu anak menunjuk udara, tulisan kalimat di kepala | dua tokoh, gulungan di tangan Ayah, layangan di atas mereka |
+| "Akhirnya terbang!" | tidak ada layangan | layangan naik dari tanah tepat di kata itu |
+| "menariknya terlalu keras. Nyungsep" | (klip lain) | layangan menukik dan menancap di lumpur |
+| "burung juga hidup" | tidak ada burung | burung melintas di samping mereka |
+| tangan Ayah | memegang HP sepanjang adegan | kosong, satu lengan memegang benang |
+
+Yang masih terbuka:
+
+- Belum ada aksi lari atau menarik benang yang sebenarnya; "lari" memakai `march` dengan jarak lebih jauh.
+- Di shot medium satu tokoh, tangan tokoh lain yang memegang benang bisa terlihat di tepi frame.
+- Rencana lama yang dirender ulang sudah menampilkan benda rakitannya, tapi layangan bawaan, tangan kosong, dan
+  kartu kalimat yang dibuang baru didapat setelah adegannya disusun ulang.
+
+## Motion kartun: angka menempel pada benda (video acuan satir data)
+
+Acuannya Short penjelasan kebijakan 70 detik: 19 shot, rata-rata 3,7 detik, dunia diorama 3D. Yang membuatnya
+bekerja: setiap angka adalah benda yang bisa didatangi tokohnya (papan harga, sisi truk, karung anggaran, papan nama
+gedung), bukan tulisan melayang. Sebelum ini hanya `sign` dan `banner` yang bisa membawa kata, jadi angka berakhir
+di kartu atau label.
+
+| Di video acuan | Di mesin ini |
+|---|---|
+| angka di papan harga, sisi truk, karung, papan nama gedung | `text` dilukis pada bendanya lewat `CARTOON_PLATES` |
+| papan harga berganti nilai tepat di kata | teks `LAMA>BARU`, berbalik saat `changes` pertama benda itu mulai |
+| batang menjulang untuk "81 kali" | `chartbar` 4 m, tumbuh lewat `fromHeight`, kamera `crane` |
+| gunung utang, orang kecil di kakinya | `cashpile` skala 3 sampai 6 |
+| anggaran sebagai karung raksasa, tabungan sebagai celengan | `moneysack`, `piggybank` |
+| satu gerak menyambung beberapa benda, whip antar angka, mundur jauh di akhir | preset kamera `whatIf` |
+| "semisal → ini nyata → perubahan → yang rugi → sisi baiknya → masalah besar → balik ke pembuka" | gaya narasi `whatif` |
+
+- **Satu tabel, satu pelukis.** `CARTOON_PLATES` (shared) menyebut di mana tulisan duduk pada tiap jenis benda:
+  tinggi, ukuran, dan sisinya (depan saja, depan dan belakang, atau dua sisi panjang kendaraan). `paintPlate`
+  (`cartoon/plates.ts`) menggambar pelatnya untuk tekstur bidang 3D dan untuk pelukis flat, jadi tulisannya sama di
+  kedua gaya. Gambar flat buatan tangan (rumah, lapak, gerobak, peti) ukurannya lain dari properti 3D-nya, jadi
+  posisi pelatnya ada di `PAINTED_PLATE`.
+- **Balik nilai memakai `changes` yang sudah ada.** Tidak ada field baru: rencana lama tetap sah dan skema untuk
+  model tidak membesar. Perencana cukup menulis `changes` dengan nilai awal dan akhir sama pada kata nilai barunya.
+  `cartoonFlipAt` menghitung keadaannya dari seluruh rencana (change pertama benda itu di set yang sama), supaya
+  papan tetap menampilkan nilai baru di shot berikutnya; aturan umum "change hanya berlaku di shot-nya" akan
+  mengembalikan harga lama.
+- **Benda bertulisan difilmkan dari sisi tulisannya.** `frontOnPlates` di `directPlan` memindahkan kamera yang lebih
+  dari 40° dari muka pelat ke 25° darinya. Kendaraan sudah diputar ke samping oleh `sideOnVehicles`, dan di sanalah
+  pelatnya.
+- **Benda yang membawa angkanya di puncak tidak dipotong tingginya** di kamera flat (`KEEP_TOP` tidak berlaku), dan
+  `crane` di gaya flat sekarang benar-benar naik dari kaki ke puncak.
+- **Kata uang hanya jadi petunjuk.** Konteks `money`, `price`, `budget`, `compare`, `savings` memberi saran ke
+  perencana tetapi tidak menambah benda sendiri: kata "bayar" atau "harga" ada di hampir semua cerita, dan karung
+  uang di setiap adegan justru salah. Papan kosong yang dulu ditambahkan konteks `money` ikut dihapus.
+- **Gaya narasi melarang angka karangan.** Aturan `whatif` hanya memakai angka, nama, dan program yang ditulis
+  pengguna di ide, dan mengkritik keputusan serta angka, bukan pribadi orang.
+- **Bunyi.** Pelat yang berbalik memberi cue `pop` sepertiga jalan baliknya (`cartoonSoundCues`).
+
+Yang sengaja tidak diambil: twist "seluruh kota ternyata diorama di meja", tokoh tikus, mesin khusus (tangki koin
+yang terisi, tungku), dan bunyi khas tiap benda. Mesin khusus tetap bisa dirakit perencana sebagai properti `custom`.
+
+### Hasil tes dengan model sungguhan
+
+Tiga potong narasi video acuan (37 detik) di gaya 3D dengan gaya narasi `whatif`, ditambah satu naskah: empat
+panggilan model.
+
+| Narasi | Yang disusun perencana |
+|---|---|
+| "tiap hari 1,6 triliun", "hampir enam ratus triliun" | karung "BUNGA / hari, Rp 1,6 triliun" dan tumpukan uang skala 3 "BUNGA / tahun, Hampir Rp 600 triliun" |
+| "dana pendidikan balik ke sekolah" | truk "DANA PENDIDIKAN, Rp 223 triliun" tiba di gedung "SEKOLAH", lalu tokoh memalu kusen |
+| "harga beras turun di bawah lima belas ribu" | papan harga "BERAS / kg, Di bawah Rp 15 ribu" di samping lapak "BERAS" |
+| "delapan puluh kali anggaran" | batang grafik skala 2,4 "80 kali" di samping batang kecil, kamera `crane` dari bawah |
+| "utang kita sepuluh ribu triliun" | tumpukan uang skala 5 "UTANG, Rp 10.000 triliun", cahaya `golden`, kamera `crane` |
+
+- Perencana tidak memakai balik nilai di tes ini, karena narasinya hanya menyebut harga baru dan aturannya "hanya
+  angka yang diucapkan". Balik nilai (`Rp 15.769>Rp 14.900`) diuji lewat rencana buatan di kedua gaya.
+- Naskah gaya `whatif` dari ide "gaji UMR" mengikuti urutannya ("Semisal nih…", "angkanya nyata", "Pertama… Habis
+  itu… Nggak cuma itu", yang rugi, sisi baiknya, masalah besar, "cuma di video ini") dan semua angkanya dari ide.
+- Dua temuan dari tes yang langsung diperbaiki: papan nama gedung ikut warna dinding yang pucat sehingga huruf
+  putihnya tidak terbaca (`pale()` memilih warna huruf), dan relief dinding menembus pelat (pelat dimajukan).
+
+Yang masih terbuka: di gaya 3D, shot medium ke benda besar memotong orang di sampingnya, dan truk yang memanjang
+tampil kecil di frame 9:16.
+
+## Transisi otomatis memakai aturan kata, bukan model
+
+Tombol "Otomatis semua sambungan" di panel Transisi memanggil `pickTransitions` (`shared/transitionAuto.ts`). Pilihan
+dibaca dari sembilan kata pertama narasi klip berikutnya dan dari akhir klip sebelumnya, dengan urutan aturan dari
+yang paling spesifik:
+
+| Tanda di narasi | Transisi |
+|---|---|
+| klip di salah satu sisi lebih pendek dari 1,8 detik | potong langsung |
+| mundur ke masa lalu ("dulu", "tahun 1964", "bulan lalu") | kilat putih |
+| lompat waktu jauh ("tiga hari kemudian", "akhirnya") | celup hitam |
+| ganti waktu yang tenang ("keesokan", "malam itu") | pudar |
+| pindah tempat ("sementara itu", "tiba di", atau kalimat dibuka "Di ...") | geser ke kiri |
+| jawaban ("jawabannya", "namanya"), atau klip sebelumnya berakhir tanda tanya | zoom tembus |
+| kejutan ("ternyata", "tiba-tiba") | kilat putih |
+| tokoh atau tempat baru ("ada seorang", "di sebuah") | lingkaran membuka |
+| urutan poin ("pertama", "berikutnya") | geser ke atas |
+| dibuka ucapan tokoh, atau kata sambung ("dan", "tapi", "karena") | potong langsung |
+| selain itu | pudar |
+
+- **Kenapa bukan model.** Hasilnya langsung, gratis, dan sama setiap kali diklik. Dengan model, klik kedua bisa
+  mengacak transisi yang baru saja ditonton pengguna, dan tiap percobaan memotong kuota.
+- **Hanya kata pembuka yang dibaca.** Kata waktu atau tempat di tengah klip tidak berkata apa-apa tentang sambungan
+  menuju klip itu.
+- **Efek kuat tidak boleh beruntun.** Zoom tembus, kilat putih, celup hitam, dan lingkaran membuka di dua sambungan
+  berturut-turut kehilangan artinya, jadi yang kedua jadi pudar. Geser ke atas boleh beruntun, karena deretan poin
+  yang naik satu per satu memang maksudnya.
+- **Durasi transisi tidak disentuh**, dan rencana visual dari AI tetap bisa memberi transisinya sendiri; tombol ini
+  hanya menimpa jenisnya saat diklik.
+
 ## Kartu hadis: hadis panjang tampil per halaman, bukan dikecilkan
 
 `kit.hadith` dulu mengecilkan huruf sampai seluruh teks Arab dan terjemahan muat di satu kartu. Hadis impor yang panjang
@@ -1494,3 +1858,67 @@ Sekarang kedua bacaan diterima dan dibatasi:
 
 Aturan kit sekarang menyebut satuannya. Bug ini ditemukan dengan merender ulang kode proyek lewat `hikmahRender` lalu
 membuang pemanggilan kit satu per satu. Cara yang sama bisa dipakai lagi kalau ada render polos lain.
+
+## Clipper: model memilih nomor baris, bukan detik
+
+OpenShorts meminta model mengembalikan detik awal dan akhir, lalu berpesan panjang agar tidak memotong di tengah kata.
+Di sini transkrip dikirim sebagai baris bernomor (satu kalimat atau satu tarikan napas) dan model menjawab nomor baris
+pertama dan terakhir. Potongan tidak mungkin jatuh di tengah kata, jawabannya bisa divalidasi (angka di luar jangkauan
+ditarik masuk, panjang disesuaikan per baris), dan permintaannya jauh lebih kecil daripada mengirim waktu tiap kata.
+
+## Clipper: teks hook digambar renderer, bukan libass
+
+Hook berisi emoji, dan libass tidak menggambar emoji berwarna. Hook, banner, dan nama channel digambar sekali di kanvas
+berukuran frame (`clipper/draw.ts`); pratinjau menampilkan kanvas itu dan render menumpuk piksel yang sama sebagai PNG.
+Subtitle tetap lewat libass karena berubah tiap kata, dan sistemnya sudah dipakai editor (pratinjau = ekspor).
+
+## Clipper: tata letak otomatis lewat model vision
+
+OpenShorts memakai MediaPipe dan YOLO untuk mengikuti wajah. Di sini `FaceDetector` bawaan Chromium tidak tersedia di
+Electron Windows ("Face Detection not implemented"). Untuk menaruh layar di tempat yang tepat, model cerita melihat tiga
+frame dan menjawab posisi webcam, pembicara, atau isi layar; hasilnya jadi titik awal yang digeser pengguna. Model vision
+tahu mana webcam dan mana isi layar, hal yang tidak bisa dijawab pendeteksi wajah. Mengikuti orang yang bergerak adalah
+urusan lain, lihat entri pelacakan wajah di bawah.
+
+## Clipper: yt-dlp dipasang pengguna, tidak dibundel
+
+Situs video sering berubah dan hanya yt-dlp terbaru yang tetap jalan, jadi versi yang dibundel akan cepat usang.
+Aplikasi mengunduh rilis terbaru atas permintaan pengguna, memeriksa SHA-256-nya, dan menyediakan tombol Perbarui.
+Subtitle otomatis hanya dipakai kalau berbahasa asli videonya: subtitle hasil terjemahan otomatis bukan yang diucapkan.
+
+## Clipper: klip di folder ekspor adalah hard link
+
+Aplikasi perlu file klip di folder proyek (untuk diputar lewat `studio://` dan diunggah), pengguna perlu file bernama
+terbaca di folder ekspor. Hard link memberi dua nama untuk satu file tanpa menggandakan ruang; di drive berbeda baru
+disalin. Render ulang menghapus file lama momen itu di kedua tempat. Saat proyek diduplikasi, `exportedPath` tidak ikut,
+supaya render ulang di salinan tidak menghapus file milik proyek asal.
+
+## Clipper: posisi hook dan banner mengikuti tata letak tiap klip
+
+Versi pertama menyimpan posisi hook sebagai satu angka dan menggesernya saat bentuk klip diganti. Begitu satu klip diberi
+tata letak sendiri (misalnya Utuh + blur), hook dan banner **semua** klip ikut pindah dan semuanya perlu dirender ulang.
+Sekarang `hook.y` dan `banner.y` bernilai `null` selama belum digeser pengguna, dan `hookY`/`bannerY` menghitungnya dari
+tata letak klip masing-masing: di sambungan untuk dua layar, di atas untuk yang lain.
+
+## Clipper: unggahan memakai request_id buatan aplikasi
+
+Unggahan dikirim dengan `async_upload=true` supaya jejaring yang lambat tidak membuat permintaan habis waktu, lalu
+statusnya ditanyakan berkala. `request_id` dibuat aplikasi dan dikirim juga sebagai `Idempotency-Key`, karena jawaban
+yang hilang di jalan lalu dikirim ulang bisa membuat klip yang sama terbit dua kali.
+
+## Clipper: kamera mengikuti wajah lewat YuNet, dan jalurnya berupa beberapa ramp
+
+Pendeteksi wajahnya YuNet dari OpenCV Zoo (MIT, 230 KB) lewat `onnxruntime-node` yang sudah dipakai penghapus latar
+thumbnail. Di prosesor ia butuh sekitar 12 ms per frame, jadi tidak perlu GPU. Keluarannya dibaca sendiri (`detectFaces`):
+per sel grid, skor = akar dari `cls × obj`, pusat kotak = sel + offset, ukuran = eksponen keluaran, semuanya dikali
+stride. Cara baca ini dicocokkan dengan frame asli sebelum dipakai.
+
+Jalur kamera tidak disimpan per frame. Kamera "tripod berat" hanya sesekali bergerak, jadi jalurnya cukup titik awal dan
+beberapa gerak (`TrackRamp`). Bentuk itu punya dua untung: pratinjau dan FFmpeg menghitung rumus yang sama (jumlah ramp
+dengan easing smoothstep), dan ekspresi `crop`-nya tetap pendek berapa pun panjang klipnya.
+
+Dua hal yang ditemukan saat menguji dengan video sungguhan:
+- Memilih wajah dari satu frame membuat kamera mulai di deteksi palsu yang kebetulan ada di dalam layar, lalu pindah ke
+  wajah asli 0,8 detik kemudian. Sekarang wajah dipilih dari dua detik ke depan: yang terlihat minimal 60% waktu.
+- `crop` pada 4:2:0 hanya bisa mulai di piksel genap, sehingga pan pelan bergerak bertangga. Layar yang mengikuti wajah
+  dikonversi ke 4:4:4 dulu dan memakai `exact=1`, lalu kembali ke 4:2:0 sebelum ditumpuk.

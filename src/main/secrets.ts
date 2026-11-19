@@ -3,7 +3,7 @@ import type { ApiProvider, KeyStatus } from '@shared/types'
 import { getDb } from './db'
 import { getSettings } from './settings'
 
-const PROVIDERS: ApiProvider[] = ['higgsfield', 'gemini', 'gemini-tts', 'elevenlabs', 'anthropic', 'openrouter', 'groq', 'custom', 'openai-image']
+const PROVIDERS: ApiProvider[] = ['higgsfield', 'gemini', 'gemini-tts', 'elevenlabs', 'anthropic', 'openrouter', 'groq', 'custom', 'openai-image', 'upload-post']
 
 export const PROVIDER_NAMES: Record<ApiProvider, string> = {
   higgsfield: 'Higgsfield',
@@ -14,7 +14,8 @@ export const PROVIDER_NAMES: Record<ApiProvider, string> = {
   openrouter: 'OpenRouter',
   groq: 'Groq',
   custom: 'endpoint custom',
-  'openai-image': 'endpoint gambar'
+  'openai-image': 'endpoint gambar',
+  'upload-post': 'Upload-Post'
 }
 
 /** Endpoints that are set up by their URL; their key is optional (local servers such as Ollama or 9router). */

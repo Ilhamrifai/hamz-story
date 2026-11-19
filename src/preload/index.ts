@@ -39,6 +39,24 @@ const api: StudioApi = {
     suggestPictures: call('gameplay:suggestPictures'),
     suggestPunchlines: call('gameplay:suggestPunchlines')
   },
+  clipper: {
+    pickSource: call('clipper:pickSource'),
+    importUrl: call('clipper:importUrl'),
+    transcribe: call('clipper:transcribe'),
+    transcript: call('clipper:transcript'),
+    findMoments: call('clipper:findMoments'),
+    translate: call('clipper:translate'),
+    track: call('clipper:track'),
+    suggestLayout: call('clipper:suggestLayout'),
+    render: call('clipper:render'),
+    upload: call('clipper:upload'),
+    reveal: call('clipper:reveal'),
+    ytdlpStatus: call('clipper:ytdlpStatus'),
+    installYtdlp: call('clipper:installYtdlp')
+  },
+  uploadPost: {
+    profiles: call('uploadPost:profiles')
+  },
   memes: {
     list: call('memes:list'),
     add: call('memes:add'),

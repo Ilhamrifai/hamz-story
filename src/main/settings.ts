@@ -28,7 +28,9 @@ export const DEFAULT_SETTINGS: AppSettings = {
   gflowMaxCredits: 20,
   whisperAuto: true,
   channelPresets: [],
-  cartoonRosters: []
+  cartoonRosters: [],
+  uploadPostUser: '',
+  uploadPostPlatforms: ['tiktok', 'instagram', 'youtube']
 }
 
 export function getSettings(): AppSettings {

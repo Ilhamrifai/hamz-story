@@ -9,7 +9,7 @@ import { errorText, timecode } from '../../../lib/format'
 import { useApp } from '../../../store/app'
 import { useProject } from '../../../store/project'
 import { removeOverlay, updateOverlay, useOverlays, usePlayback, useTimeline } from './engine'
-import { PunchlineSection, PunchToggle, usePunchlines } from './PunchlinePanel'
+import { PunchlineSection, PunchToggle, PunchWords, usePunchlines } from './PunchlinePanel'
 
 const SPANS = [1, 2, 3]
 const imageSearch = (q: string): string => `https://www.google.com/search?tbm=isch&q=${encodeURIComponent(q)}`
@@ -213,9 +213,12 @@ export function SentencePanel() {
       <PunchlineSection />
       <p className="border-b border-line px-[18px] py-3 text-xs leading-relaxed text-muted">Tandai punchline dulu kalau mau, lalu buat suara narasi di Storyboard. Setelah ada suara, kalimat-kalimatnya muncul lengkap dengan detiknya dan bisa diberi gambar.</p>
       {Object.values(punch.byClip).flat().map((x) => (
-        <div key={`${x.clipId}:${x.word}`} className="flex items-start gap-2 border-b border-line px-[18px] py-2.5">
-          <p className="min-w-0 flex-1 text-[13px] leading-relaxed text-ink">{x.text}</p>
-          <PunchToggle sentence={x} onToggle={punch.toggle} />
+        <div key={`${x.clipId}:${x.word}`} className="flex flex-col gap-2 border-b border-line px-[18px] py-2.5">
+          <div className="flex items-start gap-2">
+            <p className="min-w-0 flex-1 text-[13px] leading-relaxed text-ink">{x.text}</p>
+            <PunchToggle sentence={x} punch={punch} />
+          </div>
+          <PunchWords sentence={x} punch={punch} />
         </div>
       ))}
     </div>
@@ -251,8 +254,9 @@ export function SentencePanel() {
                 {timecode(s.start)}
               </button>
               <p className="min-w-0 flex-1 text-[13px] leading-relaxed text-ink">{s.text}</p>
-              <PunchToggle sentence={scriptOf(i)} onToggle={punch.toggle} />
+              <PunchToggle sentence={scriptOf(i)} punch={punch} />
             </div>
+            <PunchWords sentence={scriptOf(i)} punch={punch} />
             {own.map((idea) => {
               const job = idea.jobId ? jobs[idea.jobId] : undefined
               return (

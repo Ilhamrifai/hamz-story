@@ -3,7 +3,7 @@ import { emit } from './events'
 import { getJobRaw, updateJob } from './repo'
 import { cancelRequest } from './services/higgsfield'
 
-export type QueueName = 'higgsfield' | 'image' | 'tts' | 'whisper' | 'export' | 'gflow' | 'animation'
+export type QueueName = 'higgsfield' | 'image' | 'tts' | 'whisper' | 'export' | 'gflow' | 'animation' | 'upload'
 
 export interface TaskCtx {
   jobId: string
@@ -18,9 +18,10 @@ export type Task = (ctx: TaskCtx) => Promise<string | void | { message: string }
 // Whisper uses most CPU cores by itself, so it runs one file at a time. The OpenAI-compatible image queue
 // often ends at one personal ChatGPT account (through 9router), which rate-limits bursts.
 // gflow drives a real Chrome on the Google account, so its videos go one at a time (and look like a person working).
-const LIMITS: Record<QueueName, number> = { higgsfield: 3, image: 2, tts: 2, whisper: 1, export: 1, gflow: 1, animation: 1 }
-const running: Record<QueueName, number> = { higgsfield: 0, image: 0, tts: 0, whisper: 0, export: 0, gflow: 0, animation: 0 }
-const waiting: Record<QueueName, (() => void)[]> = { higgsfield: [], image: [], tts: [], whisper: [], export: [], gflow: [], animation: [] }
+// Clipper uploads mostly wait on the social networks, so two can run side by side.
+const LIMITS: Record<QueueName, number> = { higgsfield: 3, image: 2, tts: 2, whisper: 1, export: 1, gflow: 1, animation: 1, upload: 2 }
+const running: Record<QueueName, number> = { higgsfield: 0, image: 0, tts: 0, whisper: 0, export: 0, gflow: 0, animation: 0, upload: 0 }
+const waiting: Record<QueueName, (() => void)[]> = { higgsfield: [], image: [], tts: [], whisper: [], export: [], gflow: [], animation: [], upload: [] }
 const controllers = new Map<string, AbortController>()
 
 function acquire(q: QueueName): Promise<void> {

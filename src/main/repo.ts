@@ -4,6 +4,7 @@ import { GEO_STYLE_ID } from '@shared/geo'
 import { explainerSettings } from '@shared/explainer'
 import { hadithById } from '@shared/hadith'
 import { GAMEPLAY_CAPTIONS, GAMEPLAY_VOICE } from '@shared/gameplay'
+import { CLIPPER_CAPTIONS, CLIPPER_UNTITLED } from '@shared/clipper'
 import { importedHadithById } from './hadithSource'
 import { HIKMAH_LOOKS } from '@shared/hikmahLooks'
 import { randomUUID } from 'node:crypto'
@@ -204,6 +205,9 @@ export function createProject(input: NewProjectInput, extras: ProjectExtras = {}
   const imported = input.hikmah && !affiliate && !hadithById(input.hikmah) ? importedHadithById(input.hikmah) : undefined
   const hadith = input.hikmah && !affiliate ? hadithById(input.hikmah) ?? imported : undefined
   if (input.hikmah && !affiliate && !hadith) throw new Error('Hadis yang dipilih tidak ditemukan. Pilih hadis lain.')
+  // A Clipper project starts from a video; a link typed on the Home page is kept as its source, not as a story idea.
+  const clipper = !!input.clipper && !affiliate && !hadith
+  const clipperLink = clipper && /^https?:\/\//i.test(input.synopsis?.trim() ?? '') ? input.synopsis!.trim().slice(0, 2000) : ''
   const s = getSettings()
   const now = Date.now()
   const id = randomUUID()
@@ -216,17 +220,17 @@ export function createProject(input: NewProjectInput, extras: ProjectExtras = {}
     )
     .run(
       id,
-      affiliate ? `Affiliate · ${affiliate.productName}` : hadith ? `Hikmah · ${hadith.title}` : 'Proyek tanpa judul',
-      input.synopsis?.trim() || (affiliate ? `Video affiliate ${affiliate.productName}` : hadith ? `Hikmah hadis: ${hadith.title} (${hadith.source})` : ''),
+      affiliate ? `Affiliate · ${affiliate.productName}` : hadith ? `Hikmah · ${hadith.title}` : clipper ? CLIPPER_UNTITLED : 'Proyek tanpa judul',
+      clipperLink ? '' : input.synopsis?.trim() || (affiliate ? `Video affiliate ${affiliate.productName}` : hadith ? `Hikmah hadis: ${hadith.title} (${hadith.source})` : ''),
       input.durationSec ?? (affiliate ? 30 : 60),
       input.language ?? s.defaultLanguage,
-      input.aspectRatio ?? (affiliate || input.cartoon || input.cooking || input.geo || input.gameplay || hadith ? '9:16' : '16:9'),
+      clipper ? '9:16' : input.aspectRatio ?? (affiliate || input.cartoon || input.cooking || input.geo || input.gameplay || hadith ? '9:16' : '16:9'),
       input.cooking && !affiliate ? (isCookingStyle(input.styleId) ? input.styleId : COOKING_STYLE_ID) : input.geo && !affiliate ? GEO_STYLE_ID : input.styleId ?? (affiliate ? 'cinematic' : 'stickman'),
       tts,
       extras.ttsVoice ?? (tts === 'gemini' ? 'Charon' : ''),
       extras.imageModel ?? s.imageModel,
       extras.videoModel ?? s.videoModel,
-      JSON.stringify({ ...DEFAULT_EDITOR, ...extras.editor, ...(affiliate ? { affiliate } : {}), ...(input.cooking && !affiliate ? { cooking: {}, explainer: undefined } : input.geo && !affiliate ? { geo: { segmentSec: 8 }, explainer: undefined } : input.cartoon && !affiliate ? { cartoon: {}, explainer: undefined } : input.gameplay && !affiliate ? { gameplay: {}, explainer: undefined, ...GAMEPLAY_CAPTIONS, ...GAMEPLAY_VOICE } : hadith ? { explainer: { style: 'hikmah', scenes: 'auto' }, hikmah: { hadithId: hadith.id, ...(imported ? { hadith: imported } : {}), ...(input.hikmahLook && input.hikmahLook !== HIKMAH_LOOKS[0].id && HIKMAH_LOOKS.some((l) => l.id === input.hikmahLook) ? { look: input.hikmahLook } : {}) } } : input.explainer && !affiliate ? { explainer: explainerSettings(input.explainer) } : {}) }),
+      JSON.stringify({ ...DEFAULT_EDITOR, ...extras.editor, ...(affiliate ? { affiliate } : {}), ...(input.cooking && !affiliate ? { cooking: {}, explainer: undefined } : input.geo && !affiliate ? { geo: { segmentSec: 8 }, explainer: undefined } : input.cartoon && !affiliate ? { cartoon: {}, explainer: undefined } : input.gameplay && !affiliate ? { gameplay: {}, explainer: undefined, ...GAMEPLAY_CAPTIONS, ...GAMEPLAY_VOICE } : clipper ? { clipper: clipperLink ? { url: clipperLink } : {}, explainer: undefined, ...CLIPPER_CAPTIONS } : hadith ? { explainer: { style: 'hikmah', scenes: 'auto' }, hikmah: { hadithId: hadith.id, ...(imported ? { hadith: imported } : {}), ...(input.hikmahLook && input.hikmahLook !== HIKMAH_LOOKS[0].id && HIKMAH_LOOKS.some((l) => l.id === input.hikmahLook) ? { look: input.hikmahLook } : {}) } } : input.explainer && !affiliate ? { explainer: explainerSettings(input.explainer) } : {}) }),
       now,
       now
     )
@@ -380,7 +384,9 @@ export function duplicateProject(id: string): ProjectSummary {
         a.durationMs,
         a.width,
         a.height,
-        JSON.stringify(a.meta),
+        // A Clipper clip's readable copy in the export folder and its upload history stay with the original project:
+        // re-rendering the copy must never delete the original's exported file.
+        JSON.stringify(a.kind === 'export' && a.meta.clipperMoment ? (({ exportedPath: _path, uploads: _uploads, ...rest }) => rest)(a.meta) : a.meta),
         a.createdAt
       )
     }
@@ -447,6 +453,7 @@ export function duplicateProject(id: string): ProjectSummary {
       ...(e.cartoon ? { cartoon: { ...e.cartoon, references: readCartoonReferences(e.cartoon.references).filter((r) => src.assets.some((a) => a.id === r.assetId) && src.clips.some((c) => c.id === r.clipId)).map((r) => ({ ...r, assetId: mapId(r.assetId)!, clipId: mapId(r.clipId)! })) } } : {}),
       ...(e.explainer ? { explainer: { ...e.explainer, referenceVideoAssetId: mapId(e.explainer.referenceVideoAssetId ?? null) ?? undefined } } : {}),
       ...(e.affiliate ? { affiliate: { ...e.affiliate, productAssetIds: e.affiliate.productAssetIds?.map((id) => mapId(id)!).filter(Boolean), referenceVideoAssetId: mapId(e.affiliate.referenceVideoAssetId ?? null) ?? undefined } } : {}),
+      ...(e.clipper?.banner ? { clipper: { ...e.clipper, banner: { ...e.clipper.banner, assetId: mapId(e.clipper.banner.assetId) ?? e.clipper.banner.assetId } } } : {}),
       musicAssetId: mapId(e.musicAssetId),
       soundEffects: e.soundEffects?.map((s) => ({ ...s, assetId: mapId(s.assetId) ?? s.assetId })),
       // Both video events and transition joints refer to ids replaced in the copy.

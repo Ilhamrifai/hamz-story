@@ -64,14 +64,17 @@ const OTS_HEIGHT = 2.0
 /** Centre of an adult's head on the card (the closeup framing aims here). */
 const HEAD_Y = 1.47
 /**
- * Where the two things land on screen, as fractions of the half-frame from the centre: the near head low and to the side,
- * the subject in the upper third, as in the reference's deck shots.
+ * Where the two things land on screen, as fractions of the half frame from its centre: the near head low in one corner,
+ * the subject above the middle on the other side. A 9:16 frame is so narrow that a head 2.4 m from the lens is wider
+ * than half of it, so there the near head goes further into the corner and the frame is never tighter than OTS_TALL_VIEW.
  */
-const OTS_HEAD_DOWN = 0.55
-const OTS_HEAD_SIDE = 0.9
-const OTS_SUBJECT_UP = 0.3
+const OTS_PLACE = { wide: { nearX: 0.62, nearY: 0.5, subjectX: 0.12, subjectY: 0.2 }, tall: { nearX: 0.9, nearY: 0.86, subjectX: 0.16, subjectY: 0.12 } }
+/** Metres of height a 9:16 over-the-shoulder shot shows at the subject, at least: closer, the near head hid the face. */
+const OTS_TALL_VIEW = 2.6
 /** Margin kept on both sides when a frame is widened to keep everyone in it. */
 const FIT_MARGIN = 0.7
+
+const move0 = (shot: CartoonShot): string => shot.move ?? 'hold'
 
 export function actorAt(a: CartoonActor, t: number): { x: number; z: number } {
   return actorMotionAt(a, t)
@@ -103,7 +106,9 @@ const KIND_SPAN: Record<string, number> = { warship: 28, cargoship: 31, submarin
 
 const KIND_HEIGHT: Record<string, number> = {
   house: 9, tree: 7, pine: 8, palm: 7.6, bush: 1.4, hedge: 1.4, rock: 1.4, lamp: 4, fence: 1.1, crate: 0.9, barrel: 1, table: 0.9, chair: 1, bench: 0.9, sign: 2.2, tower: 16, boat: 2, car: 1.6,
-  cart: 1.1, foodcart: 2.2, stall: 2.6, motorbike: 1.15, bicycle: 1, warship: 9, cargoship: 10, submarine: 4, periscope: 3.5, torpedo: 1.6, buoy: 2.4, anchor: 3.7
+  cart: 1.1, foodcart: 2.2, stall: 2.6, motorbike: 1.15, bicycle: 1, warship: 9, cargoship: 10, submarine: 4, periscope: 3.5, torpedo: 1.6, buoy: 2.4, anchor: 3.7,
+  truck: 3.2, pickup: 1.76, ambulance: 2.5, excavator: 4.2, log: 0.6, mudflow: 2.1, kite: 3.8, bird: 2.5,
+  priceboard: 2.7, moneysack: 1.6, piggybank: 1.3, cashpile: 2.05, chartbar: 4.85
 }
 
 function propHeight(kind: string, parts: { y: number; h: number }[]): number {
@@ -248,10 +253,15 @@ function headOf(plan: CartoonPlan, id: string): number {
 /** How far the head drops when a person sits (vendor/toon.ts folds the legs under the torso), per build, in metres. */
 const SIT_DROP: Record<CartoonBuild, number> = { adult: 0.59, stout: 0.56, slim: 0.6, tall: 0.7, kid: 0.34 }
 
-/** Head height at time t: a seated person's face is about 0.6 m lower, so a close-up on them aims there, not at the air. */
+/** How far a sitting head is below a standing one: on the ground, or less on a seat (the legs are about 0.1 m longer than the ground drop). */
+export function sitDrop(build: CartoonBuild, seat = 0): number {
+  return seat > 0 ? Math.max(0.05, SIT_DROP[build] + 0.1 - seat) : SIT_DROP[build]
+}
+
+/** Head height at time t: a seated person's face is lower (about 0.6 m on the ground), so a close-up on them aims there, not at the air. */
 function headAt(plan: CartoonPlan, actor: CartoonActor, t: number): number {
   const build = plan.cast.find((c) => c.id === actor.id)?.build ?? 'adult'
-  return headOf(plan, actor.id) - (modeAt(actor, t) === 'sit' ? SIT_DROP[build] : 0)
+  return headOf(plan, actor.id) - (modeAt(actor, t) === 'sit' ? sitDrop(build, actor.seat) : 0)
 }
 
 /** Does the line from the lens to a point pass through a standing person (a flat card, about 0.6 m across)? */
@@ -279,7 +289,11 @@ function clearTurn(plan: CartoonPlan, shot: CartoonShot, aspect: number): number
   let best = 0
   const framesAll = !shot.subject || !shot.actors.some((a) => a.id === shot.subject) && !plan.sets.find((s) => s.id === shot.set)?.props.some((p) => p.id === shot.subject)
   const faces = shot.actors.filter((a) => a.id === shot.subject || (framesAll && a.id !== shot.over))
-  if (faces.length && !shot.over && !['aerial', 'top', 'extreme', 'wide', 'pov'].includes(shot.framing)) {
+  // A shot of a thing with people around it has no face to keep clear, but the same two failures: someone standing
+  // between the lens and the thing, or right against the lens once the camera moves in (a dolly toward a stack of
+  // parcels ended on a blurred face filling half the frame).
+  const thing = !faces.length && shot.actors.length > 0 && !!plan.sets.find((s) => s.id === shot.set)?.props.some((p) => p.id === shot.subject)
+  if ((faces.length || thing) && !shot.over && !['aerial', 'top', 'extreme', 'wide', 'pov'].includes(shot.framing)) {
     const props = plan.sets.find((s) => s.id === shot.set)?.props ?? []
     let fewest = Infinity
     for (const turn of TURNS) {
@@ -294,6 +308,10 @@ function clearTurn(plan: CartoonPlan, shot: CartoonShot, aspect: number): number
           const p = actorAt(o, t), dx = p.x - pose.pos[0], dz = p.z - pose.pos[2]
           const near = Math.hypot(dx, dz)
           if (near < 1.7 && (dx * fx + dz * fz) / fl > -0.8 * near) hidden += 2
+        }
+        if (thing) {
+          const at = subjectAt(plan, shot, t), to: V3 = [at.x, (at.base ?? 0) + at.height * 0.5, at.z]
+          if (shot.actors.some((o) => personBlocks(actorAt(o, t), headAt(plan, o, t) + 0.25, pose.pos, to))) hidden += 2
         }
         for (const face of faces) {
           const at = actorAt(face, t), head = headAt(plan, face, t)
@@ -358,8 +376,13 @@ function baseCamera(plan: CartoonPlan, shot: CartoonShot, t: number, aspect: num
   if (subject.prop && shot.view === 'exploded') { view *= 1.75; lookY += subject.height * 0.3 }
   // A long prop seen side-on (a cart, a train car, a bridge) must fit across a narrow vertical frame at full and wide.
   // Ships keep their own measured framing above (full shows about 70 percent of the hull, as in the reference shorts).
-  const fit = subject.prop && !subject.span && (shot.framing === 'full' || shot.framing === 'wide') ? acrossView(plan, shot) : 0
-  if (fit) view = Math.max(view, (fit * (shot.framing === 'wide' ? 1.6 : 1.15)) / Math.min(1, aspect))
+  // Looking up or down at a thing is still a look at the whole thing: sized by its height alone, a low shot of a wide
+  // rock or a hill stood so close that one flat surface filled the frame.
+  const fit = subject.prop && !subject.span && ['full', 'wide', 'low', 'high'].includes(shot.framing) ? acrossView(plan, shot) : 0
+  // A long low thing (a mudflow, a log, a pickup) shown whole from its side is a thin strip in a 9:16 frame, so a full
+  // shot may crop its ends, down to 62 percent of its length, until it stands about a fifth of the frame high.
+  const crop = shot.framing === 'full' && fit ? Math.max(0.62, Math.min(1, (2.4 * subject.height) / fit)) : 1
+  if (fit) view = Math.max(view, (fit * crop * (shot.framing === 'wide' ? 1.6 : 1.15)) / Math.min(1, aspect))
   // Diagram arrows stand outside their target, so the frame leaves room for them beside or below it.
   const arrowsReach = subject.prop ? arrowRoom(plan, shot) : null
   if (arrowsReach) view = Math.max(view, ((acrossView(plan, shot) + arrowsReach.side * 2.2) * 1.1) / Math.min(1, aspect), (subject.height + arrowsReach.vertical * 1.2) * 1.1)
@@ -393,7 +416,7 @@ function baseCamera(plan: CartoonPlan, shot: CartoonShot, t: number, aspect: num
   if (over && shot.framing === 'pov') return pointOfView(plan, shot, over, subject, view, lookY, t)
   if (over) {
     const near = actorAt(over, t)
-    const ots = overShoulder(shot, near, subject, view, lookY, elapsed, room, aspect)
+    const ots = overShoulder(shot, near, subject, view, lookY, elapsed, room, aspect, headAt(plan, over, t))
     if (ots) return ots
   }
   // Everyone in a shot that frames the whole action stays inside it: a fixed width cut people off at the edges.
@@ -406,6 +429,21 @@ function baseCamera(plan: CartoonPlan, shot: CartoonShot, t: number, aspect: num
     // Fitting the group's width while still aiming at its leftmost person left the other speaker outside the frame.
     if (framesAll || shot.framing === 'full' || shot.framing === 'wide') {
       const mid = (lo + hi) / 2
+      subject.x += Math.cos(a) * mid
+      subject.z -= Math.sin(a) * mid
+    }
+  }
+  // A wide shot of a thing, or the pull-back that reveals it, is about the thing and the people around it: the frame
+  // takes them in (up to 1.8 times wider) and aims between them. Sized for the thing alone, a 9:16 frame cut the
+  // villagers standing beside the boulder off at its edge, which is the one picture the opening shot is for.
+  if (subject.prop && participants.length && !shot.over && (shot.framing === 'wide' || (shot.framing === 'full' && move0(shot) === 'dollyOut'))) {
+    const half = acrossView(plan, shot) / 2
+    const across = participants.map((x) => { const p = actorAt(x, t); return (p.x - subject.x) * Math.cos(a) - (p.z - subject.z) * Math.sin(a) })
+    const lo = Math.min(-half, ...across), hi = Math.max(half, ...across)
+    const wider = Math.min(view * 1.8, (hi - lo + 2 * FIT_MARGIN) / Math.min(1, aspect))
+    if (wider > view) {
+      view = wider
+      const mid = Math.max(-half, Math.min(half, (lo + hi) / 2))
       subject.x += Math.cos(a) * mid
       subject.z -= Math.sin(a) * mid
     }
@@ -541,19 +579,23 @@ function pointOfView(plan: CartoonPlan, shot: CartoonShot, viewer: CartoonActor,
  * view is chosen so the subject keeps its framing size. Null when the two stand too close for it to read.
  */
 function overShoulder(shot: CartoonShot, near: { x: number; z: number }, subject: { x: number; z: number }, view: number, lookY: number,
-  elapsed: number, room: boolean, aspect: number): CameraPose | null {
+  elapsed: number, room: boolean, aspect: number, nearHead = HEAD_Y): CameraPose | null {
   const dx = subject.x - near.x, dz = subject.z - near.z, len = Math.hypot(dx, dz)
   if (len < 1.5) return null
   const ux = dx / len, uz = dz / len, side = shot.angle < 0 ? -1 : 1
-  // The lens is tilted and widened so the head and the subject both land where the reference puts them, whatever the
-  // distance between them: fixed numbers lost the head off the frame edge once the subject was far away.
-  const reachH = len + OTS_BACK
-  const headUp = Math.atan2(HEAD_Y - OTS_HEIGHT, OTS_BACK), subjectUp = Math.atan2(lookY - OTS_HEIGHT, reachH)
-  const sizeHalf = Math.atan(view / (2 * Math.hypot(reachH, lookY - OTS_HEIGHT)))
-  const half = Math.max(0.26, Math.min(0.52, Math.max((subjectUp - headUp) / (OTS_HEAD_DOWN + OTS_SUBJECT_UP), sizeHalf)))
-  const tilt = subjectUp - OTS_SUBJECT_UP * half
-  const halfWide = Math.atan(Math.tan(half) * aspect)
-  const offset = OTS_BACK * Math.tan(OTS_HEAD_SIDE * halfWide)
+  const tall = aspect < 1, place = tall ? OTS_PLACE.tall : OTS_PLACE.wide
+  const reach = len + OTS_BACK
+  // Tangents of half the lens angle, up and across. The floor keeps the near head from filling the frame when the
+  // subject is far (a ship on the horizon); the ceiling keeps the subject from shrinking to a dot.
+  const up = Math.max(tall ? 0.23 : 0.27, Math.min(0.57, Math.max(view, tall ? OTS_TALL_VIEW : 0) / (2 * reach))), across = up * aspect
+  // The lens stands beside the line of sight and turns back toward it by the angle that puts the near head and the
+  // subject at their two places across the frame; its height and tilt do the same up and down. Solved with small
+  // angles, which hold here (the turn stays under 15 degrees). The old version aimed straight at the subject from a
+  // fixed height: two people 3 m apart are almost level, so the near head landed in the middle and hid the face.
+  const turn = (across * (place.subjectX * reach + place.nearX * OTS_BACK)) / len
+  const offset = OTS_BACK * turn + place.nearX * OTS_BACK * across
+  const height = Math.max(1.6, Math.min(3.4, (nearHead / OTS_BACK - lookY / reach + (place.nearY + place.subjectY) * up) / (1 / OTS_BACK - 1 / reach)))
+  const slope = (lookY - height) / reach - place.subjectY * up
   // Right of the line of sight (seen from behind the near actor), so a positive angle looks past the right shoulder.
   const rx = -uz * side, rz = ux * side
   let x = near.x - ux * OTS_BACK + rx * offset
@@ -562,11 +604,11 @@ function overShoulder(shot: CartoonShot, near: { x: number; z: number }, subject
     x = Math.max(-ROOM_REACH, Math.min(ROOM_REACH, x))
     z = Math.max(-ROOM_REACH, Math.min(ROOM_REACH, z))
   }
-  const ahead = Math.hypot(subject.x - x, subject.z - z)
+  const fx = ux * Math.cos(turn) - rx * Math.sin(turn), fz = uz * Math.cos(turn) - rz * Math.sin(turn)
   // The same slow creep as every other hold, as a narrowing lens: walking the camera in would push it through the head.
   const creep = Math.min(0.12, 0.0014 * elapsed + (shot.punch ? 0.003 * Math.min(elapsed, 30) : 0))
-  const fov = ((2 * half * 180) / Math.PI) * (1 - creep)
-  return { pos: [x, OTS_HEIGHT, z], look: [subject.x, OTS_HEIGHT + Math.tan(tilt) * ahead, subject.z], fov, roll: (shot.roll * Math.PI) / 180 }
+  const fov = ((2 * Math.atan(up) * 180) / Math.PI) * (1 - creep)
+  return { pos: [x, height, z], look: [x + fx * reach, height + slope * reach, z + fz * reach], fov, roll: (shot.roll * Math.PI) / 180 }
 }
 
 const mix = (a: CameraPose, b: CameraPose, k: number): CameraPose => ({

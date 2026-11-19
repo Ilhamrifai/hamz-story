@@ -13,12 +13,14 @@ import {
   Info,
   KeyRound,
   Mic,
+  Share2,
   SlidersHorizontal,
   Trash2
 } from 'lucide-react'
 import { FLOW_SKILL_IMAGE_MODELS, GFLOW_MODELS, gflowModel } from '@shared/gflow'
 import { HF_IMAGE_MODELS, HF_VIDEO_MODELS } from '@shared/higgsfield'
 import { LANGUAGES, LLM_PROVIDERS, llmKeyOf } from '@shared/models'
+import { UPLOAD_PLATFORMS, type UploadPostProfile } from '@shared/clipper'
 import type { ApiProvider, AppSettings, GflowStatus, ImageProvider, KeyStatus, KeyTestResult, LlmProvider, TtsProvider, VideoProvider } from '@shared/types'
 import { Logo } from '../components/Logo'
 import { ModelPicker } from '../components/ModelPicker'
@@ -766,6 +768,95 @@ function HiggsfieldCard({ status, onChanged, imagesElsewhere }: { status?: KeySt
   )
 }
 
+/** Upload-Post: the key, and which of the account's profiles Clipper posts from. */
+function UploadPostSection({ settings, status, onChanged, onSettings }: { settings: AppSettings; status?: KeyStatus; onChanged: () => void; onSettings: (s: AppSettings) => void }) {
+  const { toast } = useApp()
+  const [profiles, setProfiles] = useState<UploadPostProfile[] | null>(null)
+  const [loading, setLoading] = useState(false)
+  const connected = !!status?.configured && status.lastOk !== false
+  const load = async (): Promise<void> => {
+    setLoading(true)
+    try {
+      const list = await window.api.uploadPost.profiles()
+      setProfiles(list)
+      // One profile is the common case: pick it, so nothing more needs setting.
+      if (list.length && !list.some((p) => p.username === settings.uploadPostUser)) onSettings(await window.api.settings.set({ uploadPostUser: list[0].username }))
+    } catch (e) {
+      setProfiles(null)
+      toast('error', errorText(e))
+    } finally {
+      setLoading(false)
+    }
+  }
+  useEffect(() => {
+    if (connected) void load()
+    else setProfiles(null)
+  }, [connected, status?.preview])
+  const profile = profiles?.find((p) => p.username === settings.uploadPostUser)
+  const label = (id: string): string => UPLOAD_PLATFORMS.find((p) => p.id === id)?.label ?? id
+  return (
+    <>
+      <SectionTitle
+        icon={<Share2 className="size-5" />}
+        title="Unggah otomatis (Upload-Post)"
+        sub="Opsional. Klip dari Clipper bisa langsung terbit ke TikTok, Instagram Reels, YouTube Shorts, dan Facebook Reels lewat akun Upload-Post milikmu."
+      />
+      <Card>
+        <div className="flex items-center gap-3">
+          <div className="flex flex-1 flex-col">
+            <span className="text-base font-bold">Upload-Post</span>
+            <span className="text-[13px] text-ink-2">Akun sosialmu dihubungkan sekali di situsnya; Bang Story hanya mengirim videonya.</span>
+          </div>
+          <StatusBadge status={status} />
+        </div>
+        <KeyForm
+          provider="upload-post"
+          name="Upload-Post"
+          status={status}
+          placeholder="Tempel API key Upload-Post"
+          help="Kunci dicek dengan membaca akunmu, tanpa mengunggah apa pun."
+          link="https://app.upload-post.com"
+          linkLabel="Buka Upload-Post"
+          onChanged={onChanged}
+        />
+        {connected && (
+          <div className="flex flex-col gap-2.5 border-t border-dashed border-line pt-4">
+            <div className="flex items-end gap-2">
+              <Field label="Profil yang dipakai" className="flex-1">
+                <Select
+                  label="Profil Upload-Post"
+                  value={settings.uploadPostUser}
+                  onChange={async (uploadPostUser) => onSettings(await window.api.settings.set({ uploadPostUser }))}
+                  options={(profiles ?? []).map((p) => ({ value: p.username, label: p.username, note: p.accounts.length ? p.accounts.map((a) => label(a.id)).join(', ') : 'Belum ada akun sosial yang terhubung' }))}
+                  disabled={!profiles?.length}
+                  menuWidth={360}
+                />
+              </Field>
+              <Button className="h-11" loading={loading} onClick={() => void load()}>
+                Muat ulang
+              </Button>
+            </div>
+            {profiles && !profiles.length && (
+              <p className="text-[13px] text-sun-ink">Akun ini belum punya profil. Buat profil dan hubungkan TikTok, Instagram, atau YouTube-mu di app.upload-post.com, lalu klik Muat ulang.</p>
+            )}
+            {profile && (
+              <p className="text-[13px] text-ink-2">
+                {profile.accounts.length
+                  ? <>Terhubung: {profile.accounts.map((a) => `${label(a.id)}${a.name ? ` (${a.name})` : ''}`).join(', ')}.</>
+                  : 'Profil ini belum punya akun sosial yang terhubung. Hubungkan dulu di app.upload-post.com.'}
+              </p>
+            )}
+          </div>
+        )}
+        <p className="flex items-start gap-2.5 border-t border-dashed border-line pt-4 text-[13px] leading-relaxed text-ink-2">
+          <Info className="mt-0.5 size-4 shrink-0" />
+          <span>Paket gratis Upload-Post memberi 10 unggahan per bulan dan belum termasuk TikTok. Tanpa Upload-Post pun Clipper tetap jalan: klipnya tersimpan di folder ekspor untuk kamu unggah sendiri.</span>
+        </p>
+      </Card>
+    </>
+  )
+}
+
 export function Settings() {
   const { go, route } = useApp()
   const back = route.name === 'settings' && route.back ? route.back : ({ name: 'home' } as const)
@@ -839,6 +930,7 @@ export function Settings() {
                 <WhisperSection settings={settings} onSettings={setSettings} />
                 <UpscalerSection />
                 <SoundLibrarySection />
+                <UploadPostSection settings={settings} status={statusOf('upload-post')} onChanged={reload} onSettings={setSettings} />
               </>
             )}
 

@@ -75,7 +75,26 @@ export function readCartoonCards(value: unknown, start: number, end: number, act
   }).sort((a, b) => a.at - b.at).slice(0, CARTOON_MAX_CARDS)
 }
 
-export const retimeCartoonCards = (cards: CartoonCard[] | undefined, scale: number): CartoonCard[] =>
+const plainWords = (text: string): string[] => text.toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, ' ').split(/\s+/).filter(Boolean)
+
+/**
+ * A line card that repeats a spoken sentence is a second caption: it says nothing the captions do not, and in a
+ * vertical frame it lay across the speaker's head. Planners wrote them when a critique asked to "show" a sentence.
+ * Short key phrases (up to three words), numbers and anything not said word for word stay.
+ */
+export function withoutSpokenLines<T extends { cards?: CartoonCard[] }>(shots: T[], narration: string): T[] {
+  const spoken = ` ${plainWords(narration).join(' ')} `
+  return shots.map((shot) => {
+    const cards = (shot.cards ?? []).filter((c) => {
+      if (c.kind !== 'line') return true
+      const words = plainWords(c.text)
+      return words.length < 4 || !spoken.includes(` ${words.join(' ')} `)
+    })
+    return cards.length === (shot.cards ?? []).length ? shot : { ...shot, cards }
+  })
+}
+
+export const retimeCartoonCards =(cards: CartoonCard[] | undefined, scale: number): CartoonCard[] =>
   (cards ?? []).map((c) => ({ ...c, at: c.at * scale, end: c.end * scale }))
 
 const STRING = { type: 'string' }
@@ -96,8 +115,8 @@ export const CARTOON_CARD_SCHEMA = {
 export const CARTOON_CARD_RULES = [
   `cards (at most ${CARTOON_MAX_CARDS} per shot, each shown at least ${MIN_CARD_SEC} s, in scene seconds inside the shot) carry what a flat explainer cartoon writes on screen. kinds:`,
   'speech: a comic speech bubble over target (an actor in the shot) with the exact short line they say (at most 90 characters, the words in quotes in the narration); thought: a cloud over target with icon (what they wish for or worry about) and optional 1 to 3 words;',
-  'tag: a big label with a number, price, time jump or key word ("Rp 30 JUTA", "2 TAHUN KEMUDIAN"), tone yellow normally, red for a loss or warning; chart: a line chart that draws itself, trend up or down, text its label ("TURUN 50%", "10 TAHUN KE DEPAN"), icon for the dots (coin, rice);',
-  'note: a pinned sticky note with icon (check for the right choice, cross for the old way, money, sack, seed) and 1 to 3 words; calendar: a small calendar page, text the period and its number ("MUSIM 2");',
+  'tag: a big label with a number, price, time jump or key word ("Rp 30 JUTA", "2 TAHUN KEMUDIAN"), tone yellow normally, red for a loss or warning; with target set to an actor in the shot it hangs over that person\'s head as a name badge ("PAK SALIM") or a count about them; chart: a line chart that draws itself, trend up or down, text its label ("TURUN 50%", "10 TAHUN KE DEPAN"), icon for the dots (coin, rice);',
+  'note: a pinned sticky note with icon (check for the right choice, cross for the old way, money, sack, seed) and 1 to 3 words; calendar: a calendar page in the middle of the frame for a date, a deadline or time passing, text the period and its number ("HARI 14", "MUNDUR 2 MINGGU") or a weekday ("SENIN");',
   'line: one line written on the screen with an optional icon in front ("1x PANEN = Rp JUTAAN"), several lines stack in order; book: an open book or letter with one handwritten sentence circled; compare: icon crossed out, then icon2 chosen (a big motorbike crossed out, a small scooter chosen).',
-  'icon is none when a kind needs none. position top, center, left or right (tag and line top, note left or right, others center). Keep every card above the bottom third, which belongs to captions. Use cards only for words, numbers and wishes the narration actually says.'
+  'icon is none when a kind needs none. position top, center, left or right (tag and line top, note left or right, others center). Keep every card above the bottom third, which belongs to captions. Use cards only for words, numbers and wishes the narration actually says, and never write a whole spoken sentence on a card: the captions already show every word, so a card carries a number, a price, a name or a key phrase of at most 4 words, and the sentence itself is shown by what the people do and the things in the picture.'
 ].join(' ')

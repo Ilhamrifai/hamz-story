@@ -1,3 +1,4 @@
+import { app } from 'electron'
 import { createHash, randomUUID } from 'node:crypto'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -32,6 +33,16 @@ import { editorialFonts, frameEmptiness, inspectEditorialVideo, renderFonts } fr
 import { planMotionScene } from './motionPlanner'
 import { animationReference, ANIMATION_REFERENCE_RULES } from './animationReference'
 import { CONTINUITY_RULES, IDEA_CONTINUITY_RULES, visualMemory, withMemoryImages, type VisualMemory } from './animationMemory'
+
+/**
+ * Development only (STUDIO_LOG set): keeps a body that failed to render next to the log. A failed job stores nothing,
+ * so a slow or crashing body from a real model could not be looked at afterwards.
+ */
+function keepFailedBody(body: string): void {
+  const log = process.env.STUDIO_LOG
+  if (app.isPackaged || !log) return
+  try { writeFileSync(`${log}.failed-${Date.now()}.js`, body, 'utf8') } catch { /* A debugging aid; the job error is what matters. */ }
+}
 
 /** Above this share of flat picture (see frameEmptiness) a Hikmah animation gets one rewrite. */
 const EMPTY_FRAME_SHARE = 0.6
@@ -368,6 +379,7 @@ export function generateAnimation(clipId: string, direction: string, shotId: str
     const extraSounds = installedExtraKinds()
     const width = project.aspectRatio === '16:9' ? 1920 : 1080
     const height = project.aspectRatio === '16:9' ? 1080 : 1920
+    const fps = project.editor?.animationFps === 60 ? 60 : 30
     const lang = LANGUAGES.find((l) => l.code === project.language)?.english ?? 'Indonesian'
     const reference = structured ? { context: '', images: undefined } : animationReference(project)
     const memory: VisualMemory = structured ? { images: [] } : await visualMemory(project.id, clipId)
@@ -421,19 +433,20 @@ export function generateAnimation(clipId: string, direction: string, shotId: str
       let code = wrapCode(result.code)
       let rendered: Awaited<ReturnType<typeof renderAnimation>>
       try {
-        rendered = await renderAnimation({ code, width, height, durationMs: source.durationMs, output, signal: ctx.signal, progress: (p, message) => ctx.progress(0.3 + p * 0.64, message), ...(fonts ? { fonts } : {}) })
+        rendered = await renderAnimation({ code, width, height, durationMs: source.durationMs, output, fps, signal: ctx.signal, progress: (p, message) => ctx.progress(0.3 + p * 0.64, message), ...(fonts ? { fonts } : {}) })
       } catch (error) {
         // One repair round: the model sees its own body and the exact error, which fixes most crashes for the price of one
         // more call. Layer plans are built by the app, so a crash there is a bug to report, not code to rewrite.
-        if (!(error instanceof AnimationCodeError) || structured) throw error
+        if (!(error instanceof AnimationCodeError) || structured) { keepFailedBody(result.code); throw error }
         ctx.progress(0.2, `Kode error di detik ${error.at.toFixed(1).replace('.', ',')}; AI sedang memperbaikinya`)
         result = await writeCode({ code: result.code, error: error.detail, at: Math.round(error.at * 100) / 100 })
         ctx.signal.throwIfAborted()
         unchanged()
         code = wrapCode(result.code)
         try {
-          rendered = await renderAnimation({ code, width, height, durationMs: source.durationMs, output, signal: ctx.signal, progress: (p, message) => ctx.progress(0.3 + p * 0.64, message), ...(fonts ? { fonts } : {}) })
+          rendered = await renderAnimation({ code, width, height, durationMs: source.durationMs, output, fps, signal: ctx.signal, progress: (p, message) => ctx.progress(0.3 + p * 0.64, message), ...(fonts ? { fonts } : {}) })
         } catch (again) {
+          keepFailedBody(result.code)
           if (again instanceof AnimationCodeError) throw new Error(`${again.message}. AI sudah memperbaiki kodenya sekali tetapi masih error; klik Buat animasi lagi atau sederhanakan arahannya.`)
           throw again
         }
@@ -449,7 +462,7 @@ export function generateAnimation(clipId: string, direction: string, shotId: str
             ctx.signal.throwIfAborted()
             unchanged()
             const second = join(temp, 'fuller.mp4')
-            const again = await renderAnimation({ code: wrapCode(fuller.code), width, height, durationMs: source.durationMs, output: second, signal: ctx.signal, progress: (p, message) => ctx.progress(0.94 + p * 0.05, message), ...(fonts ? { fonts } : {}) })
+            const again = await renderAnimation({ code: wrapCode(fuller.code), width, height, durationMs: source.durationMs, output: second, fps, signal: ctx.signal, progress: (p, message) => ctx.progress(0.94 + p * 0.05, message), ...(fonts ? { fonts } : {}) })
             if (await frameEmptiness(second, again.durationMs / 1000, ctx.signal) < empty) {
               rmSync(output, { force: true })
               renameSync(second, output)
@@ -463,19 +476,19 @@ export function generateAnimation(clipId: string, direction: string, shotId: str
           }
         }
       }
-      const qc = editorial || hikmah ? await inspectEditorialVideo(output, Math.round(rendered.durationMs / 1000 * 30), ctx.signal) : null
+      const qc = editorial || hikmah ? await inspectEditorialVideo(output, Math.round(rendered.durationMs / 1000 * fps), ctx.signal, fps) : null
       const [size, durationMs] = await Promise.all([probeSize(output), probeDurationMs(output)])
       if (!size || size.width !== width || size.height !== height || !durationMs || Math.abs(durationMs - rendered.durationMs) > 100)
         throw new Error('Hasil render animasi tidak sesuai ukuran atau durasi yang diminta.')
       ctx.signal.throwIfAborted()
       unchanged()
       // body is what the model wrote; the next section reads it as memory without the kit wrapper around it.
-      const specification = { title: result.title, code, ...(structured ? { scene: structured.scene } : { body: result.code }), width, height, durationMs: rendered.durationMs, fps: 30, provider: llm.provider, model: llm.model }
+      const specification = { title: result.title, code, ...(structured ? { scene: structured.scene } : { body: result.code }), width, height, durationMs: rendered.durationMs, fps, provider: llm.provider, model: llm.model }
       writeFileSync(assetAbsPath(project.id, codeRel), JSON.stringify(specification, null, 2), 'utf8')
       renameSync(output, assetAbsPath(project.id, rel))
       const motionSounds: MotionSoundCue[] = structured ? motionSceneSoundCues(structured.scene) : readCodeSoundCues(result.sounds, rendered.durationMs / 1000, extraSounds)
       const asset = insertAsset({ projectId: project.id, clipId, kind: 'video', provider: 'animation', model: llm.model, prompt: direction.trim() || source.narration, localPath: rel, durationMs, width, height,
-        meta: { motionSounds, ...(shotId ? { shot: true } : {}), animationPoster: rendered.poster, animation: { title: result.title, codePath: codeRel, llmProvider: llm.provider, fps: 30, encoder: rendered.encoder, source: visualSourceOf(initial), narration: initial.narration, cues: source.cues.cues, timing: source.cues.timing, ...(qc ? { editorial, qcFrames: qc.frames, qcNotes: qc.notes } : {}) } } })
+        meta: { motionSounds, ...(shotId ? { shot: true } : {}), animationPoster: rendered.poster, animation: { title: result.title, codePath: codeRel, llmProvider: llm.provider, fps, encoder: rendered.encoder, source: visualSourceOf(initial), narration: initial.narration, cues: source.cues.cues, timing: source.cues.timing, ...(qc ? { editorial, qcFrames: qc.frames, qcNotes: qc.notes } : {}) } } })
       committed = true
       // The render is already good; a failed sound file only costs its sound, and opening the editor tries again.
       try {

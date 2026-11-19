@@ -194,7 +194,9 @@ const DIRECTION_MAX = 2000
 /** The critic's fixes as a direction for the next plan, so one click turns the critique into a revision. */
 export function critiqueAsDirection(c: Critique): string {
   const missed = (c.beats ?? []).filter((b) => !b.seen).slice(0, 4)
-    .map((b) => `- ${sec(b.at)} dtk: tampilkan "${b.text.slice(0, 80)}" di layar tepat saat kalimat ini diucapkan.`)
+    // "Tampilkan kalimat di layar" was read as "write the sentence on screen": the next plan added a caption-like line
+    // per sentence and still had no kite. The picture has to show what the sentence is about.
+    .map((b) => `- ${sec(b.at)} dtk: gambarkan isi kalimat "${b.text.slice(0, 80)}" lewat benda atau aksinya (bukan dengan menulis ulang kalimatnya) tepat saat diucapkan.`)
   return [CRITIC_HEADING, ...c.fixes.map((f) => `- ${sec(f.from)}–${sec(f.to)} dtk: ${f.problem} → ${f.fix}`), ...missed].join('\n').slice(0, 1400)
 }
 

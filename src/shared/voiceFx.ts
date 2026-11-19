@@ -1,10 +1,11 @@
 /**
  * Narrator voice effects. Each is one FFmpeg filter chain that the main process renders into a new voice file;
  * the preview plays that file and the export mixes it, so both hear exactly the same sound. None of the filters
- * delays the voice, so caption word timings stay in sync.
+ * delays the voice, so caption word timings stay in sync. A voice's punchlines are left out of the effect
+ * (PUNCH_UNDER_FX below).
  */
 
-export type VoiceFxId = 'natural' | 'jernih' | 'podcast' | 'dramatis' | 'tinggi'
+export type VoiceFxId = 'natural' | 'jernih' | 'podcast' | 'dramatis' | 'tinggi' | 'cempreng'
 
 export interface VoiceFx {
   id: VoiceFxId
@@ -15,7 +16,7 @@ export interface VoiceFx {
 }
 
 /** Bump when a filter changes, so files rendered with the old one are made again. */
-export const VOICE_FX_VERSION = 2
+export const VOICE_FX_VERSION = 5
 
 // A brick-wall limiter after the makeup gain keeps peaks under -1 dB. latency=1 shifts its look-ahead back, so the
 // voice does not move against the caption timings (measured: 0 ms).
@@ -52,8 +53,27 @@ export const VOICE_FX: VoiceFx[] = [
     // About 1.5 semitones up with the tempo put back (asetrate then atempo), so the words keep their times; the sample
     // rate is fixed first so the same factor means the same pitch for every TTS provider.
     filter: 'aresample=48000,asetrate=52344,aresample=48000,atempo=0.917,highpass=f=110,equalizer=f=3500:t=q:w=1.2:g=3,acompressor=threshold=0.1:ratio=3:attack=6:release=100:makeup=3.5,' + LIMIT
+  },
+  {
+    id: 'cempreng',
+    label: 'Cempreng',
+    desc: 'Suara dibuat kecil, tinggi, dan tajam seperti narator cerita gameplay: nada dan warna suaranya naik 6 semiton tanpa mengubah kecepatan. Dibuat untuk suara cowok yang tenang: paling mirip dengan Puck, gaya Natural, kecepatan 1×.',
+    // Matched to a reference short, by measurement and then by the user's ear. Its narrator has the formants of a small
+    // voice (third formant about 3240 Hz where a man's sits near 2700) at a median pitch of 182 Hz: a calm male voice
+    // played well up, pitch and formants together. So this is the same move (asetrate, with atempo putting the length
+    // back so the words keep their times), then the tone difference that is left against the reference: thin below
+    // 400 Hz, a dip at 1.6 kHz, 5 to 7 dB more from 2.7 kHz up. Six semitones is what the user picked by ear on a calm
+    // voice (Puck, natural style: 118 Hz becomes 167 Hz); on a lively voice, already near 190 Hz, it is far too much.
+    filter: 'aresample=48000,asetrate=67882,aresample=48000,atempo=0.707107,highpass=f=200,equalizer=f=300:t=q:w=0.8:g=-6,equalizer=f=1600:t=q:w=1.2:g=-4,equalizer=f=2700:t=q:w=1:g=5,highshelf=f=3200:g=7:t=q:w=0.7,lowpass=f=7500,acompressor=threshold=0.1:ratio=3:attack=6:release=100:makeup=5,' + LIMIT
   }
 ]
+
+/**
+ * What a punchline (shared/punchline.ts) gets where the narrator gets an effect. The effects are made for the narrator:
+ * they cut the low end and one raises the pitch, which would undo the deep voice and its bass drop. A punchline only
+ * follows the level the effect's makeup gain gives the narrator.
+ */
+export const PUNCH_UNDER_FX = 'volume=2dB,' + LIMIT
 
 export function getVoiceFx(id: string | undefined): VoiceFx {
   return VOICE_FX.find((f) => f.id === id) ?? VOICE_FX[0]

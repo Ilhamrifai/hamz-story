@@ -23,7 +23,7 @@ const LONG_FREEZE_SEC = 3
  * Measures the encoded file rather than trusting the render loop. A wrong frame count throws because voice and motion
  * were timed against it; black or frozen stretches may be deliberate, so they come back as notes for the user to check.
  */
-export async function inspectEditorialVideo(path: string, expectedFrames: number, signal: AbortSignal): Promise<{ frames: number; notes: string[] }> {
+export async function inspectEditorialVideo(path: string, expectedFrames: number, signal: AbortSignal, fps = 30): Promise<{ frames: number; notes: string[] }> {
   if (!ffmpegStatic) throw new Error('FFmpeg tidak ditemukan di aplikasi.')
   signal.throwIfAborted()
   const log = await new Promise<string>((resolve, reject) => {
@@ -53,7 +53,7 @@ export async function inspectEditorialVideo(path: string, expectedFrames: number
   // A freeze reaching the end of the file is logged with a start but no duration.
   if (starts.length > durations.length) {
     const from = Number(starts[starts.length - 1][1])
-    if (expectedFrames / 30 - from >= LONG_FREEZE_SEC) notes.push(`Gerak berhenti dari detik ${seconds(String(from))} sampai akhir`)
+    if (expectedFrames / fps - from >= LONG_FREEZE_SEC) notes.push(`Gerak berhenti dari detik ${seconds(String(from))} sampai akhir`)
   }
   return { frames, notes }
 }

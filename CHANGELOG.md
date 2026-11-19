@@ -9,6 +9,22 @@ Cara menaikkan versi ada di [docs/pengembangan.md](docs/pengembangan.md#versi-da
 ## [Belum dirilis]
 
 ### Ditambahkan
+- **Format baru: Clipper.** Video panjang (stream, podcast, tutorial) dipotong jadi klip vertikal 9:16 siap unggah.
+  - Sumbernya file dari komputer atau link (YouTube dan situs lain lewat yt-dlp, dipasang sekali dari halaman Clipper).
+  - Ucapan ditranskripsi dengan waktu tiap kata: subtitle otomatis situsnya kalau ada, kalau tidak Whisper lokal. Gratis.
+  - AI memilih 3 sampai 15 momen terbaik (15 sampai 60 detik) lengkap dengan judul, teks hook, caption, alasan, dan skor.
+    Momen juga bisa ditambah sendiri, dan titik Mulai dan Selesai bisa digeser.
+  - Tiga bentuk klip: satu layar, dua layar (misalnya facecam di atas dan game di bawah), atau gambar utuh dengan latar
+    buram. Posisi tiap layar diatur dengan menyeret kotak di gambar sumber atau gambarnya di pratinjau; tombol *Atur
+    otomatis dengan AI* mencari facecam atau pembicaranya. Satu klip boleh punya tata letak sendiri.
+  - **Kamera mengikuti wajah**: nyalakan sakelarnya di Tata letak, lalu layar bergeser sendiri saat orangnya pindah,
+    seperti ada kameramen. Wajah dicari di komputermu sendiri (model 230 KB diunduh sekali), tanpa kuota AI. Di klip
+    dua layar, pilih layar atas atau bawah yang mengikuti.
+  - Teks hook (putih, hitam, atau kuning), subtitle yang menyorot kata yang diucapkan, banner gambar, dan nama channel.
+  - **Terjemahan**: subtitle bisa diterjemahkan ke bahasa lain dan tampil sebagai baris kedua, atau menggantikan aslinya.
+  - Render MP4 1080×1920 per klip atau semuanya sekaligus, tanpa watermark, tersimpan di folder ekspor.
+  - **Unggah lewat Upload-Post** (opsional): pasang kuncinya di Pengaturan, pilih profil, lalu terbitkan klip ke TikTok,
+    Instagram Reels, YouTube Shorts, dan Facebook Reels dari panel Terbitkan. Hasil per jejaring tercatat di klipnya.
 - **Preset cerita "Kisah hikmah / kampung"** untuk Motion kartun, diambil dari analisis video referensi.
   - Pembuka dolly mundur, montase masalah dengan whip, top shot untuk klimaks, dan penutup yang mengulang gambar pembuka.
   - Potongan cepat setiap 1,5–3 detik.
@@ -22,10 +38,64 @@ Cara menaikkan versi ada di [docs/pengembangan.md](docs/pengembangan.md#versi-da
   perumpamaan, lalu hadis dikutip apa adanya. Kisahnya tidak berlatar zaman Nabi dan tidak memberi kata-kata kepada Nabi
   atau sahabat. Animasinya ikut berpola: potongan cepat, tampilan dari atas, kalender atau jam, lencana nama, dan
   tokoh tetap tanpa wajah.
+- **Transisi otomatis sesuai narasi** di panel Transisi (Editor). Satu tombol memilih transisi untuk semua
+  sambungan dari kalimat pembuka tiap klip: lompatan waktu, pindah tempat, jawaban, kejutan, urutan poin, atau
+  kalimat yang menyambung. Alasannya ditampilkan per sambungan. Tidak memakai kuota AI dan tidak mengubah durasi.
+- **Properti bawaan baru di Motion kartun**: truk, pickup, ambulans, ekskavator, batang kayu, dan arus lumpur
+  (longsor atau banjir bandang). AI tidak lagi merakit kendaraan dari kotak-kotak yang sulit dikenali.
+- **Angka menempel pada benda di Motion kartun** (dari video referensi satir data). Benda baru: papan harga, karung
+  uang, celengan, tumpukan uang (bisa dibesarkan jadi gunung uang atau utang), dan batang grafik yang tumbuh. Tulisan
+  juga bisa ditaruh di sisi truk, peti, lapak, gerobak, dan papan nama gedung ("SD NEGERI 01"). Nilai yang berubah
+  ditulis "lama>baru" dan papannya berbalik tepat di kata narasinya. Berlaku di gaya 3D dan flat.
+- **Gaya narasi "Andai-andai (satir data)"** dan pola kamera "Andai-andai / satir data" di langkah Ide Motion kartun:
+  dibuka "semisal…", beberapa perubahan nyata, satu masalah besar, lalu kembali ke kenyataan. Kameranya mundur dari
+  benda berangka, menyapu antar contoh, naik menyusuri angka raksasa, dan mundur jauh di penutup. AI hanya memakai
+  angka yang kamu tulis di ide.
+- **Layangan dan burung bawaan di Motion kartun.** Layangan punya benang dan gulungan yang dipegang tokohnya, bisa
+  naik dari tanah atau menukik tepat di kata narasinya, dan bergoyang ditiup angin. Burung terbang sambil mengepak.
+- **60 fps untuk animasi kode** (Hadis & Hikmah, motion graphic, editorial). Chip "Gerak super mulus · 60 fps" ada di
+  dialog Animasi dari naskah. Render jadi 2x lebih lama dan hanya berlaku untuk animasi yang dibuat setelah chip
+  dinyalakan. Dialog ekspor otomatis mulai di 60 fps kalau ada klip 60 fps.
 - **Cuaca badai** di Motion kartun: hujan lebih gelap dengan kilat yang menyambar. Bunyi petir ikut diputar kalau pustaka
   bunyi kamu punya file Petir. Cuaca ini bisa diminta lewat chat ("jadikan badai").
 
 ### Diperbaiki
+- **Efek narator sekarang benar-benar terdengar di pratinjau.** Sebelumnya, setelah memilih efek di tab Suara, pratinjau
+  tetap memutar suara tanpa efek (efeknya baru terdengar di hasil ekspor), walau tulisannya "Efek aktif di pratinjau".
+  Sekarang pratinjau langsung berganti begitu efeknya siap, termasuk saat kembali ke Natural.
+- **Motion kartun: gambar sekarang mengikuti benda dan aksi di narasi.** Contoh kasusnya adegan main layangan yang
+  tampil sebagai tokoh berdiri dan mengobrol:
+  - Gaya flat sekarang menggambar semua benda yang disusun AI. Sebelumnya benda rakitan AI (layangan, gulungan
+    benang, burung) dibuang diam-diam, jadi yang tersisa hanya tokohnya.
+  - Shot berdua memuat kedua tokoh. Di video 9:16, tokoh kedua tadinya jatuh di luar frame.
+  - Kamera gaya flat ikut memuat benda yang sedang ditunjuk, dilihat, atau digerakkan di shot itu.
+  - Barang yang "selalu dibawa" tokoh (misalnya HP) disimpan di adegan yang tangannya dipakai untuk hal lain: main
+    layangan, lari, bermain, ibadah.
+  - Kalimat narasi tidak lagi ditulis ulang di layar sebagai kartu yang menimpa kepala tokoh; caption sudah
+    menampilkannya. Catatan kritikus sekarang meminta isi kalimatnya digambarkan, bukan ditulis.
+  - Kartu tulisan yang terlalu panjang dikecilkan atau dipecah dua baris, dan kepala tokoh turun ke bawah tulisan.
+  - Video lama: klik "Buat video" lagi untuk memunculkan benda yang hilang. Untuk layangan bawaan dan tangan kosong,
+    klik "Susun ulang" dulu.
+- **Motion kartun, dari tes dengan cerita video referensi:**
+  - Shot dari balik bahu tidak lagi menutupi wajah lawan bicara dengan gumpalan hitam, terutama di video 9:16.
+  - Klimaks tidak lagi berisi shot dari atas berturut-turut; hanya satu yang tersisa, sisanya dari dekat tanah.
+  - Kendaraan diambil dari samping dan utuh, bukan dari ujung depannya.
+  - Kamera tidak lagi berdiri di belakang benda besar di tepi adegan (frame gelap satu warna).
+  - Shot lebar ke sebuah benda ikut memuat orang-orang di sampingnya.
+  - Lencana nama menggantung di atas kepala tokohnya, dan kartu kalender sekarang besar dan terbaca.
+  - Motor dan sepeda yang ditambahkan otomatis tidak lagi menghadap kamera dari depan.
+  - Tokoh yang duduk sekarang duduk di atas kursi, bangku, atau sofa terdekat, bukan di tanah di depannya.
+  - Benda di atas meja tidak lagi mengambang beberapa sentimeter, dan pajangan dinding tidak jatuh ke lantai.
+  - Adegan malam lebih terang, jadi batu dan tokoh berbaju gelap tetap terbaca.
+  - Kamera yang menyorot sebuah benda tidak lagi berakhir di depan wajah buram orang yang berdiri di dekatnya.
+  - Benda panjang (arus lumpur, pickup) tampil lebih besar di video 9:16.
+  - Tokoh yang diam sekarang bergoyang pelan dan memantul saat berbicara, dan AI diminta memberi tiap shot satu
+    aksi kecil, supaya tidak ada yang berdiri mematung.
+- **Animasi bagian panjang tidak lagi gagal dengan "terlalu lama menggambar satu frame".** Bagian 25 detik ke atas
+  dengan adegan ramai (paling sering klip hadis) dulu gagal beberapa detik setelah "Memeriksa kode animasi", berapa
+  kali pun diulang. Penyebabnya pemeriksaan awal, bukan kodenya.
+- **Render bagian yang sangat panjang tidak lagi terpotong batas 10 menit** tepat sebelum selesai. Batas waktunya
+  sekarang mengikuti panjang bagian.
 - **Kartu hadis yang panjang sekarang terbaca.** Hadis panjang tidak lagi dikecilkan sampai jadi tembok teks. Kartunya
   tampil per halaman (misalnya "2/4") dengan huruf besar, dan berganti halaman mengikuti kata yang sedang dibacakan.
   Klip Hikmah lama perlu dirender ulang supaya ikut berubah.
@@ -69,18 +139,30 @@ Cara menaikkan versi ada di [docs/pengembangan.md](docs/pengembangan.md#versi-da
   - **Visual kreatif semua klip, "Biar AI pilih":** AI menulis ulang visual semua klip dan memilih sendiri klip yang
     jadi perbandingan, peta, diagram, atau angka besar (sekitar 1 dari 4), lalu semua gambar dibuat ulang.
   - **Adegan biasa tanpa teks:** visual semua klip ditulis ulang tanpa tulisan, lalu dibuat ulang.
-- **Suara punchline (dua suara dalam satu video).** Kalimat pendek yang lucu atau dramatis bisa dibacakan suara kedua
+- **Suara punchline (dua suara dalam satu video).** Beberapa kata yang lucu atau dramatis bisa dibacakan suara kedua
   yang berat, lambat, dan dramatis, seperti punchline di video cerita gameplay.
-  - Di tab Kalimat, tombol 🎭 **Berat** di tiap kalimat menandainya. "Tandai dengan AI" memilih punchline dari naskah
-    (bukan kalimat pertama, tidak dua berturut-turut, sekitar satu tiap 5–8 detik). Naskah Roblox Story baru langsung
-    ditulis AI dengan tanda punchline.
+  - Di tab Kalimat, tombol 🎭 **Berat** di tiap kalimat membuka pemilih kata. Pilihan cepatnya **2 kata terakhir**,
+    **4 kata terakhir**, dan **Semua**; tiap kata juga bisa diklik satu per satu. Tombolnya menunjukkan jumlah kata
+    yang ditandai ("Berat · 2 kata").
+  - "Tandai dengan AI" memilih 2–4 kata paling kuat di kalimat yang cocok (bukan kalimat pertama, tidak dua kalimat
+    berturut-turut, sekitar satu tiap 5–8 detik) tanpa mengubah naskah. Naskah Roblox Story baru langsung ditulis AI
+    dengan tanda 2–4 kata.
   - Dengan Gemini, narator dan suara berat direkam dalam satu kali jalan (dua pembicara), jadi intonasinya menyambung.
     Pilih suaranya di "Suara berat" (bawaan Algenib). Dengan ElevenLabs, punchline memakai suara narator yang sama.
-  - Setelah direkam, bagian punchline melambat seperti piringan hitam yang makin pelan: awal kalimat masih "besar",
-    akhirnya sangat berat. Bass ditebalkan dan ada gema ringan sekitar 0,3 detik setelah kalimat selesai.
-    Waktu kata caption ikut direnggangkan, jadi caption tetap pas.
+  - Punchline dibacakan kata demi kata seperti di video referensi: kata pertama masih "besar" di nada suaranya sendiri,
+    tiap kata berikutnya lebih rendah dan lebih berat, dengan jeda pendek di antaranya (paling panjang sebelum kata
+    terakhir). Waktu kata caption mengikuti tiap kata.
+  - Dentuman bass masuk tepat di kata kedua dan meluncur turun sampai punchline selesai, lalu memudar sekitar setengah
+    detik sebelum narator lanjut. Suaranya juga diberi bass tebal dan gema ringan.
+  - Punchline dicari langsung di suaranya (bunyi dan nada suara berat), bukan dari waktu kata, jadi seluruh punchline
+    terkena efek dan suara narator tidak ikut. Jeda di sekitar punchline dirapatkan.
+  - Efek narator (misalnya "Cepat & Tinggi") tidak lagi dipasang di punchline, supaya suara berat dan dentuman bass-nya
+    tidak ikut dinaikkan nadanya atau dipotong bass-nya.
   - Mengubah tanda punchline membuat narasi perlu direkam ulang (tidak cukup disinkronkan). Tombol "Rekam ulang narasi"
     ada di panel itu juga.
+- **Efek narator "Cempreng".** Suara narator dibuat kecil, tinggi, dan tajam seperti narator video cerita gameplay:
+  nada dan warna suaranya naik 6 semiton tanpa mengubah kecepatan, lalu ditajamkan. Dibuat untuk suara cowok yang
+  tenang: paling mirip dengan Puck, gaya Natural, kecepatan 1×. Punchline suara berat tidak ikut terkena.
 - **Efek narator "Cepat & Tinggi".** Nada naik sedikit tanpa mengubah durasi, suara lebih renyah dan padat. Proyek
   Roblox Story baru memakainya bersama gaya "lively" dan kecepatan 1,2×.
 - **Referensi audio mengenali suara punchline.** Kalau video referensi memakai suara kedua yang berat untuk kalimat

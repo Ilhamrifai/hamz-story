@@ -39,7 +39,9 @@ export const LIGHTS: Record<LightName, LightPreset> = {
   // Added for Bang Story: the source only had day and golden. Moonlit blue, characters still readable.
   night: {
     az: 130, el: 38,
-    lit: [0.62, 0.72, 1.12], shade: [0.2, 0.22, 0.36], lift: [0.02, 0.03, 0.08], lambert: 0.5, sideK: 0.76, term: 0.6,
+    // Bang Story: the moonlit side and the shade were lifted (from 0.62/0.72/1.12 and 0.2/0.22/0.36): a grey rock or a
+    // person in dark clothes sank into the night sky, most of all under a storm, which darkens the sky further.
+    lit: [0.8, 0.9, 1.24], shade: [0.3, 0.33, 0.5], lift: [0.04, 0.05, 0.11], lambert: 0.5, sideK: 0.76, term: 0.6,
     charTint: [0.72, 0.8, 1.0], charShade: 0.8, charGrad: 0.1, bodyGrad: 0.25, sideTint: [0.75, 0.8, 1.0],
     blob: [0.6, 0.6, 0.75], actorShadow: false,
     top: "#0c1638", hor: "#2d3f73", skyCurve: [0.0, 0.5, 0.6], fog: "#24325e", fogNear: 20, fogFar: 240, sunDisc: "#dfe8ff",

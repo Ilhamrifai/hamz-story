@@ -75,7 +75,61 @@ export const CARTOON_CLOTHS = ['none', 'batik', 'stripes', 'dots', 'pinstripe', 
 export const CARTOON_FIGURES = ['bean', 'round'] as const
 export const CARTOON_BUILDS = ['adult', 'stout', 'slim', 'tall', 'kid'] as const
 export const CARTOON_FX = ['burst', 'splash', 'puff', 'stars', 'ring', 'notes', 'creak'] as const
-export const CARTOON_PROPS = ['house', 'tree', 'pine', 'palm', 'bush', 'hedge', 'rock', 'lamp', 'fence', 'crate', 'barrel', 'table', 'chair', 'bench', 'sign', 'tower', 'boat', 'car', 'cart', 'foodcart', 'stall', 'motorbike', 'bicycle', 'banner', 'tugboat', 'warship', 'cargoship', 'submarine', 'periscope', 'torpedo', 'buoy', 'anchor', 'desk', 'cubicle', 'officechair', 'plant', 'screen', 'reception', 'dispenser', 'meetingtable', 'bossdesk', 'bookshelf', 'sofa', 'counter', 'fridge', 'bed', 'wardrobe', 'fan', 'guardpost', 'custom'] as const
+export const CARTOON_PROPS = ['house', 'tree', 'pine', 'palm', 'bush', 'hedge', 'rock', 'lamp', 'fence', 'crate', 'barrel', 'table', 'chair', 'bench', 'sign', 'tower', 'boat', 'car', 'cart', 'foodcart', 'stall', 'motorbike', 'bicycle', 'banner', 'tugboat', 'warship', 'cargoship', 'submarine', 'periscope', 'torpedo', 'buoy', 'anchor', 'desk', 'cubicle', 'officechair', 'plant', 'screen', 'reception', 'dispenser', 'meetingtable', 'bossdesk', 'bookshelf', 'sofa', 'counter', 'fridge', 'bed', 'wardrobe', 'fan', 'guardpost', 'truck', 'pickup', 'ambulance', 'excavator', 'log', 'mudflow', 'kite', 'bird', 'priceboard', 'moneysack', 'piggybank', 'cashpile', 'chartbar', 'custom'] as const
+/**
+ * Where a prop's `text` is written on the prop itself: a plate `w` by `h` metres at scale 1, its centre `y` up and
+ * `out` from the middle, on the front and back (the +z and -z sides) or on both long sides. From an explainer Short
+ * where every number is a thing in the world (a price board, the side of a truck, a sack of budget) instead of a
+ * popup; before this only signs and banners could carry words. `look` picks how the plate is drawn; `fallback` is what
+ * a prop shows without text.
+ */
+export interface CartoonPlate {
+  y: number; w: number; h: number; out: number
+  /** front: the +z side only; both: +z and -z, for things filmed from either side; sides: the two long sides of a vehicle. */
+  face: 'front' | 'both' | 'sides'
+  /** For side plates: how far along the vehicle (z) the plate's middle sits. */
+  along?: number
+  look: 'price' | 'tag' | 'panel' | 'name'
+  fallback?: string
+}
+export const CARTOON_PLATES: Partial<Record<string, CartoonPlate>> = {
+  priceboard: { y: 1.85, w: 2, h: 1.3, out: 0.08, face: 'both', look: 'price' },
+  moneysack: { y: 0.62, w: 0.84, h: 0.5, out: 0.54, face: 'both', look: 'tag', fallback: 'Rp' },
+  piggybank: { y: 0.56, w: 0.72, h: 0.38, out: 0.47, face: 'both', look: 'tag' },
+  cashpile: { y: 1.74, w: 1.4, h: 0.56, out: 0.05, face: 'both', look: 'tag', fallback: 'Rp' },
+  chartbar: { y: 4.5, w: 1.3, h: 0.7, out: 0.06, face: 'both', look: 'tag' },
+  truck: { y: 2.05, w: 3.4, h: 1.3, out: 1.12, face: 'sides', along: -0.9, look: 'panel' },
+  crate: { y: 0.46, w: 0.72, h: 0.42, out: 0.46, face: 'front', look: 'panel' },
+  foodcart: { y: 1.98, w: 1.24, h: 0.26, out: 0.47, face: 'front', look: 'panel' },
+  stall: { y: 2.12, w: 2, h: 0.42, out: 0.87, face: 'front', look: 'name' },
+  // Clear of the cornices and window frames that stand out from the wall, which cut a line through the name.
+  house: { y: 3.5, w: 4.4, h: 1.05, out: 3.74, face: 'front', look: 'name' }
+}
+/** A plate's words: "LABEL|VALUE", and "OLD>NEW" in the value is what the plate shows before and after its prop flips. */
+export function cartoonPlateText(text: string, flipped: boolean): { head: string; value: string } {
+  const [first, second] = text.split('|').map((part) => part.trim())
+  const now = (part: string): string => { const sides = part.split('>'); return (sides.length > 1 ? sides[flipped ? sides.length - 1 : 0] : part).trim() }
+  return second === undefined ? { head: '', value: now(first ?? '') } : { head: now(first), value: now(second) }
+}
+/**
+ * Seconds since a prop's plate flipped to its second value, or -1 before: it flips when the first change on that prop
+ * starts, in this or an earlier shot of the same set, and stays flipped. A change with equal from and to values is
+ * enough, so the planner times a price drop to a word with the device it already has.
+ */
+export function cartoonFlipAt(plan: Pick<CartoonPlan, 'shots'>, setId: string, propId: string, t: number): number {
+  let first = Infinity
+  for (const shot of plan.shots) if (shot.set === setId) for (const c of shot.changes ?? []) if (c.target === propId) first = Math.min(first, c.start)
+  return t >= first ? t - first : -1
+}
+/**
+ * The built-in kite, in metres at scale 1 from the prop's base: the string comes down to hand height at the base and
+ * the kite flies up and toward +x. One table for the 3D kit, the flat painter and the camera that keeps it in frame.
+ */
+export const CARTOON_KITE = { hand: 0.95, dx: 0.95, dy: 3, size: 0.78 }
+/** 1 when a kite prop flies toward +x, -1 when it is turned round. */
+export const cartoonKiteSide = (prop: Pick<CartoonProp, 'yaw'>): number => (Math.cos((prop.yaw * Math.PI) / 180) < 0 ? -1 : 1)
+/** How high the built-in bird flies above its base, in metres at scale 1. */
+export const CARTOON_BIRD_Y = 2.15
 /** Paint over a prop's body colour: dazzle is the zig-zag camouflage of First World War ships. */
 export const CARTOON_PATTERNS = ['none', 'dazzle', 'stripes', 'dots'] as const
 export const CARTOON_SHAPES = ['box', 'cylinder', 'cone', 'sphere'] as const
@@ -213,6 +267,8 @@ export interface CartoonActor {
   id: string
   x: number
   z: number
+  /** Height in metres of the seat this person sits on, set by the plan reader (seatActors); absent when they sit on the ground. */
+  seat?: number
   /** Where a walking actor ends up; equal to x and z when it stays put. */
   toX: number
   toZ: number
@@ -491,8 +547,8 @@ function readProp(raw: Record<string, unknown>, i: number): CartoonProp {
     yaw: num(raw.yaw, -360, 360, 0),
     scale: num(raw.scale, 0.2, 6, 1),
     color: optionalColor(raw.color),
-    // A banner carries a two-line poster slogan; a sign only a short label.
-    text: text(raw.text, raw.kind === 'banner' ? 60 : 40),
+    // A banner carries a two-line poster slogan and a plate a label with a value that may flip; a sign only a short label.
+    text: text(raw.text, raw.kind === 'banner' || CARTOON_PLATES[String(raw.kind)] ? 60 : 40),
     parts: items(raw.parts, MAX_PARTS).map((p) => ({
       shape: pick(p.shape, CARTOON_SHAPES, 'box'),
       x: num(p.x, -12, 12, 0),
@@ -649,7 +705,12 @@ export const CARTOON_PROP_BOX: Record<string, [number, number, number, number]> 
   desk: [0.75, 0.4, 0, 1.3], cubicle: [0.95, 0.5, 0, 1.4], officechair: [0.32, 0.32, 0, 1.1], plant: [0.35, 0.35, 0, 1.3], screen: [0.85, 0.25, 0, 1.75],
   reception: [1.35, 0.45, 0, 1.15], dispenser: [0.2, 0.2, 0, 1.35], meetingtable: [2.15, 0.75, 0, 0.8],
   bossdesk: [1.1, 0.5, 0, 1.2], bookshelf: [0.9, 0.22, 0, 2.1], sofa: [1.05, 0.45, 0, 0.9], counter: [1.3, 0.35, 0, 1.4], fridge: [0.38, 0.35, 0, 1.8],
-  bed: [0.9, 1.05, 0, 0.75], wardrobe: [0.65, 0.3, 0, 2], fan: [0.25, 0.25, 0, 1.3], guardpost: [0.95, 0.95, 0, 2.6]
+  bed: [0.9, 1.05, 0, 0.75], wardrobe: [0.65, 0.3, 0, 2], fan: [0.25, 0.25, 0, 1.3], guardpost: [0.95, 0.95, 0, 2.6],
+  truck: [1.15, 3.1, 0, 3.2], pickup: [1, 2.45, 0, 1.76], ambulance: [1.05, 2.8, 0, 2.5], excavator: [3.45, 1.3, 0, 4.2], log: [1.65, 0.3, 0, 0.6],
+  mudflow: [2.6, 3.4, 0, 2.1],
+  // Both are in the air (their bottoms are above head height), so nobody is pushed out from under them.
+  kite: [1.75, 0.1, 1.7, 3.8], bird: [0.42, 0.2, 1.85, 2.5],
+  priceboard: [1.15, 0.12, 0, 2.7], moneysack: [0.65, 0.55, 0, 1.6], piggybank: [0.85, 0.5, 0, 1.3], cashpile: [1.1, 0.5, 0, 2.05], chartbar: [0.65, 0.65, 0, 4.85]
 }
 
 /** A person the user designs in the Idea step: the look the engine draws, and who they are in the story for the model. */
@@ -825,6 +886,10 @@ export function propChangeAt(shot: Pick<CartoonShot, 'changes'>, target: string,
 /** Turns untrusted JSON into a plan the engine can always draw. Throws only when nothing usable came back. */
 /** Places where things rightly hang in mid-water or mid-air. */
 const NO_GROUND: readonly CartoonSetting[] = ['ocean', 'underwater', 'deck', 'space']
+/** Walls of the indoor places, as the planner is told them: farthest x on both sides, back z, front z (99 where there is none). */
+const WALLS: Partial<Record<CartoonSetting, [number, number, number]>> = {
+  room: [8, -8, 8], office: [9, -10, 7], bossroom: [7, -8, 5], pantry: [6, -6, 5], bedroom: [4.5, -5, 4], meeting: [6, -7, 99], lobby: [99, -11, 99]
+}
 
 /**
  * Nothing hovers: models lift props with y as if it were "height of the interesting part" (a sign at eye level, a box
@@ -836,6 +901,7 @@ const NO_GROUND: readonly CartoonSetting[] = ['ocean', 'underwater', 'deck', 'sp
 function settleProps(sets: CartoonSet[], shots: CartoonShot[]): void {
   for (const set of sets) {
     if (NO_GROUND.includes(set.setting)) continue
+    const walls = WALLS[set.setting]
     const own = shots.filter((s) => s.set === set.id)
     const animated = new Set(own.flatMap((s) => (s.changes ?? []).map((c) => c.target)))
     const people = own.flatMap((s) => s.actors.flatMap((a) => [[a.x, a.z], [a.toX, a.toZ]]))
@@ -844,8 +910,11 @@ function settleProps(sets: CartoonSet[], shots: CartoonShot[]): void {
       if (lift <= 0.05 || isDetailedVessel(prop.kind) || animated.has(prop.id)) continue
       const box = cartoonPropBox(prop), bottom = lift + box.y0 * prop.scale
       if (bottom <= 0.2) continue
-      if (prop.kind === 'custom' && (bottom > 2.6 || people.some(([x, z]) => Math.hypot(x - prop.x, z - prop.z) < 0.8))) continue
-      let carried = false, below = 0
+      const held = prop.kind === 'custom' && (bottom > 2.6 || people.some(([x, z]) => Math.hypot(x - prop.x, z - prop.z) < 0.8))
+      // A picture, a clock or a shelf against a wall of the room hangs on it.
+      if (prop.kind === 'custom' && walls && (Math.abs(prop.x) > walls[0] - 0.7 || prop.z < walls[1] + 0.7 || prop.z > walls[2] - 0.7)) continue
+      let below = 0, rest = 0
+      const tops: number[] = []
       for (const other of set.props) {
         if (other === prop) continue
         const b = cartoonPropBox(other), yaw = (other.yaw * Math.PI) / 180, c = Math.cos(yaw), s = Math.sin(yaw)
@@ -854,16 +923,80 @@ function settleProps(sets: CartoonSet[], shots: CartoonShot[]): void {
         const lx = dx * c - dz * s - b.cx * other.scale, lz = dx * s + dz * c - b.cz * other.scale
         if (Math.abs(lx) > b.hx * other.scale + 0.45 || Math.abs(lz) > b.hz * other.scale + 0.45) continue
         const top = (other.y ?? 0) + b.y1 * other.scale
+        // Standing right over a surface with a finger of air between them: it rests there, whatever taller thing (a
+        // chair back beside the table) stands near enough to count as a carrier.
+        if (Math.abs(lx) <= b.hx * other.scale && Math.abs(lz) <= b.hz * other.scale && top < bottom - 0.02 && top >= bottom - 0.3) rest = Math.max(rest, top)
         if (top < bottom - 0.3) { below = Math.max(below, top); continue }
         // A custom shape may hang on anything taller (a clock on a wall). A sign has its own post, so it is carried only
         // when the post is planted in the thing (a board on top of a gate) and not when a wall rises past its board;
         // furniture and boxes must rest on the top itself.
         const reach = prop.kind === 'custom' ? Infinity : prop.kind === 'sign' || prop.kind === 'banner' ? lift + 1.75 * prop.scale : bottom + 0.6
-        if (top <= reach) { carried = true; break }
+        if (top <= reach) tops.push(top)
       }
+      const post = prop.kind === 'sign' || prop.kind === 'banner'
       // A post-sign goes back to the ground rather than onto a chair or a fence below it.
-      if (!carried) prop.y = prop.kind === 'sign' || prop.kind === 'banner' ? 0 : Math.max(0, below - box.y0 * prop.scale)
+      // Held up by the person beside it or high in the sky, unless something stands right under it within arm's reach:
+      // the top parcel of a stack is on the stack, not in a hand.
+      if (rest > 0 && !post) { prop.y = rest - box.y0 * prop.scale; continue }
+      if (!tops.length && held && !(below > 0 && bottom - below <= 0.8)) continue
+      if (!tops.length) prop.y = post ? 0 : Math.max(0, below - box.y0 * prop.scale)
+      // Carried, but with a finger of air under it (a teapot 7 cm over the table, a board 26 cm over a roof): it comes
+      // down onto the highest thing below it. Something taller beside it means it hangs there, and stays.
+      else if (Math.max(...tops) < bottom - 0.02) prop.y = Math.max(...tops) - box.y0 * prop.scale
     }
+  }
+}
+
+/** Things people sit on: seat height and how far in front of the prop's middle the sitter's card stands, in metres at scale 1. */
+const SEATS: Partial<Record<CartoonPropKind, [number, number]>> = { chair: [0.5, 0.3], officechair: [0.5, 0.3], bench: [0.46, 0.26], sofa: [0.45, 0.3] }
+
+/**
+ * Whoever sits near a chair sits on it. Models put a sitting person about 0.7 m in front of the chair they mean (the
+ * reader also keeps people out of a prop's footprint), so the chair stood empty behind someone sitting on the ground.
+ * The sitter moves to the front edge of the nearest free seat within 1.4 m, on the side the seat faces, and gets its
+ * height; the engine then draws them on it with their feet on the ground. The card stands at the front edge so the
+ * seat never cuts across the body. Derived on every read, so old plans gain it too.
+ */
+function seatActors(sets: CartoonSet[], shots: CartoonShot[]): void {
+  for (const shot of shots) {
+    const seats = sets.find((s) => s.id === shot.set)?.props.filter((p) => SEATS[p.kind] && (p.y ?? 0) < 0.2) ?? []
+    const taken = new Set<string>()
+    for (const actor of shot.actors) {
+      delete actor.seat
+      if (actor.mode !== 'sit' || Math.hypot(actor.toX - actor.x, actor.toZ - actor.z) > 0.3) continue
+      let best: { x: number; z: number; d: number; key: string; height: number } | null = null
+      for (const seat of seats) {
+        const [height, front] = SEATS[seat.kind]!, yaw = (seat.yaw * Math.PI) / 180, c = Math.cos(yaw), s = Math.sin(yaw)
+        const dx = actor.x - seat.x, dz = actor.z - seat.z
+        // Along a bench or sofa the sitter keeps their place; a chair has one place.
+        const room = Math.max(0, cartoonPropBox(seat).hx - 0.35)
+        const lx = Math.max(-room, Math.min(room, (dx * c - dz * s) / seat.scale))
+        const x = seat.x + (lx * c + front * s) * seat.scale, z = seat.z + (-lx * s + front * c) * seat.scale
+        const key = `${seat.id}:${Math.round(lx / 0.6)}`, d = Math.hypot(actor.x - x, actor.z - z)
+        if (d <= 1.4 && !taken.has(key) && (!best || d < best.d)) best = { x, z, d, key, height: height * seat.scale }
+      }
+      if (!best) continue
+      taken.add(best.key)
+      actor.x = actor.toX = best.x
+      actor.z = actor.toZ = best.z
+      actor.seat = best.height
+    }
+  }
+}
+
+/**
+ * A kite flies over the people standing with its flyer, not away from them. Planners put its base on the flyer's outer
+ * side and left it flying outward, so a narrow vertical frame had to grow until everyone in it was small, or cut the
+ * kite at its edge. Whoever stands within 0.6 m of the base is the flyer; the others decide the side.
+ */
+function aimKites(sets: CartoonSet[], shots: CartoonShot[]): void {
+  for (const set of sets) for (const prop of set.props) {
+    if (prop.kind !== 'kite') continue
+    const others = shots.filter((s) => s.set === set.id).flatMap((s) => s.actors)
+      .filter((a) => a.role !== 'background').map((a) => a.x - prop.x).filter((d) => Math.abs(d) > 0.6 && Math.abs(d) < 3.5)
+    if (!others.length) continue
+    const mean = others.reduce((n, d) => n + d, 0) / others.length
+    if (Math.abs(mean) > 0.2) prop.yaw = mean < 0 ? 180 : 0
   }
 }
 
@@ -886,6 +1019,8 @@ export function readCartoonPlan(value: unknown, duration: number): CartoonPlan {
   const shots = readShots(raw.shots, seconds, sets, cast)
   if (!shots.length) throw new Error('AI belum menyusun shot untuk adegan ini. Coba lagi.')
   settleProps(sets, shots)
+  seatActors(sets, shots)
+  aimKites(sets, shots)
   return { ...(raw.style === 'flat' ? { style: 'flat' as const } : {}), title: text(raw.title, 160) || 'Motion kartun 3D', duration: seconds, cast, sets, shots }
 }
 
@@ -1005,8 +1140,11 @@ export function flatDirection(plan: CartoonPlan): CartoonPlan {
   }
 }
 
-/** Props the flat painter draws; anything else in a flat plan is left out of the picture. */
-export const CARTOON_FLAT_PROPS = ['motorbike', 'bicycle', 'car', 'table', 'desk', 'chair', 'officechair', 'bench', 'tree', 'palm', 'bush', 'plant', 'sign', 'banner', 'stall', 'foodcart', 'crate', 'lamp', 'house', 'fence', 'rock', 'bed', 'sofa', 'bookshelf', 'screen', 'dispenser'] as const
+/**
+ * Props the flat painter has a hand-painted drawing for. Every other kind, and every custom prop, is painted flat from
+ * its parts: leaving those out of the picture dropped exactly the objects a narration was about (a kite, its spool).
+ */
+export const CARTOON_FLAT_PROPS = ['motorbike', 'bicycle', 'car', 'table', 'desk', 'chair', 'officechair', 'bench', 'tree', 'palm', 'bush', 'plant', 'sign', 'banner', 'stall', 'foodcart', 'crate', 'lamp', 'house', 'fence', 'rock', 'bed', 'sofa', 'bookshelf', 'screen', 'dispenser', 'kite', 'bird'] as const
 
 /**
  * Direction for the flat 2D look, modelled on flat explainer-story shorts: a side-on stage with painted places, big
@@ -1017,7 +1155,8 @@ export const CARTOON_FLAT_RULES = [
   'Staging: everyone stands on one ground line. x is left (-) to right (+), from -4 to 4; z is depth from -1.5 (back) to 1 (front, slightly bigger). Two people talking stand 1.6 to 2.6 m apart and face each other (facing 90 is toward +x, -90 toward -x); a walker goes left or right with toX. The lead is the subject of most shots.',
   'Every place is alive: sets can carry dressing (flags, lanterns, palms, banana, poles, motorbikes, bicycles, benches, pots, stalls, carts) that the painter draws swaying and lit, and weather (cloudy, mist, rain, storm with lightning) that greys the sky; use them when the narration sets a mood (a festival gets flags and lanterns, a sad turn gets cloud or rain).',
   'Places are painted backdrops: countryside is rice fields under mountains (a farmer, a village story), village and town a lane of houses with palm trees and a road, market stalls, city towers, room or bedroom a dark room with a hanging lamp, office a light office wall, seaside, forest. Keep the same set for a run of shots and change place only when the story moves.',
-  `Props are few, because the place is painted: only ${CARTOON_FLAT_PROPS.join(', ')}; put them on the ground line beside people (a motorbike the story is about, a table, a sign with a short word).`,
+  `Props: the place itself is painted, so add only the things the narration talks about, and always add those. Hand-painted kinds: ${CARTOON_FLAT_PROPS.join(', ')}. Every other built-in kind and every custom prop is painted flat from its parts, seen from the front: build a custom prop as a front silhouette of 2 to 8 parts, each at least 0.2 m big, laid out with x (across) and y (up), since depth hardly shows. Put a prop on the ground line next to the person who uses it, within 1.2 m of them and never at the same x, so both are in one picture (a motorbike the story is about, a table, a sign with a short word, the kite a child flies).`,
+  'When frame is vertical the picture is narrow: two people in one shot stand 1 to 1.4 m apart, and a shot about something two people do together is framed full with subject empty so both of them and the thing are in it. The camera keeps in frame what a shot\'s people point at, look at or handle and what changes in it, so name those targets.',
   'backdrop switches a shot to a plain stage: spotlight (black stage with one cone of light on the subject: a decision, a wish, a big number, a time jump), board (a green chalkboard for counting, money, plans and charts: the lead stands small at one side and cards fill the board), paper (a plain warm page for sticky notes and comparisons). Use scene for everything else. About one shot in four uses one of these.',
   'Rhythm: one idea per shot, shots of 2 to 4 seconds following the narration line by line; transitions cut (most shots), glide into a new place (a short sideways slide), whip (a fast blurred swipe, for "besok paginya" or a sudden change) or fade (time passes). A new line of narration does not need a new place: stay in the same place and change the action (someone turns, points, the light changes) while the place still helps the story; change place only when the story moves. Camera pattern per shot: hold a moment, one move on the word that matters, hold. Closeups fill most of the frame with the face; never two wide shots in a row. Faces are simple and readable: smile, grin, smug, worried, sad, shock once on the twist, dazed when confused, relief at the end.',
   CARTOON_CARD_RULES

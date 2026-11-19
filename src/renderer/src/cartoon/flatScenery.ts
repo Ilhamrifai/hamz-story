@@ -1,4 +1,4 @@
-import type { CartoonLight, CartoonProp, CartoonSetting } from '@shared/cartoon'
+import { CARTOON_BIRD_Y, CARTOON_FLAT_PROPS, type CartoonLight, type CartoonProp, type CartoonSetting } from '@shared/cartoon'
 import type { CartoonBackdrop } from '@shared/cartoonCards'
 
 type G = CanvasRenderingContext2D
@@ -532,11 +532,53 @@ export function nightVeil(g: G, v: FlatView, setting: CartoonSetting, backdrop: 
   g.fillRect(0, 0, v.w, v.h)
 }
 
+/** Kinds paintFlatProp has a drawing for; every other prop is painted from its parts by paintFlatParts. */
+const PAINTED = new Set<string>([...CARTOON_FLAT_PROPS, 'bossdesk', 'hedge', 'barrel', 'pine'])
+export const isFlatPainted = (kind: string): boolean => PAINTED.has(kind)
+
+/** A part of a prop as the 3D engine builds it: centre, size and a lean around the axis that points at the viewer. */
+export interface FlatPart { shape: string; x: number; y: number; z: number; w: number; h: number; d: number; color: string; tilt: number }
+
 /**
- * A flat prop standing on the ground at screen (x, y), `s` pixels per metre. Shapes follow the reference's vector
- * style: flat fills, thin dark outline, a lighter face. Kinds the flat painter does not know are skipped.
+ * A prop built from parts (a custom prop from the planner, a built-in kit with no flat drawing), painted as its front
+ * view: a box becomes a rectangle, a cylinder a rounded bar, a cone a triangle, a sphere an oval, far parts first.
+ * `yaw` (degrees) turns the prop around the vertical axis before it is flattened. Without this the flat look silently
+ * left out every custom prop, which were exactly the objects a narration was about.
  */
-export function paintFlatProp(g: G, prop: CartoonProp, x: number, y: number, s: number): void {
+export function paintFlatParts(g: G, parts: readonly FlatPart[], yaw: number, x: number, y: number, s: number): void {
+  const a = (yaw * Math.PI) / 180, c = Math.cos(a), sn = Math.sin(a)
+  const ink = Math.max(1.5, s * 0.03)
+  g.strokeStyle = INK
+  g.lineJoin = g.lineCap = 'round'
+  const placed = parts.filter((p) => p.shape !== 'vesselHull')
+    .map((p, i) => ({ p, i, across: p.x * c + p.z * sn, depth: -p.x * sn + p.z * c, wide: Math.abs(p.w * c) + Math.abs(p.d * sn) }))
+    .sort((m, n) => m.depth - n.depth || m.i - n.i)
+  for (const { p, across, wide } of placed) {
+    const w = wide * s, h = p.h * s
+    if (w < 1 && h < 1) continue
+    g.save()
+    g.translate(x + across * s, y - p.y * s)
+    // The lean is in the picture plane seen from the front, mirrored from behind, and hardly shows side-on.
+    g.rotate(((-p.tilt * Math.PI) / 180) * c)
+    g.fillStyle = p.color || '#b9a58c'
+    // A string or a thin rod keeps a hairline of ink, or the outline would swallow its colour.
+    g.lineWidth = Math.min(ink, Math.max(1, Math.min(w, h) * 0.3))
+    g.beginPath()
+    if (p.shape === 'sphere' || p.shape === 'ring') g.ellipse(0, 0, w / 2, h / 2, 0, 0, Math.PI * 2)
+    else if (p.shape === 'cone') { g.moveTo(-w / 2, h / 2); g.lineTo(0, -h / 2); g.lineTo(w / 2, h / 2); g.closePath() }
+    else g.roundRect(-w / 2, -h / 2, w, h, Math.min(w, h) * (p.shape === 'cylinder' ? 0.3 : 0.06))
+    g.fill()
+    g.stroke()
+    g.restore()
+  }
+}
+
+/**
+ * A flat prop standing on the ground at screen (x, y), `s` pixels per metre, at scene time `t` (for the few that move).
+ * Shapes follow the reference's vector style: flat fills, thin dark outline, a lighter face. Call it only for kinds
+ * isFlatPainted knows; the rest go through paintFlatParts.
+ */
+export function paintFlatProp(g: G, prop: CartoonProp, x: number, y: number, s: number, t = 0): void {
   const fill = prop.color || ''
   g.lineWidth = Math.max(1.5, s * 0.035)
   g.strokeStyle = INK
@@ -578,7 +620,27 @@ export function paintFlatProp(g: G, prop: CartoonProp, x: number, y: number, s: 
     case 'bench':
       box(-1, 0.42, 2, 0.1, fill || '#a8774f'); box(-0.9, 0, 0.08, 0.42, '#7a5234'); box(0.82, 0, 0.08, 0.42, '#7a5234')
       return
-    case 'tree': tree(g, x, y, s * prop.scale); return
+    case 'bird': {
+      // Flying beside the people with its beak toward +x (yaw 180 turns it round), wings beating.
+      const flap = Math.sin(t * 11), by = y - (CARTOON_BIRD_Y + Math.sin(t * 2.1) * 0.05) * s
+      g.save()
+      g.translate(x, by)
+      g.scale(Math.cos((prop.yaw * Math.PI) / 180) < 0 ? -1 : 1, 1)
+      const body = fill || '#5b4a3f'
+      g.fillStyle = body
+      g.beginPath(); g.moveTo(-0.2 * s, -0.02 * s); g.lineTo(-0.48 * s, -0.1 * s); g.lineTo(-0.46 * s, 0.06 * s); g.closePath(); g.fill(); g.stroke()
+      g.beginPath(); g.ellipse(0, 0, 0.26 * s, 0.17 * s, 0, 0, Math.PI * 2); g.fill(); g.stroke()
+      g.beginPath(); g.arc(0.27 * s, -0.13 * s, 0.125 * s, 0, Math.PI * 2); g.fill(); g.stroke()
+      g.fillStyle = '#e8a33d'
+      g.beginPath(); g.moveTo(0.38 * s, -0.17 * s); g.lineTo(0.53 * s, -0.12 * s); g.lineTo(0.38 * s, -0.07 * s); g.closePath(); g.fill(); g.stroke()
+      g.fillStyle = '#17130f'
+      g.beginPath(); g.arc(0.3 * s, -0.16 * s, 0.022 * s, 0, Math.PI * 2); g.fill()
+      g.fillStyle = '#3f332b'
+      g.beginPath(); g.moveTo(-0.14 * s, -0.04 * s); g.lineTo(-0.2 * s, (-0.1 - 0.3 * flap) * s); g.lineTo(0.12 * s, -0.05 * s); g.closePath(); g.fill(); g.stroke()
+      g.restore()
+      return
+    }
+    case 'tree': case 'pine': tree(g, x, y, s * prop.scale, prop.kind === 'pine' ? '#3f7d4a' : undefined); return
     case 'palm': palm(g, x, y, s * 0.9); return
     case 'bush': case 'hedge': {
       g.fillStyle = fill || '#5fa04e'; g.beginPath()

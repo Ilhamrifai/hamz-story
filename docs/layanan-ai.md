@@ -30,6 +30,7 @@ Pengguna memasukkan kuncinya sendiri di **Pengaturan › Layanan AI dan kunci**.
 | `elevenlabs` | TTS |
 | `openai-image` | opsional: kunci endpoint gambar OpenAI-compatible (`settings.imageBaseUrl`, model `settings.imageApiModel`), dipakai kalau `settings.imageProvider = 'openai'`. Seperti `custom`, dianggap terpasang dari URL-nya; kuncinya boleh kosong untuk server lokal (9router) |
 | `openrouter`, `groq`, `custom` | LLM lewat API kompatibel OpenAI |
+| `upload-post` | opsional: unggah klip Clipper ke TikTok, Instagram Reels, YouTube Shorts, dan Facebook Reels lewat app.upload-post.com |
 
 ## LLM (`services/llm.ts`, `services/gemini.ts`)
 
@@ -348,3 +349,33 @@ dan tersangka hasil ukur FFmpeg (`findPops`, `findStills`). Jawaban dibaca `read
 penilaian gagal, nilai dibatasi 0 sampai 10, dan perbaikan dengan rentang waktu rusak dibuang. Hasilnya disimpan di
 `meta.critique` video itu. Lulus berarti empat kriteria pertama minimal 7 dan rata-rata minimal 8, seperti rubrik make-short.
 Kritikus tidak pernah berjalan otomatis, karena memakai kuota.
+
+## Upload-Post (`services/uploadPost.ts`)
+
+Dipakai hanya oleh Clipper untuk menerbitkan klip (lihat [clipper.md](clipper.md#upload-post)). Semua permintaan ke
+`https://api.upload-post.com` dengan header `Authorization: Apikey <kunci>`:
+
+| Permintaan | Untuk |
+|---|---|
+| `GET /api/uploadposts/me` | tes kunci (tanpa mengunggah) |
+| `GET /api/uploadposts/users` | daftar profil dan jejaring yang terhubung |
+| `POST /api/upload` (multipart) | mengirim video: `user`, `platform[]`, `title`, `description`, `async_upload=true`, `request_id`, dan judul per jejaring |
+| `GET /api/uploadposts/status?request_id=` | hasil per jejaring, ditanya tiap 10 detik |
+
+Pesan error memakai kalimat dari API (`message` atau `error`), tidak pernah isi permintaan atau kuncinya. Batas paket
+gratis (10 unggahan per bulan, tanpa TikTok) disebut di Pengaturan dan di panel Terbitkan. `STUDIO_UPLOAD_POST_URL`
+mengganti alamatnya dengan server tiruan saat menguji (hanya mode pengembangan).
+
+## Deteksi wajah lokal (`services/faceDetect.ts`)
+
+*Kamera mengikuti wajah* di Clipper memakai YuNet (`face_detection_yunet_2023mar.onnx`, OpenCV Zoo, lisensi MIT, 232.589 byte)
+lewat ONNX Runtime di prosesor. Model diunduh dari `github.com/opencv/opencv_zoo` saat pertama dipakai ke
+`<data>/models/face-yunet.onnx`; file yang SHA-256-nya bukan `8f2383e4…2fa4` ditolak. Tidak ada frame yang dikirim ke
+layanan mana pun: deteksinya berjalan di komputer pengguna.
+
+## yt-dlp (`services/ytdlp.ts`)
+
+Pengunduh video dari link untuk Clipper. Tidak dibundel dan tidak butuh kunci: pengguna memasangnya dari halaman Clipper,
+aplikasi mengunduh rilis terbaru dari `github.com/yt-dlp/yt-dlp` ke `<data>/tools/yt-dlp/` dan menolak file yang
+SHA-256-nya tidak cocok dengan `SHA2-256SUMS` rilis itu. yt-dlp memakai FFmpeg milik aplikasi untuk menggabungkan gambar
+dan suara. Lisensinya Unlicense.

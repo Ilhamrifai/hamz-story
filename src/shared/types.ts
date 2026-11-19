@@ -5,6 +5,7 @@ import type { VoiceFxId } from './voiceFx'
 import type { VoiceStyleId } from './speech'
 import type { AudioReference } from './audioReference'
 import type { GameplaySettings } from './gameplay'
+import type { ClipperSettings } from './clipper'
 import type { StoryPreset } from './cinematic'
 import type { CartoonRoster } from './cartoon'
 import type { CartoonReference } from './cartoonReferences'
@@ -22,8 +23,9 @@ export type VideoProvider = 'higgsfield' | 'gflow'
 /**
  * 'gemini-tts' is an optional second Gemini key for narration only; without it narration uses 'gemini'.
  * 'openai-image' is the (optional) key of the OpenAI-compatible image endpoint, e.g. a local 9router.
+ * 'upload-post' is the key of app.upload-post.com, which posts finished clips to TikTok, Reels and Shorts.
  */
-export type ApiProvider = 'higgsfield' | 'gemini' | 'gemini-tts' | 'elevenlabs' | 'anthropic' | 'openrouter' | 'groq' | 'custom' | 'openai-image'
+export type ApiProvider = 'higgsfield' | 'gemini' | 'gemini-tts' | 'elevenlabs' | 'anthropic' | 'openrouter' | 'groq' | 'custom' | 'openai-image' | 'upload-post'
 /** Where a live model list comes from: an LLM provider, a TTS catalog, or the OpenAI-compatible image endpoint. */
 export type ModelSource = LlmProvider | 'gemini-tts' | 'elevenlabs' | 'openai-image'
 export type MotionType = 'camera' | 'video'
@@ -160,6 +162,8 @@ export interface EditorSettings {
   geo?: { segmentSec: number }
   /** Present only for Roblox Story projects: a long gameplay recording plays behind the narration (shared/gameplay.ts). */
   gameplay?: GameplaySettings
+  /** Present only for Clipper projects: one long source video cut into vertical shorts (shared/clipper.ts). */
+  clipper?: ClipperSettings
   /** Present only for Hikmah hadis projects: the hadith (shared/hadith.ts) the script quotes and the video's card shows. */
   hikmah?: {
     hadithId: string
@@ -246,6 +250,8 @@ export interface EditorSettings {
   creativeVisuals?: boolean
   /** Motion kartun renders at 60 frames per second (smoother motion, twice the render time); unset is 30. */
   cartoonFps?: 60
+  /** Code animations (Hikmah, explainer, editorial) render at 60 frames per second (twice the render time); unset is 30. */
+  animationFps?: 60
 }
 
 export interface MusicPrompt {
@@ -545,6 +551,8 @@ export interface AssetMeta {
   words?: WordTiming[]
   estimatedTimings?: boolean
   voice?: string
+  /** On a narration voice: where its punchlines sit, in seconds of the file (shared/punchline.ts). A narrator effect leaves these stretches as they are. */
+  punchSpans?: { from: number; to: number }[]
   /** On a motion video: the sounds of its events, relative to the file. */
   motionSounds?: MotionSoundCue[]
   /** On a motion video: the latest independent critique (shared/critic.ts). */
@@ -594,8 +602,11 @@ export interface Asset {
   createdAt: number
 }
 
-/** "narration" voices several scenes in one take and cuts it per scene. */
-export type JobKind = 'story' | 'image' | 'sheet' | 'video' | 'tts' | 'narration' | 'align' | 'export'
+/**
+ * "narration" voices several scenes in one take and cuts it per scene. "clipper" is a Clipper project's long work; its
+ * provider says which: "import" (download or copy, then transcribe), "transcribe", "render" or "upload".
+ */
+export type JobKind = 'story' | 'image' | 'sheet' | 'video' | 'tts' | 'narration' | 'align' | 'export' | 'clipper'
 export type JobStatus = 'queued' | 'running' | 'done' | 'failed' | 'canceled'
 
 export interface Job {
@@ -603,7 +614,10 @@ export interface Job {
   projectId: string
   clipId: string | null
   characterId: string | null
-  /** The extra clip picture (ClipShot id) an image job draws; null for the clip's own picture. */
+  /**
+   * The extra clip picture (ClipShot id) an image job draws; null for the clip's own picture. A Clipper render or
+   * upload job keeps the id of its moment here.
+   */
   shotId: string | null
   kind: JobKind
   provider: string
@@ -653,6 +667,8 @@ export interface NewProjectInput {
   geo?: boolean
   /** Start a Roblox Story project: narration and captions over a gameplay recording. */
   gameplay?: boolean
+  /** Start a Clipper project: a long video cut into vertical shorts. `synopsis` may hold the video's link. */
+  clipper?: boolean
   /** Start a Hikmah hadis project on this hadith id (shared/hadith.ts). */
   hikmah?: string
   /** Visual look for that Hikmah project (HIKMAH_LOOKS id); unknown ids fall back to the default look. */
@@ -785,6 +801,9 @@ export interface AppSettings {
   channelPresets: ChannelPreset[]
   /** Saved Motion kartun 3D rosters (places and people), reused across projects from the Idea step. */
   cartoonRosters: CartoonRosterEntry[]
+  /** Upload-Post: the profile (its "username") clips are posted from, and the networks ticked last time. */
+  uploadPostUser: string
+  uploadPostPlatforms: string[]
 }
 
 /** A named roster in the library. */
@@ -821,7 +840,7 @@ export interface WhisperStatus {
 export interface TaskProgress {
   projectId: string
   /** Batched script/visual plans and local thumbnail cutout progress. */
-  task: 'script' | 'visuals' | 'pictures' | 'thumbnailCutout' | 'research' | 'videoReference' | 'animationPlan' | 'cartoonRefine'
+  task: 'script' | 'visuals' | 'pictures' | 'thumbnailCutout' | 'research' | 'videoReference' | 'animationPlan' | 'cartoonRefine' | 'clipper'
   clipId?: string
   shotId?: string | null
   message?: string

@@ -1,7 +1,7 @@
 import { GoogleGenAI, ThinkingLevel } from '@google/genai'
 import { GEMINI_LIBRARY_VOICES, GEMINI_VOICES, geminiVoiceName, geminiVoiceTone } from '@shared/models'
 import { VOICE_STYLES } from '@shared/speech'
-import { PUNCH_STYLE, stripPunchTags, type DuoTurn } from '@shared/punchline'
+import { PUNCH_STYLE, stripPunchTags, wordByWord, type DuoTurn } from '@shared/punchline'
 import type { KeyTestResult, ModelOption, VoiceOption } from '@shared/types'
 import { getSecret, requireSecret } from '../secrets'
 import { getSettings, readCache, writeCache } from '../settings'
@@ -298,7 +298,7 @@ export async function speakDuo(turns: DuoTurn[], voice: string, punchVoice: stri
   try {
     const res = await client(keyFor('tts')).models.generateContent({
       model: getSettings().geminiTtsModel,
-      contents: [{ role: 'user', parts: turns.map((t) => ({ text: t.text, speechMetadata: { speaker: t.punch ? PUNCHLINE : NARRATOR, style: t.punch ? PUNCH_STYLE : style } })) }],
+      contents: [{ role: 'user', parts: turns.map((t) => ({ text: t.punch ? wordByWord(t.text) : t.text, speechMetadata: { speaker: t.punch ? PUNCHLINE : NARRATOR, style: t.punch ? PUNCH_STYLE : style } })) }],
       config: {
         abortSignal: signal,
         responseModalities: ['AUDIO'],

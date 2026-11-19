@@ -1,0 +1,182 @@
+{
+ "duration": 81.809,
+ "cues": [
+  {
+   "t": 0.25,
+   "type": "plop",
+   "gain": 0.5
+  },
+  {
+   "t": 1.58,
+   "type": "ripple",
+   "gain": 0.6
+  },
+  {
+   "t": 3.388,
+   "type": "whoosh",
+   "gain": 0.6
+  },
+  {
+   "t": 5.96,
+   "type": "chime",
+   "gain": 0.5
+  },
+  {
+   "t": 11.816,
+   "type": "chime"
+  },
+  {
+   "t": 12.649,
+   "type": "whoosh",
+   "gain": 0.5
+  },
+  {
+   "t": 13.868,
+   "type": "chime"
+  },
+  {
+   "t": 14.488,
+   "type": "whoosh",
+   "gain": 0.5
+  },
+  {
+   "t": 18.853,
+   "type": "shimmer"
+  },
+  {
+   "t": 24.371,
+   "type": "chime"
+  },
+  {
+   "t": 25.038,
+   "type": "whoosh",
+   "gain": 0.5
+  },
+  {
+   "t": 29.178,
+   "type": "chime"
+  },
+  {
+   "t": 29.82,
+   "type": "whoosh",
+   "gain": 0.45
+  },
+  {
+   "t": 32.417,
+   "type": "whoosh",
+   "gain": 0.5
+  },
+  {
+   "t": 33.635,
+   "type": "chime"
+  },
+  {
+   "t": 36.672,
+   "type": "shimmer"
+  },
+  {
+   "t": 39.151,
+   "type": "whoosh",
+   "gain": 0.4
+  },
+  {
+   "t": 39.493,
+   "type": "thump"
+  },
+  {
+   "t": 40.367,
+   "type": "thump"
+  },
+  {
+   "t": 41.445,
+   "type": "thump"
+  },
+  {
+   "t": 42.756,
+   "type": "thump"
+  },
+  {
+   "t": 43.437,
+   "type": "whoosh",
+   "gain": 0.4
+  },
+  {
+   "t": 45.153,
+   "type": "chime"
+  },
+  {
+   "t": 46.73,
+   "type": "chime",
+   "gain": 0.8
+  },
+  {
+   "t": 48.452,
+   "type": "whoosh",
+   "gain": 0.4
+  },
+  {
+   "t": 49.239,
+   "type": "chime"
+  },
+  {
+   "t": 51.284,
+   "type": "flap",
+   "dur": 1.6
+  },
+  {
+   "t": 56.753,
+   "type": "swish"
+  },
+  {
+   "t": 57.495,
+   "type": "whoosh",
+   "gain": 0.4
+  },
+  {
+   "t": 59.318,
+   "type": "chime"
+  },
+  {
+   "t": 60.162,
+   "type": "page"
+  },
+  {
+   "t": 66.94,
+   "type": "plop",
+   "gain": 0.6
+  },
+  {
+   "t": 67.841,
+   "type": "page"
+  },
+  {
+   "t": 68.209,
+   "type": "tick"
+  },
+  {
+   "t": 69.683,
+   "type": "tick"
+  },
+  {
+   "t": 71.382,
+   "type": "tick"
+  },
+  {
+   "t": 72.689,
+   "type": "tick"
+  },
+  {
+   "t": 73.136,
+   "type": "chime"
+  },
+  {
+   "t": 79.9,
+   "type": "plop",
+   "gain": 1
+  },
+  {
+   "t": 79.95,
+   "type": "splash"
+  }
+ ]
+}

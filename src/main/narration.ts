@@ -7,7 +7,7 @@ import { WHISPER_TIMING, captionNeedsSync, estimateWordTimings } from '@shared/c
 import { narrationChange, retextWords } from '@shared/narrationSync'
 import { estimateNarrationMs, minVoicedClipMs } from '@shared/script'
 import { spokenWords, stripVoiceTags, voicePaceOf, voiceStyleOf } from '@shared/speech'
-import { duoTurns, hasPunchline, punchlineFlags, punchlineSpans, PUNCH_DEFAULT_VOICE, PUNCH_FILTER, PUNCH_SAMPLE_RATE, stretchWords, tapeSlow } from '@shared/punchline'
+import { audibleParts, bassDrop, duoTurns, hasPunchline, lineLayout, pitchTrack, planSpans, planWords, punchlineFlags, punchPlan, PUNCH_DEFAULT_VOICE, PUNCH_MIX_FILTER, PUNCH_RING_SEC, PUNCH_SAMPLE_RATE, PUNCH_VOICE_FILTER, tapeSlow, type Span } from '@shared/punchline'
 import type { Clip, Job, Project, WordTiming } from '@shared/types'
 import { emit } from './events'
 import { runJob, type TaskCtx } from './jobs'
@@ -48,6 +48,8 @@ export interface Segment {
   words: WordTiming[]
   estimated: boolean
   timedBy?: string
+  /** Where its punchlines sit in the file, once they are baked in (shared planSpans). */
+  punch?: Span[]
 }
 
 function ffmpeg(args: string[], signal: AbortSignal): Promise<string> {
@@ -145,9 +147,10 @@ async function speakTake(p: Project, voice: string, text: string, signal: AbortS
 }
 
 /**
- * Slows the punchline words of one scene like a record winding down, then adds bass and an echo that rings out after
- * the line (PUNCH_FILTER), in the file itself, so the preview and the export play the same sound. The words after each
- * punchline move later by the time it gained.
+ * Rebuilds a scene around its punchlines (shared punchPlan): each line is found in the audio, said word by word with
+ * every word lower than the one before, over a bass drop, with bass and an echo on the voice (shared lineLayout,
+ * bassDrop, PUNCH_VOICE_FILTER). All of it is in the file itself, so the preview and the export play the same sound;
+ * the words move with the sound.
  */
 export async function bakePunchline(s: Segment, tmp: string, signal: AbortSignal): Promise<void> {
   const flags = punchlineFlags(s.clip.narration)
@@ -157,39 +160,91 @@ export async function bakePunchline(s: Segment, tmp: string, signal: AbortSignal
     console.warn('[narration] punchline skipped: word count differs', s.words.length, flags.length)
     return
   }
-  const dur = s.durationMs / 1000
-  const spans = punchlineSpans(s.words, flags, dur)
-  if (!spans.length) return
-  // Each line is slowed in JS (shared tapeSlow) so its pitch glides down smoothly; ffmpeg then adds the bass and echo.
-  const slowed: string[] = []
-  for (const span of spans) {
-    const raw = join(tmp, `punch-${randomUUID()}.f32`)
-    await ffmpeg(['-y', '-ss', span.start.toFixed(4), '-t', (span.end - span.start).toFixed(4), '-i', s.file, '-ac', '1', '-ar', String(PUNCH_SAMPLE_RATE), '-f', 'f32le', raw], signal)
-    const bytes = readFileSync(raw)
-    const line = tapeSlow(new Float32Array(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength)))
-    writeFileSync(raw, Buffer.from(line.buffer, line.byteOffset, line.byteLength))
-    slowed.push(raw)
+  const rate = PUNCH_SAMPLE_RATE
+  const raw = join(tmp, `punch-${randomUUID()}.f32`)
+  await ffmpeg(['-y', '-i', s.file, '-ac', '1', '-ar', String(rate), '-f', 'f32le', raw], signal)
+  const bytes = readFileSync(raw)
+  rmSync(raw, { force: true })
+  const scene = new Float32Array(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength))
+  const plan = punchPlan(s.words, flags, scene.length / rate, audibleParts(scene, rate), pitchTrack(scene, rate))
+  if (!plan) return
+  const save = (x: Float32Array): string => {
+    const file = join(tmp, `punch-${randomUUID()}.f32`)
+    writeFileSync(file, Buffer.from(x.buffer, x.byteOffset, x.byteLength))
+    return file
   }
-  const fmt = `aformat=sample_fmts=fltp:sample_rates=${PUNCH_SAMPLE_RATE}:channel_layouts=mono`
-  const cuts = [0, ...spans.flatMap((x) => [x.start, x.end]), dur]
-  const narrator = cuts.slice(0, -1).map((from, i) => ({ from, to: cuts[i + 1] })).filter((_, i) => i % 2 === 0)
+  // Each word is slowed in JS (shared tapeSlow) so its pitch is exact and seamless; ffmpeg then adds the bass, the echo
+  // and the bass drop, which is a second file so the echo and the voice's own tone shaping stay off it.
+  // A word the voice dragged is played faster at the same pitch first (shared PunchLine.tempo).
+  const quicken = async (x: Float32Array, tempo: number): Promise<Float32Array> => {
+    const from = save(x)
+    const to = join(tmp, `punch-${randomUUID()}.f32`)
+    await ffmpeg(['-y', '-f', 'f32le', '-ar', String(rate), '-ac', '1', '-i', from, '-af', `atempo=${tempo.toFixed(4)}`, '-f', 'f32le', to], signal)
+    const quick = readFileSync(to)
+    rmSync(from, { force: true })
+    rmSync(to, { force: true })
+    return new Float32Array(quick.buffer.slice(quick.byteOffset, quick.byteOffset + quick.byteLength))
+  }
+  const files: { voice: string; bass: string }[] = []
+  for (const line of plan.lines) {
+    const layout = lineLayout(line)
+    const voice = new Float32Array(Math.round(layout.voice * rate))
+    let power = 0
+    let heard = 0
+    for (const [k, kept] of line.units.entries()) {
+      const pieces = kept.map((p) => scene.slice(Math.round(p.from * rate), Math.round(p.to * rate)))
+      const joined = new Float32Array(pieces.reduce((n, x) => n + x.length, 0))
+      let at = 0
+      for (const x of pieces) {
+        // The pieces meet in silence; a 3 ms fade on each edge keeps a breath cut in half from clicking.
+        const fade = Math.min(Math.round(rate * 0.003), x.length >> 1)
+        for (let i = 0; i < fade; i++) {
+          x[i] *= i / fade
+          x[x.length - 1 - i] *= i / fade
+        }
+        joined.set(x, at)
+        at += x.length
+      }
+      const u = layout.units[k]
+      const slow = tapeSlow(line.tempo[k] > 1.02 ? await quicken(joined, line.tempo[k]) : joined, u.st0, u.st1, u.curve)
+      const start = Math.round(u.at * rate)
+      voice.set(slow.subarray(0, Math.max(0, Math.min(slow.length, voice.length - start))), start)
+      for (const v of slow) power += v * v
+      heard += slow.length
+    }
+    // The drop is as loud as the voice it sits under, within sane bounds for a very quiet or very hot take.
+    const level = Math.sqrt(power / Math.max(1, heard))
+    const bass = bassDrop(layout.voice + PUNCH_RING_SEC, layout.bassAt, Math.max(0.1, Math.min(0.4, level * 1.5)), rate)
+    files.push({ voice: save(voice), bass: save(bass) })
+  }
+  const fmt = `aformat=sample_fmts=fltp:sample_rates=${rate}:channel_layouts=mono`
+  // A narrator stretch with no length (a line that opens the scene) has nothing to trim and would stall the concat.
+  const told = plan.narrator.map((x, i) => ({ ...x, i })).filter((x) => x.to - x.from > 0.002)
+  const graph: string[] = []
+  if (told.length) graph.push(`[0:a]aresample=${rate},${fmt},asplit=${told.length}${told.map((x) => `[a${x.i}]`).join('')}`)
+  for (const x of told) graph.push(`[a${x.i}]atrim=start=${x.from.toFixed(4)}:end=${x.to.toFixed(4)},asetpts=PTS-STARTPTS[n${x.i}]`)
   const order: string[] = []
-  const graph: string[] = [`[0:a]aresample=${PUNCH_SAMPLE_RATE},${fmt},asplit=${narrator.length}${narrator.map((_, i) => `[a${i}]`).join('')}`]
-  narrator.forEach((x, i) => {
-    graph.push(`[a${i}]atrim=start=${x.from.toFixed(4)}:end=${Math.max(x.from, x.to).toFixed(4)},asetpts=PTS-STARTPTS[n${i}]`)
-    order.push(`[n${i}]`)
-    if (i < spans.length) {
-      graph.push(`[${i + 1}:a]${fmt},${PUNCH_FILTER}[l${i}]`)
+  plan.narrator.forEach((_, i) => {
+    if (told.some((x) => x.i === i)) order.push(`[n${i}]`)
+    if (i < files.length) {
+      // The bass file is exactly as long as the line and its ring, and the mix lasts as long as its longest input.
+      graph.push(`[${2 * i + 1}:a]${fmt},${PUNCH_VOICE_FILTER}[v${i}]`)
+      graph.push(`[${2 * i + 2}:a]${fmt}[b${i}]`)
+      graph.push(`[v${i}][b${i}]amix=inputs=2:duration=longest:normalize=0,${PUNCH_MIX_FILTER}[l${i}]`)
       order.push(`[l${i}]`)
     }
   })
   graph.push(`${order.join('')}concat=n=${order.length}:v=0:a=1[out]`)
   const out = join(tmp, `punch-${randomUUID()}.wav`)
-  const inputs = slowed.flatMap((f) => ['-f', 'f32le', '-ar', String(PUNCH_SAMPLE_RATE), '-ac', '1', '-i', f])
+  const inputs = files.flatMap((f) => [f.voice, f.bass]).flatMap((f) => ['-f', 'f32le', '-ar', String(rate), '-ac', '1', '-i', f])
   await ffmpeg(['-y', '-i', s.file, ...inputs, '-filter_complex', graph.join(';'), '-map', '[out]', '-ac', '1', '-c:a', 'pcm_s16le', out], signal)
-  for (const f of slowed) rmSync(f, { force: true })
+  for (const f of files) {
+    rmSync(f.voice, { force: true })
+    rmSync(f.bass, { force: true })
+  }
   s.file = out
-  s.words = stretchWords(s.words, spans)
+  s.words = planWords(s.words, plan)
+  s.punch = planSpans(plan)
   s.durationMs = await probeDurationMs(out)
 }
 
@@ -220,12 +275,16 @@ async function geminiTake(p: Project, voice: string, group: Clip[], tmp: string,
     gaps = []
     for (let k = 0; k < group.length - 1; k++) {
       const end = ranges[k][ranges[k].length - 1]?.end
-      const start = ranges[k + 1][0]?.start
-      if (end == null || start == null) {
+      const first = ranges[k + 1][0]
+      if (end == null || first == null) {
         gaps = null
         break
       }
-      gaps.push({ end, start })
+      // A scene that closes on a punchline: the deep voice's last word is often timed short, and the next scene's first
+      // word is then timed from there, over the rest of the line. That word's end is still right, so the pause between
+      // the scenes is looked for up to it; the long pause there outweighs any short one inside the line.
+      const closesOnPunch = punchlineFlags(group[k].narration).at(-1) === true
+      gaps.push({ end, start: closesOnPunch ? Math.max(first.start, first.end) : first.start })
     }
   }
   const cuts = gaps ? cutsFromWords(gaps, silences) : chooseCuts(total, group.map((c) => stripVoiceTags(c.narration).length), silences)
@@ -317,7 +376,7 @@ function store(p: Project, s: Segment, voice: string, takeId: string, bytes: Buf
     prompt: s.clip.narration,
     localPath: rel,
     durationMs: s.durationMs,
-    meta: { words: s.words, estimatedTimings: s.estimated, voice, take: takeId, ...(s.timedBy ? { timedBy: s.timedBy } : {}) }
+    meta: { words: s.words, estimatedTimings: s.estimated, voice, take: takeId, ...(s.timedBy ? { timedBy: s.timedBy } : {}), ...(s.punch?.length ? { punchSpans: s.punch } : {}) }
   })
   emit.asset(asset)
   // Each piece already carries half of the pause on either side, so the pieces play back as the one take.

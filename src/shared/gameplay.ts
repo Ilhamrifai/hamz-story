@@ -39,11 +39,11 @@ export const MAX_SENTENCE_IDEAS = 15
 
 /**
  * Storytelling over gameplay, as in the reference shorts: a fast first-person narrator and, every 5 to 8 seconds, a short
- * comic or dramatic line read by a second, deep voice. The marks are shared/punchline.ts <berat>…</berat>.
+ * comic or dramatic phrase of 2 to 4 words read by a second, deep voice. The marks are shared/punchline.ts <berat>…</berat>.
  */
 export const GAMEPLAY_SCRIPT_RULES = [
   'This is storytelling over gameplay footage: a fast, playful narrator tells a short story with short punchy sentences, a hook in the first line and a twist near the end.',
-  'About once every 5 to 8 seconds of narration, wrap ONE short comic or dramatic line (2 to 9 words: a punchline, a reveal, a deadpan reaction, a dramatic understatement) in <berat>…</berat>. A second, deep movie-trailer voice reads it, so the line must land as a joke or a dramatic beat on its own. Never mark the first sentence of the video, never two marked lines in a row, and keep each mark inside one scene.'
+  'About once every 5 to 8 seconds of narration, wrap the 2 to 4 words that hit hardest (a punchline, a reveal, a deadpan reaction, a dramatic understatement) in <berat>…</berat>, as in "I only wanted to help, and somehow became <berat>the most wanted kid</berat>." (the pattern only; write in the language of the script). A second, deep movie-trailer voice reads only those words, so they must land as a joke or a dramatic beat; they are usually the words that close a sentence. Never mark a whole long sentence, never mark the first sentence of the video, never mark two sentences in a row, and keep each mark inside one scene.'
 ].join('\n')
 
 export const GAMEPLAY_DEFAULT_VOLUME_DB = -24

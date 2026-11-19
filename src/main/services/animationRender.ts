@@ -19,6 +19,8 @@ export interface AnimationRender {
   progress: (fraction: number, message: string) => void
   /** Font files for this render only; passed as bytes because the sandbox blocks every URL. */
   fonts?: { family: string; weight: string; data: string }[]
+  /** 60 doubles the frames (and the render time); the code draws from the time alone, so the motion itself stays the same. */
+  fps?: 30 | 60
 }
 
 /** Generated code that throws while drawing; the message is Chromium's (no code), so it can be shown and sent back to the model. */
@@ -48,9 +50,17 @@ wrap(proto,'roundRect',(a)=>{const r=a[4];if(typeof r==='number')a[4]=pos(r);els
 const C=CanvasRenderingContext2D.prototype;wrap(C,'createRadialGradient',(a)=>a.map((v,i)=>i===2||i===5?pos(v):fin(v)));wrap(C,'createLinearGradient',(a)=>a.map(fin));wrap(C,'createConicGradient',(a)=>a.map(fin));
 const stop=CanvasGradient.prototype.addColorStop;Object.defineProperty(CanvasGradient.prototype,'addColorStop',{value:function(o,c){try{stop.call(this,Math.min(1,Math.max(0,fin(o))),c)}catch(e){}},writable:true,configurable:true});`
 
-/** JavaScript runs only in an offline sandbox; the driver controls time and encodes the actual canvas pixels. */
+/**
+ * JavaScript runs only in an offline sandbox; the driver controls time and encodes the actual canvas pixels.
+ *
+ * The test draw (__animationCheck) uses a canvas 16 times smaller per side while the code still gets the real width
+ * and height. It only looks for exceptions, which do not depend on the pixels. Drawn at full size, a long section
+ * queued dozens of frames on the GPU without waiting for them; the first real frame then had to wait for the whole
+ * queue and hit its 8 second limit ("terlalu lama menggambar satu frame") on rich scenes of 25 seconds and more.
+ */
 export function animationHtml(code: string, width: number, height: number, duration: number): string {
   const quoted = JSON.stringify(code).replace(/</g, '\\u003c')
+  const checkWidth = Math.max(16, Math.round(width / 16)), checkHeight = Math.max(16, Math.round(height / 16))
   return `<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval'; style-src 'unsafe-inline'; connect-src 'none'; frame-src 'none'; worker-src 'none'; form-action 'none'; base-uri 'none'"><style>html,body{margin:0;overflow:hidden;background:#101827}canvas{display:block}</style><canvas width="${width}" height="${height}"></canvas><script>
   (()=>{
     'use strict';
@@ -59,13 +69,13 @@ export function animationHtml(code: string, width: number, height: number, durat
     ${CANVAS_SHIMS}
     const draw=new Function('ctx','t','w','h','duration','"use strict";\\n'+${quoted});
     const failure=(e)=>String(e&&e.name||'Error')+': '+String(e&&e.message||e).slice(0,240);
-    const paint=(time)=>{canvas.width=${width};canvas.height=${height};context.fillStyle='#101827';context.fillRect(0,0,${width},${height});draw(context,time,${width},${height},${duration})};
+    const paint=(time,cw,ch)=>{canvas.width=cw;canvas.height=ch;context.fillStyle='#101827';context.fillRect(0,0,${width},${height});draw(context,time,${width},${height},${duration})};
     Object.defineProperty(window,'__animationFrame',{value:(time)=>{
-      try{paint(time)}catch(e){return 'ERR:'+failure(e)}
+      try{paint(time,${width},${height})}catch(e){return 'ERR:'+failure(e)}
       return encode('image/png');
     },writable:false,configurable:false});
     Object.defineProperty(window,'__animationCheck',{value:(times)=>{
-      for(const time of times){try{paint(time)}catch(e){return {at:time,error:failure(e)}}}
+      for(const time of times){try{paint(time,${checkWidth},${checkHeight})}catch(e){return {at:time,error:failure(e)}}}
       return null;
     },writable:false,configurable:false});
   })();</script>`
@@ -80,7 +90,7 @@ export async function renderAnimation(options: AnimationRender): Promise<{ durat
   signal.throwIfAborted()
   if (!ffmpegStatic) throw new Error('FFmpeg tidak ditemukan di aplikasi.')
   const ffmpeg = binPath(ffmpegStatic)
-  const fps = 30
+  const fps = options.fps === 60 ? 60 : 30
   const frames = Math.ceil(options.durationMs / 1000 * fps)
   const durationMs = frames / fps * 1000
   const documentUrl = `data:text/html;charset=utf-8,${encodeURIComponent(animationHtml(code, width, height, durationMs / 1000))}`
@@ -119,7 +129,9 @@ export async function renderAnimation(options: AnimationRender): Promise<{ durat
       })])
     } finally { clearTimeout(timer); if (abort) signal.removeEventListener('abort', abort) }
   }
-  const deadline = Date.now() + 10 * 60_000
+  // A hang guard, not a speed limit: one 1080x1920 frame of a rich scene takes about a third of a second on a laptop
+  // without a dedicated GPU, so ten minutes flat cut off sections past 50 seconds (and half that at 60 fps) at the very end.
+  const deadline = Date.now() + Math.max(10 * 60_000, frames * 1000)
   let poster = ''
   const encode = async (encoder: VideoEncoder): Promise<void> => {
     signal.throwIfAborted()
