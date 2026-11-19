@@ -5,3 +5,9 @@ dist
 .DS_Store
 .env
 /tmp/
+
+# Keep local reference videos out of version control.
+/1117(1).mp4
+/1117.mp4
+/N3on clipper 1.mp4
+/N3on clipper 2.mp4
