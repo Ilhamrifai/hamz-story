@@ -219,7 +219,7 @@ export function ClipperTimeline({
               <AudioLines className="size-4" />
               <span className="hidden @[620px]:inline">Efek</span>
             </button>
-            <button type="button" className={btn} disabled={!canZoom} onClick={addZoom} title={canZoom ? 'Tambah zoom di posisi playhead' : 'Bentuk Utuh + blur tidak bisa di-zoom'} aria-label="Tambah zoom di posisi playhead">
+            <button type="button" className={btn} disabled={!canZoom} onClick={addZoom} title={canZoom ? 'Tambah zoom di posisi playhead' : 'Bentuk Utuh tidak bisa di-zoom'} aria-label="Tambah zoom di posisi playhead">
               <Plus className="size-4" />
               <ZoomIn className="size-4" />
               <span className="hidden @[620px]:inline">Zoom</span>

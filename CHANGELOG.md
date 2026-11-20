@@ -23,6 +23,8 @@ Cara menaikkan versi ada di [docs/pengembangan.md](docs/pengembangan.md#versi-da
   - Teks hook (putih, hitam, atau kuning), subtitle yang menyorot kata yang diucapkan, banner gambar, dan nama channel.
   - **Bentuk klip "Kotak kecil"**: satu gambar memenuhi layar (misalnya game) dan gambar kedua jadi kotak di atasnya
     (misalnya facecam di pojok). Kotaknya bisa diseret, diubah ukuran dan bentuknya, dan isinya bisa ditukar.
+  - **Bentuk klip "Utuh + hitam"**: seluruh gambar video di atas latar hitam polos, di samping "Utuh + blur". Di kedua
+    bentuk Utuh, gambarnya bisa digeser (seret di pratinjau) dan diubah ukurannya (gulir, atau slider di tab Layar).
   - **Pita judul**: gaya hook "Pita atas" menaruh teks hook sebagai judul di pita putih di atas layar, dengan gambar
     klip disusun di bawahnya.
   - **Zoom**: tandai bagian klip yang di-zoom, atau minta *Saran zoom dari AI*. Gambar melompat lebih dekat di punchline;

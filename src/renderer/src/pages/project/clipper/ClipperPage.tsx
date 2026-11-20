@@ -424,7 +424,8 @@ function Workspace({ source, settings, importJob }: { source: Asset; settings: C
       const found = await window.api.clipper.suggestLayout(project.id, [0.15, 0.5, 0.85].map((f) => from + span * f))
       // A clip already shaped as picture plus small screen stays that way: the facecam goes in the box.
       const boxed = layout.kind === 'pip' && found.kind === 'split'
-      setLayout(boxed ? { ...withLayoutKind(found, 'pip'), ...(layout.pip ? { pip: layout.pip } : {}) } : found)
+      // A fitted picture the user already placed keeps its background, place and size.
+      setLayout(boxed ? { ...withLayoutKind(found, 'pip'), ...(layout.pip ? { pip: layout.pip } : {}) } : found.kind === 'fit' && layout.fit ? { ...found, fit: layout.fit } : found)
       toast('success', boxed ? 'AI menemukan facecam: facecam masuk kotak kecil, isi layarnya jadi gambar utama. Geser kalau belum pas.' : found.kind === 'split' ? 'AI menemukan facecam: klip dibuat dua layar. Geser kotaknya kalau belum pas.' : found.kind === 'fit' ? 'AI tidak melihat orang di video ini, jadi gambarnya ditampilkan utuh.' : 'AI menaruh layar di pembicaranya. Geser kalau belum pas.')
     })
   const suggestSounds = (ids: string[]): Promise<void> =>

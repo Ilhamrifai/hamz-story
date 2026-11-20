@@ -90,6 +90,23 @@ const src = { w: 1920, h: 1080 }
   assert.ok(fit.front.dst.w === 1080 && fit.front.dst.h === 608 && fit.front.dst.y === 656, 'the whole picture sits in the middle at full width')
   const tall = c.fitViews({ w: 1080, h: 1920 })
   assert.ok(tall.front.dst.w === 1080 && tall.front.dst.h === 1920, 'a vertical source fills the frame')
+  // A fitted picture can be moved, resized and put on black; untouched, it is stored and drawn as before.
+  assert.strictEqual(c.toClipperLayout({ kind: 'fit' }).fit, undefined)
+  assert.ok(fit.back && c.fitViews(src, undefined, { bg: 'black', x: 0.5, y: 0.5, zoom: 1 }).back === null, 'black has no blurred copy behind')
+  const high = c.fitViews(src, undefined, { bg: 'blur', x: 0.5, y: 0, zoom: 1 }).front
+  assert.ok(high.dst.y === 0 && high.dst.h === 608 && high.src.h === 1080, 'dragged up, it stops at the top edge, whole')
+  const low = c.fitViews(src, undefined, { bg: 'blur', x: 0.5, y: 1, zoom: 1 }).front
+  assert.strictEqual(low.dst.y + low.dst.h, 1920)
+  // Twice the size is wider than the frame: it always covers the width and shows the part inside it.
+  const wide = c.fitViews(src, undefined, { bg: 'black', x: 0.5, y: 0.5, zoom: 2 }).front
+  assert.ok(wide.dst.x === 0 && wide.dst.w === 1080 && wide.dst.h === 1216 && Math.abs(wide.src.w - 960) < 1e-6 && Math.abs(wide.src.x - 480) < 1e-6 && wide.src.h === 1080)
+  const wideLeft = c.fitViews(src, undefined, { bg: 'black', x: 1, y: 0.5, zoom: 2 }).front
+  assert.ok(wideLeft.dst.w === 1080 && wideLeft.src.x === 0, 'pushed right, the picture shows its left half and still covers the width')
+  const small = c.fitViews(src, undefined, { bg: 'black', x: 0, y: 0.5, zoom: 0.5 }).front
+  assert.ok(small.dst.x === 0 && small.dst.w === 540 && small.dst.h === 304 && small.src.w === 1920)
+  for (const v of [high, low, wide, wideLeft, small]) assert.ok([v.dst.x, v.dst.y, v.dst.w, v.dst.h].every((n) => n % 2 === 0), 'even pixels for the render')
+  const kept = c.toClipperLayout({ kind: 'fit', fit: { bg: 'black', x: 0.3, y: 9, zoom: 99 } }).fit
+  assert.deepStrictEqual(kept, { bg: 'black', x: 0.3, y: 1, zoom: 3 })
   checks++
   console.log('PASS screens')
 }

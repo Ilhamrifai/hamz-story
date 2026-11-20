@@ -39,6 +39,7 @@ import {
   clipperSettings,
   safeFileName,
   cutFromLines,
+  fitOf,
   fitViews,
   followPanel,
   followView,
@@ -876,11 +877,15 @@ async function renderMoment(ctx: TaskCtx, projectId: string, momentId: string, l
       graph.push(`${tap()}${track && follow === i ? followCrop(view.src, track, src) : cropFilter(view.src, src)},scale=${view.dst.w}:${view.dst.h}:flags=lanczos,setsar=1,format=yuv420p${out}`)
     }
     if (layout.kind === 'fit') {
-      const { back, front } = fitViews(src, A)
-      // Blurring a quarter-size copy looks the same as blurring the full frame and takes a fraction of the time.
-      graph.push(`${tap()}${cropFilter(back.src, src)},scale=${even(A.w / 4)}:${even(A.h / 4)},gblur=sigma=${FIT_BLUR / 4},scale=${A.w}:${A.h}:flags=bicubic,setsar=1[bg]`)
-      graph.push(`${tap()}scale=${front.dst.w}:${front.dst.h}:flags=lanczos,setsar=1[fg]`)
-      graph.push(`[bg][fg]overlay=${front.dst.x}:${front.dst.y}${room}[base]`)
+      const { back, front } = fitViews(src, A, fitOf(layout))
+      // The picture may be bigger than the frame: only the part inside it is cut from the source and scaled.
+      const picture = `${tap()}${cropFilter(front.src, src)},scale=${front.dst.w}:${front.dst.h}:flags=lanczos,setsar=1,format=yuv420p`
+      if (back) {
+        // Blurring a quarter-size copy looks the same as blurring the full frame and takes a fraction of the time.
+        graph.push(`${tap()}${cropFilter(back.src, src)},scale=${even(A.w / 4)}:${even(A.h / 4)},gblur=sigma=${FIT_BLUR / 4},scale=${A.w}:${A.h}:flags=bicubic,setsar=1[bg]`)
+        graph.push(`${picture}[fg]`)
+        graph.push(`[bg][fg]overlay=${front.dst.x}:${front.dst.y}${room}[base]`)
+      } else graph.push(`${picture},pad=${A.w}:${A.h}:${front.dst.x}:${front.dst.y}:black${room}[base]`)
     } else {
       const placed = panelViews(layout, src, A)
       const closer = zooms.length ? panelViews(layout, src, A, null, settings.zoom) : null

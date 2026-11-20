@@ -205,7 +205,7 @@ export function ZoomSection({
   return (
     <Section title="Zoom">
       {layout.kind === 'fit' ? (
-        <p className="text-[13px] text-ink-2">Zoom tidak berlaku untuk bentuk Utuh + blur. Pilih Satu layar, Dua layar, atau Kotak kecil.</p>
+        <p className="text-[13px] text-ink-2">Zoom tidak berlaku untuk bentuk Utuh (blur atau hitam). Pilih Satu layar, Dua layar, atau Kotak kecil.</p>
       ) : !moment ? (
         <p className="text-[13px] text-ink-2">Pilih satu momen dulu. Zoom dipasang per klip.</p>
       ) : (

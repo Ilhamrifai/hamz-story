@@ -4,10 +4,14 @@ import {
   CLIPPER_FRAME,
   CLIPPER_MAX_ZOOM,
   FIT_BLUR,
+  FIT_MAX_ZOOM,
+  FIT_MIN_ZOOM,
   TRANSLATION_STYLE,
   bannerY,
   cropFromRect,
   cropRect,
+  fitOf,
+  fitRect,
   fitViews,
   followPanel,
   hookY,
@@ -216,6 +220,7 @@ export function ClipperPreview({
   const hook = useRef<HTMLCanvasElement>(null)
   const box = useBox(holder, F.w / F.h)
   const drag = useRef<{ px: number; py: number; crop: PanelCrop; box: { x: number; y: number } } | null>(null)
+  const fitDrag = useRef<{ px: number; py: number; x: number; y: number } | null>(null)
 
   useVideoFrames(video, () => {
     const v = video.current
@@ -239,13 +244,15 @@ export function ClipperPreview({
     ctx.fillStyle = '#000'
     ctx.fillRect(0, 0, w, h)
     if (layout.kind === 'fit') {
-      const { back, front } = fitViews(src, area.size)
-      // A canvas blur fades to transparent at the edges, where FFmpeg's repeats the edge pixels; the sharp copy
-      // underneath fills that fade with picture instead of black.
-      put(back)
-      ctx.filter = `blur(${FIT_BLUR * k}px)`
-      put(back)
-      ctx.filter = 'none'
+      const { back, front } = fitViews(src, area.size, fitOf(layout))
+      if (back) {
+        // A canvas blur fades to transparent at the edges, where FFmpeg's repeats the edge pixels; the sharp copy
+        // underneath fills that fade with picture instead of black.
+        put(back)
+        ctx.filter = `blur(${FIT_BLUR * k}px)`
+        put(back)
+        ctx.filter = 'none'
+      }
       put(front)
     } else {
       // The followed screen is drawn where the camera path puts it at the frame the video shows right now.
@@ -326,6 +333,34 @@ export function ClipperPreview({
             </span>
           </div>
         ))}
+        {edit && layout.kind === 'fit' && (() => {
+          const fit = fitOf(layout)
+          const shown = fitViews(src, area.size, fit).front.dst
+          return (
+            <div
+              title="Seret untuk menggeser gambar, gulir untuk mengubah ukurannya"
+              className="absolute cursor-grab touch-none active:cursor-grabbing"
+              style={{ left: shown.x * scale, top: (shown.y + area.top) * scale, width: shown.w * scale, height: shown.h * scale, boxShadow: `inset 0 0 0 2px ${PANEL_COLORS[0]}` }}
+              onPointerDown={(e: PointerEvent<HTMLDivElement>) => {
+                // The drag starts from where the picture really lies, not from a stored place it was held back from.
+                const whole = fitRect(src, area.size, fit)
+                fitDrag.current = { px: e.clientX, py: e.clientY, x: (whole.x + whole.w / 2) / area.size.w, y: (whole.y + whole.h / 2) / area.size.h }
+                e.currentTarget.setPointerCapture(e.pointerId)
+              }}
+              onPointerMove={(e) => {
+                const d = fitDrag.current
+                if (!d) return
+                const x = Math.min(1, Math.max(0, d.x + (e.clientX - d.px) / scale / area.size.w))
+                const y = Math.min(1, Math.max(0, d.y + (e.clientY - d.py) / scale / area.size.h))
+                onLayout({ ...layout, fit: { ...fit, x, y } })
+              }}
+              onPointerUp={() => (fitDrag.current = null)}
+              onWheel={(e) => onLayout({ ...layout, fit: { ...fit, zoom: Math.min(FIT_MAX_ZOOM, Math.max(FIT_MIN_ZOOM, fit.zoom * Math.exp(-e.deltaY * 0.0015))) } })}
+            >
+              <span className="absolute left-1.5 top-1.5 rounded-md px-1.5 py-0.5 text-[11px] font-semibold text-white" style={{ background: PANEL_COLORS[0] }}>Gambar</span>
+            </div>
+          )
+        })()}
         {edit && layout.kind === 'split' && (
           <div
             title="Seret untuk mengubah tinggi kedua layar"

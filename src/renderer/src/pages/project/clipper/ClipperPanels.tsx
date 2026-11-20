@@ -5,7 +5,11 @@ import {
   CLIPPER_HARD_MAX_SEC,
   CLIPPER_HARD_MIN_SEC,
   CLIPPER_MAX_ZOOM,
+  FIT_MAX_ZOOM,
+  FIT_MIN_ZOOM,
   PIP_SHAPES,
+  fitOf,
+  fitRect,
   withLayoutKind,
   UPLOAD_PLATFORMS,
   YOUTUBE_TITLE_MAX,
@@ -177,11 +181,14 @@ export function ClipTab({
 
 // ---------- Tata letak ----------
 
-const LAYOUT_KINDS: { id: ClipperLayoutKind; label: string; title: string }[] = [
+/** The shapes on offer: the layout kinds, with the fitted picture once per background. */
+type Shape = ClipperLayoutKind | 'fit-black'
+const LAYOUT_KINDS: { id: Shape; label: string; title: string }[] = [
   { id: 'single', label: 'Satu layar', title: 'Satu potongan 9:16 dari video, misalnya wajah pembicara' },
   { id: 'split', label: 'Dua layar', title: 'Dua bagian video ditumpuk, misalnya facecam di atas dan game di bawah' },
   { id: 'pip', label: 'Kotak kecil', title: 'Satu gambar memenuhi layar dan gambar kedua jadi kotak kecil di atasnya, misalnya game penuh dengan facecam di pojok' },
-  { id: 'fit', label: 'Utuh + blur', title: 'Seluruh gambar video di tengah, dengan latar buram' }
+  { id: 'fit', label: 'Utuh + blur', title: 'Seluruh gambar video, dengan latar salinan gambar yang diburamkan' },
+  { id: 'fit-black', label: 'Utuh + hitam', title: 'Seluruh gambar video, dengan latar hitam polos' }
 ]
 
 export function LayoutTab({
@@ -220,11 +227,17 @@ export function LayoutTab({
   const frames = layout.kind === 'fit' ? [] : panelFrames(layout, frame)
   const follow = followPanel(layout)
   const names = panelNames(layout)
+  const fit = fitOf(layout)
+  const whole = layout.kind === 'fit' ? fitRect(src, frame, fit) : null
   const pip = layout.kind === 'pip' ? (layout.pip ?? { x: (frames[1].x + frames[1].w / 2) / frame.w, y: (frames[1].y + frames[1].h / 2) / frame.h, w: frames[1].w / frame.w, aspect: frames[1].w / frames[1].h }) : null
   return (
     <>
       <Section title="Bentuk klip">
-        <Segmented value={layout.kind} onChange={(kind: ClipperLayoutKind) => onLayout(withLayoutKind(layout, kind))} options={LAYOUT_KINDS} size="sm" className="flex-wrap self-start" />
+        <Segmented
+          value={layout.kind === 'fit' && fit.bg === 'black' ? 'fit-black' : layout.kind}
+          onChange={(shape: Shape) => onLayout(shape === 'fit' || shape === 'fit-black' ? { ...withLayoutKind(layout, 'fit'), fit: { ...fit, bg: shape === 'fit' ? 'blur' : 'black' } } : withLayoutKind(layout, shape))}
+          options={LAYOUT_KINDS} size="sm" className="flex-wrap self-start"
+        />
         <Button size="sm" variant="accent" className="self-start" loading={busy} icon={<Sparkles className="size-4" />} onClick={onAuto}>
           {busy ? `AI melihat videonya… ${elapsed ?? ''}` : 'Atur otomatis dengan AI'}
         </Button>
@@ -236,6 +249,21 @@ export function LayoutTab({
           </label>
         )}
       </Section>
+      {whole && (
+        <Section title="Gambar utuh">
+          <Slider label="Ukuran gambar" value={fit.zoom} min={FIT_MIN_ZOOM} max={FIT_MAX_ZOOM} step={0.01} show={`${fit.zoom.toFixed(2).replace('.', ',')}×`} onChange={(zoom) => onLayout({ ...layout, fit: { ...fit, zoom } })} />
+          <Slider label="Posisi atas ke bawah" value={(whole.y + whole.h / 2) / frame.h} min={0} max={1} step={0.005} show={percent((whole.y + whole.h / 2) / frame.h)} onChange={(y) => onLayout({ ...layout, fit: { ...fit, y } })} />
+          {whole.w !== frame.w && (
+            <Slider label="Posisi kiri ke kanan" value={(whole.x + whole.w / 2) / frame.w} min={0} max={1} step={0.005} show={percent((whole.x + whole.w / 2) / frame.w)} onChange={(x) => onLayout({ ...layout, fit: { ...fit, x } })} />
+          )}
+          {(fit.x !== 0.5 || fit.y !== 0.5 || fit.zoom !== 1) && (
+            <button type="button" className="-mt-1 self-start text-xs font-semibold text-accent-dark hover:underline" onClick={() => onLayout({ ...layout, fit: { ...fit, x: 0.5, y: 0.5, zoom: 1 } })}>
+              Kembalikan ke tengah dengan ukuran semula
+            </button>
+          )}
+          <p className="text-xs text-muted">Di pratinjau, seret gambarnya untuk menggeser dan gulir untuk mengubah ukurannya. {fit.bg === 'black' ? 'Ruang kosongnya hitam.' : 'Ruang kosongnya diisi salinan gambar yang diburamkan.'}</p>
+        </Section>
+      )}
       {layout.kind !== 'fit' && (
         <Section title="Bagian video yang tampil">
           <SourceMap video={video} src={src} layout={layout} frame={frame} at={followAt} onLayout={onLayout} />

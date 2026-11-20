@@ -63,6 +63,17 @@ export interface PanelCrop {
   zoom: number
 }
 
+/** A fitted picture: its background, its centre as a fraction of the picture area, and its size (1 = as wide as the frame). */
+export interface FitBox {
+  bg: 'blur' | 'black'
+  x: number
+  y: number
+  zoom: number
+}
+
+export const FIT_MIN_ZOOM = 0.5
+export const FIT_MAX_ZOOM = 3
+
 export interface ClipperLayout {
   /**
    * single: one screen; split: two stacked screens from the same source; fit: the whole picture over a blurred copy;
@@ -75,6 +86,8 @@ export interface ClipperLayout {
   panels: [PanelCrop, PanelCrop]
   /** pip: where the small screen sits and how big it is. */
   pip?: PipBox
+  /** fit: what lies behind the whole picture, where it sits and how big it is. Unset: centred over a blurred copy. */
+  fit?: FitBox
   /**
    * The screen (0: the only or top one, 1: the bottom one) whose picture follows a face through the clip, along the
    * camera path tracked for each moment (ClipperTrack). Unset keeps every screen where it was placed.
@@ -300,9 +313,19 @@ export function toClipperLayout(value: unknown): ClipperLayout {
     panels: [toCrop(panels[0]), toCrop(panels[1])],
     ...(v.follow === 0 || v.follow === 1 ? { follow: v.follow } : {}),
     // Only where a small screen exists, so layouts stored before it read back as they were.
-    ...(v.kind === 'pip' || v.pip ? { pip: toPip(v.pip) } : {})
+    ...(v.kind === 'pip' || v.pip ? { pip: toPip(v.pip) } : {}),
+    // Only once the fitted picture was changed, so older fitted layouts read back as they were.
+    ...(v.fit ? { fit: toFit(v.fit) } : {})
   }
 }
+
+function toFit(value: unknown): FitBox {
+  const v = (value ?? {}) as Partial<FitBox>
+  return { bg: v.bg === 'black' ? 'black' : 'blur', x: clamp(num(v.x, 0.5), 0, 1), y: clamp(num(v.y, 0.5), 0, 1), zoom: clamp(num(v.zoom, 1), FIT_MIN_ZOOM, FIT_MAX_ZOOM) }
+}
+
+/** How a layout's fitted picture is shown: as set, or centred over a blurred copy. */
+export const fitOf = (layout: Pick<ClipperLayout, 'fit'>): FitBox => layout.fit ?? toFit(null)
 
 export const PIP_SHAPES = [{ aspect: 16 / 9, label: '16:9' }, { aspect: 4 / 3, label: '4:3' }, { aspect: 1, label: '1:1' }, { aspect: 3 / 4, label: '3:4' }]
 
@@ -761,13 +784,33 @@ export function buildTrack(samples: FaceSample[], view: { x: number; y: number; 
 /** Blur of the copy behind a fitted picture, as the standard deviation in output pixels (CSS blur() uses the same unit). */
 export const FIT_BLUR = 28
 
-/** "fit": the whole picture across the frame's width over a copy that fills the frame. */
-export function fitViews(src: Size, frame: Size = CLIPPER_FRAME): { back: PanelView; front: PanelView } {
-  const h = Math.min(frame.h, Math.round((frame.w * src.h) / src.w / 2) * 2)
-  const w = h === frame.h ? Math.round((frame.h * src.w) / src.h / 2) * 2 : frame.w
+/**
+ * Where the whole picture of a fitted clip lies in the picture area, before anything outside the area is cut off.
+ * At size 1 it is as wide as the frame (or as tall, for a vertical source). A picture smaller than the area stays
+ * inside it; a bigger one always covers it on that axis, so no drag leaves an empty strip beside it.
+ */
+export function fitRect(src: Size, frame: Size = CLIPPER_FRAME, fit: FitBox = toFit(null)): Rect {
+  const baseH = Math.min(frame.h, (frame.w * src.h) / src.w)
+  const zoom = clamp(fit.zoom, FIT_MIN_ZOOM, FIT_MAX_ZOOM)
+  const w = even(((baseH * src.w) / src.h) * zoom)
+  const h = even(baseH * zoom)
+  // Whole even pixels (zero and negative ones too): the render pads and overlays at these offsets in 4:2:0.
+  const place = (at: number, size: number, room: number): number => Math.round((size <= room ? clamp(at - size / 2, 0, room - size) : clamp(at - size / 2, room - size, 0)) / 2) * 2
+  return { x: place(fit.x * frame.w, w, frame.w), y: place(fit.y * frame.h, h, frame.h), w, h }
+}
+
+/**
+ * "fit": the whole picture over a copy that fills the frame (`back`), or over black (`back` null). `front` is the
+ * part of the picture inside the picture area and the piece of the source it shows.
+ */
+export function fitViews(src: Size, frame: Size = CLIPPER_FRAME, fit: FitBox = toFit(null)): { back: PanelView | null; front: PanelView } {
+  const whole = fitRect(src, frame, fit)
+  const x = Math.max(0, whole.x)
+  const y = Math.max(0, whole.y)
+  const dst = { x, y, w: Math.min(frame.w, whole.x + whole.w) - x, h: Math.min(frame.h, whole.y + whole.h) - y }
   return {
-    back: { dst: { x: 0, y: 0, w: frame.w, h: frame.h }, src: cropRect(centre(), frame.w / frame.h, src) },
-    front: { dst: { x: Math.round((frame.w - w) / 2), y: Math.round((frame.h - h) / 2), w, h }, src: { x: 0, y: 0, w: src.w, h: src.h } }
+    back: fit.bg === 'black' ? null : { dst: { x: 0, y: 0, w: frame.w, h: frame.h }, src: cropRect(centre(), frame.w / frame.h, src) },
+    front: { dst, src: { x: ((x - whole.x) / whole.w) * src.w, y: ((y - whole.y) / whole.h) * src.h, w: (dst.w / whole.w) * src.w, h: (dst.h / whole.h) * src.h } }
   }
 }
 

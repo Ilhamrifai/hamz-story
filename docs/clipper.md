@@ -78,7 +78,7 @@ Hasilnya dikembalikan ke renderer, yang menyimpannya di `editor.clipper.moments`
 | `single` | satu potongan 9:16 dari sumber |
 | `split` | dua layar ditumpuk dari sumber yang sama; `splitAt` adalah tinggi layar atas |
 | `pip` | layar pertama memenuhi frame dan layar kedua jadi kotak kecil di atasnya (`layout.pip`: titik tengah, lebar, bentuk) |
-| `fit` | seluruh gambar selebar frame di atas salinan yang diburamkan |
+| `fit` | seluruh gambar di atas salinan yang diburamkan atau di atas hitam (`layout.fit`: `bg`, titik tengah, ukuran) |
 
 Setiap layar punya `PanelCrop`: titik tengah (pecahan gambar sumber) dan zoom. `cropRect` mengubahnya jadi piksel sumber,
 `panelViews` memasangkannya dengan tempatnya di frame. Pratinjau menggambar layar-layar itu dari **satu** elemen
@@ -87,6 +87,13 @@ Setiap layar punya `PanelCrop`: titik tengah (pecahan gambar sumber) dan zoom. `
 *Atur otomatis dengan AI* (`suggestClipperLayout`) mengirim tiga frame ke model cerita, yang menjawab jenis adegan dan
 dua kotak (webcam, isi layar). `layoutFromBoxes` mengubahnya jadi tata letak. Hasilnya titik awal yang lalu digeser
 pengguna di pratinjau atau di peta sumber.
+
+Gambar utuh (`fit`) bisa digeser dan diubah ukurannya: `fitRect` menghitung tempat seluruh gambar di ruang klip, dan
+`fitViews` mengembalikan bagian yang masuk frame beserta potongan sumbernya, dipakai pratinjau (`drawImage`) dan render
+(`crop` + `scale`, lalu `overlay` di atas salinan buram atau `pad` hitam). Gambar yang lebih kecil dari frame tidak bisa
+keluar frame; gambar yang lebih besar selalu menutup lebarnya, jadi tidak ada strip kosong di sampingnya. Di panel,
+"Utuh + blur" dan "Utuh + hitam" adalah bentuk `fit` yang sama dengan `fit.bg` berbeda. `layout.fit` baru disimpan
+setelah diubah, supaya tata letak lama terbaca seperti semula.
 
 Di klip dua layar, layar atas adalah wajah dan layar bawah isinya; di klip kotak kecil, isinya jadi gambar utama dan
 wajah masuk kotak. Karena itu `withLayoutKind` menukar kedua layar (dan layar yang mengikuti wajah) saat bentuknya
