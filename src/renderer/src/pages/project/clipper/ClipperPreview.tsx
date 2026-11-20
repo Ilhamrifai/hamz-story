@@ -16,6 +16,7 @@ import {
   trackAt,
   translationAt,
   translationBlock,
+  zoomAt,
   type ClipperLayout,
   type ClipperMoment,
   type ClipperSettings,
@@ -32,7 +33,8 @@ import { drawAlways, drawHook } from './draw'
 const F = CLIPPER_FRAME
 /** One colour per screen, the same on the preview and on the source picture, so it is clear which box is which. */
 export const PANEL_COLORS = ['#E4572E', '#2F7FD6']
-export const PANEL_NAMES = ['Layar atas', 'Layar bawah']
+/** What the two screens of a layout are called: stacked ones by place, a pip clip's by role. */
+export const panelNames = (layout: ClipperLayout): [string, string] => (layout.kind === 'pip' ? ['Layar utama', 'Kotak kecil'] : ['Layar atas', 'Layar bawah'])
 
 /** Calls `draw` whenever the video shows another frame: every animation frame while it plays, on seeks while paused. */
 function useVideoFrames(video: RefObject<HTMLVideoElement | null>, draw: () => void): void {
@@ -183,12 +185,14 @@ const withPanel = (layout: ClipperLayout, i: number, crop: PanelCrop): ClipperLa
  * dragged to move its picture, scrolled to zoom, and the seam between two screens dragged up or down.
  */
 export function ClipperPreview({
-  video, src, layout, track, startSec, settings, moment, chunks, translation, t, editor, edit, editCaption, banner, fonts, onLayout
+  video, src, layout, area, track, startSec, settings, moment, chunks, translation, t, editor, edit, editCaption, banner, fonts, onLayout
 }: {
   video: RefObject<HTMLVideoElement | null>
   /** The source's frame size, as the render reads it. */
   src: Size
   layout: ClipperLayout
+  /** The room the screens are laid out in: the whole frame, or what a hook bar leaves under it (shared clipArea). */
+  area: { top: number; size: Size }
   /** The camera path of the face-following screen for this cut, when it is current; null shows the screens as placed. */
   track: ClipperTrack | null
   /** Where the clip starts in the source, in seconds: the camera path runs in clip time. */
@@ -211,7 +215,7 @@ export function ClipperPreview({
   const always = useRef<HTMLCanvasElement>(null)
   const hook = useRef<HTMLCanvasElement>(null)
   const box = useBox(holder, F.w / F.h)
-  const drag = useRef<{ px: number; py: number; crop: PanelCrop } | null>(null)
+  const drag = useRef<{ px: number; py: number; crop: PanelCrop; box: { x: number; y: number } } | null>(null)
 
   useVideoFrames(video, () => {
     const v = video.current
@@ -231,11 +235,11 @@ export function ClipperPreview({
     const sx = v.videoWidth / src.w
     const sy = v.videoHeight / src.h
     const put = (view: { src: { x: number; y: number; w: number; h: number }; dst: { x: number; y: number; w: number; h: number } }): void =>
-      ctx.drawImage(v, view.src.x * sx, view.src.y * sy, view.src.w * sx, view.src.h * sy, view.dst.x * k, view.dst.y * k, view.dst.w * k, view.dst.h * k)
+      ctx.drawImage(v, view.src.x * sx, view.src.y * sy, view.src.w * sx, view.src.h * sy, view.dst.x * k, (view.dst.y + area.top) * k, view.dst.w * k, view.dst.h * k)
     ctx.fillStyle = '#000'
     ctx.fillRect(0, 0, w, h)
     if (layout.kind === 'fit') {
-      const { back, front } = fitViews(src, F)
+      const { back, front } = fitViews(src, area.size)
       // A canvas blur fades to transparent at the edges, where FFmpeg's repeats the edge pixels; the sharp copy
       // underneath fills that fade with picture instead of black.
       put(back)
@@ -246,19 +250,21 @@ export function ClipperPreview({
     } else {
       // The followed screen is drawn where the camera path puts it at the frame the video shows right now.
       const follow = track ? followPanel(layout) : null
-      const at = track && follow !== null ? { panel: follow, ...trackAt(track, v.currentTime - startSec) } : null
-      for (const view of panelViews(layout, src, F, at)) put(view)
+      const clipT = v.currentTime - startSec
+      const at = track && follow !== null ? { panel: follow, ...trackAt(track, clipT) } : null
+      // Inside a zoom the screens are the zoomed ones: a jump cut, as the render makes it.
+      for (const view of panelViews(layout, src, area.size, at, zoomAt(moment?.zooms, clipT) ? settings.zoom : null)) put(view)
     }
   })
 
   // Where the hook and banner sit follows the screens unless the user placed them, so both are redrawn with the layout.
   const hookAt = hookY(settings, layout)
-  const bannerAt = bannerY(settings, layout)
+  const bannerAt = bannerY(settings, layout, area)
   useEffect(() => {
     const ctx = always.current?.getContext('2d')
     if (!ctx) return
     ctx.clearRect(0, 0, F.w, F.h)
-    drawAlways(ctx, settings, layout, banner)
+    drawAlways(ctx, settings, layout, banner, area)
   }, [settings.banner, settings.watermark, bannerAt, banner, fonts])
 
   const hookText = settings.hook.show ? (moment?.hook ?? '') : ''
@@ -266,13 +272,15 @@ export function ClipperPreview({
     const ctx = hook.current?.getContext('2d')
     if (!ctx) return
     ctx.clearRect(0, 0, F.w, F.h)
-    if (hookText) drawHook(ctx, hookText, settings.hook, hookAt)
-  }, [hookText, settings.hook, hookAt, fonts])
+    if (hookText) drawHook(ctx, hookText, settings.hook, hookAt, area.top)
+  }, [hookText, settings.hook, hookAt, area.top, fonts])
 
   const scale = box.w / F.w
-  const frames = layout.kind === 'fit' ? [] : panelFrames(layout, F)
+  const frames = layout.kind === 'fit' ? [] : panelFrames(layout, area.size)
+  const names = panelNames(layout)
   const fill: CSSProperties = { width: box.w, height: box.h }
-  const hookOn = !!hookText && (settings.hook.sec <= 0 || t < settings.hook.sec)
+  // A bar hook is the top of the layout and never leaves; the other looks may show for the first seconds only.
+  const hookOn = !!hookText && (settings.hook.look === 'bar' || settings.hook.sec <= 0 || t < settings.hook.sec)
 
   return (
     <div ref={holder} className="flex size-full min-h-0 items-center justify-center">
@@ -283,16 +291,23 @@ export function ClipperPreview({
         {edit && frames.map((f, i) => (
           <div
             key={i}
-            title="Seret untuk menggeser gambar, gulir untuk zoom"
+            title={layout.kind === 'pip' && i === 1 ? 'Seret untuk memindahkan kotaknya, gulir untuk zoom isinya' : 'Seret untuk menggeser gambar, gulir untuk zoom'}
             className="absolute cursor-grab touch-none active:cursor-grabbing"
-            style={{ left: f.x * scale, top: f.y * scale, width: f.w * scale, height: f.h * scale, boxShadow: `inset 0 0 0 2px ${PANEL_COLORS[i]}` }}
+            style={{ left: f.x * scale, top: (f.y + area.top) * scale, width: f.w * scale, height: f.h * scale, boxShadow: `inset 0 0 0 2px ${PANEL_COLORS[i]}` }}
             onPointerDown={(e: PointerEvent<HTMLDivElement>) => {
-              drag.current = { px: e.clientX, py: e.clientY, crop: layout.panels[i] }
+              drag.current = { px: e.clientX, py: e.clientY, crop: layout.panels[i], box: { x: (f.x + f.w / 2) / area.size.w, y: (f.y + f.h / 2) / area.size.h } }
               e.currentTarget.setPointerCapture(e.pointerId)
             }}
             onPointerMove={(e) => {
               const d = drag.current
               if (!d) return
+              // The small screen of a pip clip is moved as a whole; what it shows is chosen on the source picture.
+              if (layout.kind === 'pip' && i === 1) {
+                const pip = layout.pip ?? { x: d.box.x, y: d.box.y, w: f.w / area.size.w, aspect: f.w / f.h }
+                const x = Math.min(1, Math.max(0, d.box.x + (e.clientX - d.px) / scale / area.size.w))
+                const y = Math.min(1, Math.max(0, d.box.y + (e.clientY - d.py) / scale / area.size.h))
+                return onLayout({ ...layout, pip: { ...pip, x, y } })
+              }
               const aspect = f.w / f.h
               const shown = cropRect(d.crop, aspect, src)
               // The picture follows the pointer, so the crop moves the other way.
@@ -307,7 +322,7 @@ export function ClipperPreview({
             }}
           >
             <span className="absolute left-1.5 top-1.5 rounded-md px-1.5 py-0.5 text-[11px] font-semibold text-white" style={{ background: PANEL_COLORS[i] }}>
-              {frames.length > 1 ? PANEL_NAMES[i] : 'Layar'}
+              {frames.length > 1 ? names[i] : 'Layar'}
             </span>
           </div>
         ))}
@@ -315,12 +330,12 @@ export function ClipperPreview({
           <div
             title="Seret untuk mengubah tinggi kedua layar"
             className="absolute inset-x-0 z-10 flex h-4 -translate-y-1/2 cursor-row-resize touch-none items-center justify-center"
-            style={{ top: frames[0].h * scale }}
+            style={{ top: (frames[0].h + area.top) * scale }}
             onPointerDown={(e: PointerEvent<HTMLDivElement>) => e.currentTarget.setPointerCapture(e.pointerId)}
             onPointerMove={(e) => {
               if (!e.currentTarget.hasPointerCapture(e.pointerId)) return
               const top = e.currentTarget.parentElement!.getBoundingClientRect().top
-              onLayout({ ...layout, splitAt: Math.min(0.8, Math.max(0.2, (e.clientY - top) / box.h)) })
+              onLayout({ ...layout, splitAt: Math.min(0.8, Math.max(0.2, (e.clientY - top - area.top * scale) / (area.size.h * scale))) })
             }}
           >
             <span className="h-1.5 w-14 rounded-full border border-ink bg-white" />
@@ -338,11 +353,13 @@ export function ClipperPreview({
  * to zoom. The boxes keep their screen's shape, so what is inside the box is exactly what the clip shows.
  */
 export function SourceMap({
-  video, src, layout, at, onLayout
+  video, src, layout, frame, at, onLayout
 }: {
   video: RefObject<HTMLVideoElement | null>
   src: Size
   layout: ClipperLayout
+  /** The room the screens are laid out in (clipArea): it decides each screen's shape. */
+  frame: Size
   /** Where the camera of a face-following screen stands now, so its box moves with it. */
   at?: { panel: number; x: number; y: number } | null
   onLayout: (layout: ClipperLayout) => void
@@ -367,7 +384,7 @@ export function SourceMap({
   })
 
   const k = box.w / src.w
-  const frames = layout.kind === 'fit' ? [] : panelFrames(layout, F)
+  const frames = layout.kind === 'fit' ? [] : panelFrames(layout, frame)
   return (
     <div ref={holder} className="w-full" style={{ aspectRatio: `${src.w} / ${src.h}` }}>
       <div className="relative overflow-hidden rounded-lg bg-black" style={{ width: box.w, height: box.h }}>
@@ -398,7 +415,7 @@ export function SourceMap({
               onPointerUp={() => (drag.current = null)}
             >
               <span className="absolute left-1 top-1 rounded px-1 text-[10px] font-semibold leading-4 text-white" style={{ background: PANEL_COLORS[i] }}>
-                {frames.length > 1 ? (i === 0 ? 'Atas' : 'Bawah') : 'Layar'}
+                {frames.length > 1 ? (layout.kind === 'pip' ? (i === 0 ? 'Utama' : 'Kotak') : i === 0 ? 'Atas' : 'Bawah') : 'Layar'}
               </span>
               <span
                 title="Seret untuk memperbesar atau memperkecil"

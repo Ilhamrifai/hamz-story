@@ -40,7 +40,18 @@ export const CLIPPER_MAX_SOURCE_SEC = 4 * 60 * 60
  */
 export const CLIPPER_CAPTIONS = { captionStyle: 'tebal', captionFont: 'anton', captionScale: 0.8, captionWords: 3, captionPlace: { x: 0.5, y: 0.7 } } as const
 
-export type ClipperLayoutKind = 'single' | 'split' | 'fit'
+export type ClipperLayoutKind = 'single' | 'split' | 'fit' | 'pip'
+
+/**
+ * The small screen of a picture-in-picture clip: its centre as fractions of the picture area, its width as a share
+ * of the area's width, and its shape (width / height).
+ */
+export interface PipBox {
+  x: number
+  y: number
+  w: number
+  aspect: number
+}
 
 /**
  * The part of the source a screen shows: its centre as fractions of the source picture, and how far it is zoomed in
@@ -53,12 +64,17 @@ export interface PanelCrop {
 }
 
 export interface ClipperLayout {
-  /** single: one screen; split: two stacked screens from the same source; fit: the whole picture over a blurred copy. */
+  /**
+   * single: one screen; split: two stacked screens from the same source; fit: the whole picture over a blurred copy;
+   * pip: one screen fills the picture and a second, small one sits on top of it (a reaction cam in a corner).
+   */
   kind: ClipperLayoutKind
   /** split: the top screen's share of the frame height. */
   splitAt: number
-  /** single uses the first; split uses both, top then bottom. */
+  /** single uses the first; split uses both, top then bottom; pip uses both, the full screen then the small one. */
   panels: [PanelCrop, PanelCrop]
+  /** pip: where the small screen sits and how big it is. */
+  pip?: PipBox
   /**
    * The screen (0: the only or top one, 1: the bottom one) whose picture follows a face through the clip, along the
    * camera path tracked for each moment (ClipperTrack). Unset keeps every screen where it was placed.
@@ -105,7 +121,11 @@ export interface ClipperTrack {
   samples: number
 }
 
-export type HookLook = 'light' | 'dark' | 'yellow'
+/**
+ * light, dark, yellow: rounded boxes over the picture. bar: a white band across the top with the text in it, and the
+ * picture laid out in the room below (clipArea), as "question on top, clip underneath" shorts are built.
+ */
+export type HookLook = 'light' | 'dark' | 'yellow' | 'bar'
 
 export interface ClipperHook {
   show: boolean
@@ -175,6 +195,49 @@ export interface ClipperMoment {
   translation?: { lang: string; key: string; lines: TranslatedLine[] }
   /** The camera path of the screen that follows a face (layout.follow), tracked for this cut. */
   track?: ClipperTrack
+  /** Stretches where the picture jumps closer (or the small screen of a pip clip grows), in clip seconds. */
+  zooms?: ClipperZoomSpan[]
+  /** Sound effects placed on the clip. */
+  sounds?: ClipperSoundCue[]
+  /** Clip second at which the background music enters (after the hook); unset or 0 plays it from the start. */
+  musicStart?: number
+}
+
+/** A jump cut closer: from `at`, for `len` seconds. */
+export interface ClipperZoomSpan {
+  id: string
+  at: number
+  len: number
+}
+
+/** How much closer a zoom goes: `punch` multiplies a screen's zoom, `pip` the size of a pip clip's small screen. */
+export interface ClipperZoom {
+  punch: number
+  pip: number
+}
+
+/**
+ * The sounds a clip can carry, after the usual short-video recipe: `use` says when each fits. "silence" is no sound
+ * file: the music dips for a moment so a key word or punchline lands in quiet.
+ */
+export const CLIPPER_SOUNDS = [
+  { id: 'impact', label: 'Dentuman', use: 'pembuka yang mengejutkan, atau satu kejutan besar', db: -9 },
+  { id: 'pop', label: 'Pop', use: 'angka atau poin penting disebut', db: -13 },
+  { id: 'click', label: 'Klik', use: 'detail kecil yang ingin disorot', db: -14 },
+  { id: 'ding', label: 'Ding', use: 'jawaban atau poin kunci', db: -13 },
+  { id: 'riser', label: 'Riser (nada naik)', use: '1 sampai 2 detik menjelang jawaban; berhenti pas rahasianya terungkap', db: -13 },
+  { id: 'whoosh', label: 'Whoosh', use: 'pindah topik atau adegan', db: -15 },
+  { id: 'silence', label: 'Hening sesaat', use: 'musik mengecil tepat sebelum kata kunci atau sesudah punchline', db: 0 }
+] as const
+export type ClipperSoundKind = (typeof CLIPPER_SOUNDS)[number]['id']
+
+export interface ClipperSoundCue {
+  id: string
+  kind: ClipperSoundKind
+  /** Clip second at which the sound starts (for "silence": the word the quiet is for). */
+  at: number
+  /** Why it is there, for the user; empty when placed by hand. */
+  why: string
 }
 
 export interface ClipperSettings {
@@ -186,6 +249,9 @@ export interface ClipperSettings {
   subtitles: ClipperSubtitles
   banner?: ClipperBanner | null
   watermark?: ClipperWatermark | null
+  zoom: ClipperZoom
+  /** Loudness of every sound effect, in dB on top of each sound's own level. */
+  sfxDb: number
 }
 
 /** The rendered file of one moment: an asset of kind "export" carries this in its meta. */
@@ -229,11 +295,39 @@ export function toClipperLayout(value: unknown): ClipperLayout {
   const v = (value ?? {}) as Partial<ClipperLayout>
   const panels = Array.isArray(v.panels) ? v.panels : []
   return {
-    kind: v.kind === 'split' || v.kind === 'fit' ? v.kind : 'single',
+    kind: v.kind === 'split' || v.kind === 'fit' || v.kind === 'pip' ? v.kind : 'single',
     splitAt: clamp(num(v.splitAt, 0.4), 0.2, 0.8),
     panels: [toCrop(panels[0]), toCrop(panels[1])],
-    ...(v.follow === 0 || v.follow === 1 ? { follow: v.follow } : {})
+    ...(v.follow === 0 || v.follow === 1 ? { follow: v.follow } : {}),
+    // Only where a small screen exists, so layouts stored before it read back as they were.
+    ...(v.kind === 'pip' || v.pip ? { pip: toPip(v.pip) } : {})
   }
+}
+
+export const PIP_SHAPES = [{ aspect: 16 / 9, label: '16:9' }, { aspect: 4 / 3, label: '4:3' }, { aspect: 1, label: '1:1' }, { aspect: 3 / 4, label: '3:4' }]
+
+function toPip(value: unknown): PipBox {
+  const v = (value ?? {}) as Partial<PipBox>
+  return { x: clamp(num(v.x, 0.74), 0, 1), y: clamp(num(v.y, 0.84), 0, 1), w: clamp(num(v.w, 0.46), 0.15, 0.9), aspect: clamp(num(v.aspect, 4 / 3), 0.5, 2.4) }
+}
+
+const SOUND_KINDS: readonly string[] = CLIPPER_SOUNDS.map((s) => s.id)
+
+/** Times are kept to the millisecond, so the preview and the render's expressions work from the very same numbers. */
+const ms = (v: number): number => Math.round(v * 1000) / 1000
+
+function toZooms(value: unknown, lengthSec: number): ClipperZoomSpan[] {
+  return (Array.isArray(value) ? (value as Partial<ClipperZoomSpan>[]) : [])
+    .flatMap((z) => (z && typeof z.id === 'string' && Number.isFinite(z.at) && Number.isFinite(z.len) && z.at! < lengthSec ? [{ id: z.id, at: ms(Math.max(0, z.at!)), len: ms(clamp(z.len!, 0.3, Math.max(0.3, Math.min(20, lengthSec - Math.max(0, z.at!))))) }] : []))
+    .sort((a, b) => a.at - b.at)
+    .slice(0, 40)
+}
+
+function toSounds(value: unknown, lengthSec: number): ClipperSoundCue[] {
+  return (Array.isArray(value) ? (value as Partial<ClipperSoundCue>[]) : [])
+    .flatMap((c) => (c && typeof c.id === 'string' && SOUND_KINDS.includes(c.kind as string) && Number.isFinite(c.at) && c.at! < lengthSec ? [{ id: c.id, kind: c.kind!, at: ms(Math.max(0, c.at!)), why: text(c.why, 200) }] : []))
+    .sort((a, b) => a.at - b.at)
+    .slice(0, 40)
 }
 
 function toTrack(value: unknown): ClipperTrack | null {
@@ -267,6 +361,10 @@ function toMoment(value: unknown): ClipperMoment | null {
     ? t.lines.flatMap((l) => (l && typeof l.text === 'string' && Number.isFinite(l.start) && Number.isFinite(l.end) ? [{ start: l.start, end: l.end, text: l.text.slice(0, 300) }] : []))
     : []
   const track = v.track ? toTrack(v.track) : null
+  const lengthSec = (Math.min(endMs, startMs + CLIPPER_HARD_MAX_SEC * 1000) - startMs) / 1000
+  const zooms = toZooms(v.zooms, lengthSec)
+  const sounds = toSounds(v.sounds, lengthSec)
+  const musicStart = ms(clamp(num(v.musicStart, 0), 0, lengthSec))
   return {
     id: v.id,
     startMs,
@@ -278,7 +376,10 @@ function toMoment(value: unknown): ClipperMoment | null {
     score: clamp(Math.round(num(v.score, 0)), 0, 100),
     ...(v.layout ? { layout: toClipperLayout(v.layout) } : {}),
     ...(t && typeof t.lang === 'string' && typeof t.key === 'string' && lines.length ? { translation: { lang: t.lang, key: t.key, lines } } : {}),
-    ...(track ? { track } : {})
+    ...(track ? { track } : {}),
+    ...(zooms.length ? { zooms } : {}),
+    ...(sounds.length ? { sounds } : {}),
+    ...(musicStart > 0 ? { musicStart } : {})
   }
 }
 
@@ -299,7 +400,7 @@ export function clipperSettings(editor: { clipper?: unknown }): ClipperSettings 
       show: hook.show !== false,
       y: typeof hook.y === 'number' && Number.isFinite(hook.y) ? clamp(hook.y, 0.04, 0.96) : null,
       scale: clamp(num(hook.scale, 1), 0.6, 1.6),
-      look: hook.look === 'dark' || hook.look === 'yellow' ? hook.look : 'light',
+      look: hook.look === 'dark' || hook.look === 'yellow' || hook.look === 'bar' ? hook.look : 'light',
       sec: clamp(num(hook.sec, 0), 0, CLIPPER_HARD_MAX_SEC)
     },
     subtitles: {
@@ -311,26 +412,96 @@ export function clipperSettings(editor: { clipper?: unknown }): ClipperSettings 
     banner: banner && typeof banner.assetId === 'string' && banner.assetId
       ? { assetId: banner.assetId, y: typeof banner.y === 'number' && Number.isFinite(banner.y) ? clamp(banner.y, 0, 1) : null, width: clamp(num(banner.width, 1), 0.2, 1) }
       : null,
-    watermark: mark && typeof mark.text === 'string' && mark.text.trim() ? { text: mark.text.trim().slice(0, 40), y: clamp(num(mark.y, 0.62), 0.04, 0.96) } : null
+    watermark: mark && typeof mark.text === 'string' && mark.text.trim() ? { text: mark.text.trim().slice(0, 40), y: clamp(num(mark.y, 0.62), 0.04, 0.96) } : null,
+    zoom: { punch: clamp(num(v.zoom?.punch, 1.35), 1.1, 2.5), pip: clamp(num(v.zoom?.pip, 2.1), 1.2, 4) },
+    sfxDb: clamp(num(v.sfxDb, 0), -18, 12)
   }
+}
+
+/** The share of the frame's height a "bar" hook takes at the top. */
+export const HEADER_SHARE = 0.15
+
+/**
+ * Where a clip's picture goes: the whole frame, or the room under the hook's band when the hook is a bar. Screens
+ * are laid out in `size` and everything drawn from them moves down by `top`.
+ */
+export function clipArea(settings: ClipperSettings, moment: Pick<ClipperMoment, 'hook'> | null, frame: Size = CLIPPER_FRAME): { top: number; size: Size } {
+  const band = settings.hook.show && settings.hook.look === 'bar' && !!moment?.hook.trim()
+  const top = band ? even(frame.h * HEADER_SHARE) : 0
+  return { top, size: { w: frame.w, h: frame.h - top } }
 }
 
 /** Where the hook sits in a clip with these screens: where the user put it, or the place that suits the screens. */
 export const hookY = (settings: ClipperSettings, layout: ClipperLayout): number => settings.hook.y ?? defaultHookY(layout, !!settings.banner)
 
-/** Where the banner sits in a clip with these screens. */
-export const bannerY = (settings: ClipperSettings, layout: ClipperLayout): number => settings.banner?.y ?? defaultBannerY(layout)
+/** Where the banner sits in a clip with these screens: where the user put it, or on the seam inside the picture area. */
+export function bannerY(settings: ClipperSettings, layout: ClipperLayout, area: { top: number; size: Size } = { top: 0, size: CLIPPER_FRAME }): number {
+  const y = defaultBannerY(layout)
+  // Without a title bar the default is the plain number, as it always was (no rounding drift in stored comparisons).
+  return settings.banner?.y ?? (area.top ? (area.top + y * area.size.h) / (area.top + area.size.h) : y)
+}
 
 /** The screens a moment is cut with: its own, or the project's. */
 export const momentLayout = (settings: ClipperSettings, moment: Pick<ClipperMoment, 'layout'>): ClipperLayout => moment.layout ?? settings.layout
 
 // ---------- screens ----------
 
-/** Where each screen sits in the output frame. Heights are even: H.264 4:2:0 cannot hold an odd-sized panel. */
-export function panelFrames(layout: ClipperLayout, frame: Size = CLIPPER_FRAME): Rect[] {
-  if (layout.kind !== 'split') return [{ x: 0, y: 0, w: frame.w, h: frame.h }]
+const even = (v: number): number => Math.max(2, Math.round(v / 2) * 2)
+
+/**
+ * The small screen of a pip clip in the picture area. `grow` above 1 is a zoom: it gets that much bigger, growing out
+ * of the corner of the area it sits nearest to, so it never slides across the picture.
+ */
+function pipFrame(pip: PipBox, frame: Size, grow: number): Rect {
+  const w = Math.min(even(frame.w * pip.w), frame.w)
+  const h = Math.min(even(w / pip.aspect), frame.h)
+  const x = Math.round(clamp(pip.x * frame.w - w / 2, 0, frame.w - w))
+  const y = Math.round(clamp(pip.y * frame.h - h / 2, 0, frame.h - h))
+  if (grow <= 1) return { x, y, w, h }
+  const scale = Math.min(grow, (frame.w * 0.96) / w, (frame.h * 0.9) / h)
+  const bw = even(w * scale)
+  const bh = even(bw / pip.aspect)
+  return {
+    x: Math.round(clamp(x + w / 2 > frame.w / 2 ? x + w - bw : x, 0, frame.w - bw)),
+    y: Math.round(clamp(y + h / 2 > frame.h / 2 ? y + h - bh : y, 0, frame.h - bh)),
+    w: bw,
+    h: bh
+  }
+}
+
+/**
+ * Where each screen sits in the picture area. Heights are even: H.264 4:2:0 cannot hold an odd-sized panel. `grow` is
+ * the size of a pip clip's small screen during a zoom.
+ */
+export function panelFrames(layout: ClipperLayout, frame: Size = CLIPPER_FRAME, grow = 1): Rect[] {
+  const whole = { x: 0, y: 0, w: frame.w, h: frame.h }
+  if (layout.kind === 'pip') return [whole, pipFrame(layout.pip ?? toPip(null), frame, grow)]
+  if (layout.kind !== 'split') return [whole]
   const top = Math.round((frame.h * clamp(layout.splitAt, 0.2, 0.8)) / 2) * 2
   return [{ x: 0, y: 0, w: frame.w, h: top }, { x: 0, y: top, w: frame.w, h: frame.h - top }]
+}
+
+/**
+ * The same screens in another shape. Two screens keep the face on top and the content below, and a small-screen clip
+ * shows the content behind and the face in the box, so going between those two swaps the screens (and which one
+ * follows a face) instead of putting the face behind and the game in the box.
+ */
+export function withLayoutKind(layout: ClipperLayout, kind: ClipperLayoutKind): ClipperLayout {
+  const swap = (layout.kind === 'split' && kind === 'pip') || (layout.kind === 'pip' && kind === 'split')
+  if (!swap) return { ...layout, kind }
+  const { follow, ...rest } = layout
+  return { ...rest, kind, panels: [layout.panels[1], layout.panels[0]], ...(follow === undefined ? {} : { follow: follow === 0 ? 1 : 0 }) }
+}
+
+/** The screen a zoom jumps closer on (null in a pip clip, where the small screen grows instead, and in a fitted one). */
+export function punchPanel(layout: ClipperLayout): 0 | 1 | null {
+  if (layout.kind === 'single') return 0
+  return layout.kind === 'split' ? (layout.follow ?? 0) : null
+}
+
+/** Whether clip second `t` falls inside a zoom. */
+export function zoomAt(zooms: readonly ClipperZoomSpan[] | undefined, t: number): boolean {
+  return !!zooms?.some((z) => t >= z.at && t < z.at + z.len)
 }
 
 /** The largest piece of the source with a screen's shape (width / height), in source pixels. */
@@ -369,8 +540,13 @@ export interface PanelView {
  * Every screen of a single or split layout: where it goes and which piece of the source fills it. `at` is where the
  * camera of a face-following screen stands at this instant (trackAt); without it every screen shows what was placed.
  */
-export function panelViews(layout: ClipperLayout, src: Size, frame: Size = CLIPPER_FRAME, at?: { panel: number; x: number; y: number } | null): PanelView[] {
-  return panelFrames(layout, frame).map((dst, i) => ({ dst, src: cropRect(at && at.panel === i ? { ...layout.panels[i], x: at.x, y: at.y } : layout.panels[i], dst.w / dst.h, src) }))
+export function panelViews(layout: ClipperLayout, src: Size, frame: Size = CLIPPER_FRAME, at?: { panel: number; x: number; y: number } | null, zoom?: ClipperZoom | null): PanelView[] {
+  // During a zoom one screen shows a closer piece of the source, or a pip clip's small screen is bigger.
+  const punch = zoom ? punchPanel(layout) : null
+  return panelFrames(layout, frame, zoom ? zoom.pip : 1).map((dst, i) => {
+    const placed = at && at.panel === i ? { ...layout.panels[i], x: at.x, y: at.y } : layout.panels[i]
+    return { dst, src: cropRect(punch === i && zoom ? { ...placed, zoom: placed.zoom * zoom.punch } : placed, dst.w / dst.h, src) }
+  })
 }
 
 // ---------- a screen that follows a face ----------
@@ -402,7 +578,7 @@ const TRACK_HEADROOM = 0.12
 /** The screen that follows a face in this layout, or null when none does. */
 export function followPanel(layout: ClipperLayout): 0 | 1 | null {
   if (layout.follow === undefined || layout.kind === 'fit') return null
-  return layout.kind === 'split' ? layout.follow : 0
+  return layout.kind === 'split' || layout.kind === 'pip' ? layout.follow : 0
 }
 
 /** The followed screen's crop as placed: centre and size as fractions of the source. */
@@ -414,18 +590,27 @@ export function followView(layout: ClipperLayout, src: Size, frame: Size = CLIPP
   return { x: (r.x + r.w / 2) / src.w, y: (r.y + r.h / 2) / src.h, w: r.w / src.w, h: r.h / src.h }
 }
 
-/** What a camera path was tracked for: the cut, and the followed screen's shape, zoom and placed spot. */
-export function trackKey(sourceId: string, m: Pick<ClipperMoment, 'startMs' | 'endMs'>, layout: ClipperLayout): string {
+/**
+ * What a camera path was tracked for: the cut, and the followed screen's shape, zoom and placed spot. `frame` is the
+ * picture area the screens are laid out in (clipArea); it only shows in the key when it is not the whole frame, so
+ * paths tracked before a hook bar existed stay current.
+ */
+export function trackKey(sourceId: string, m: Pick<ClipperMoment, 'startMs' | 'endMs'>, layout: ClipperLayout, frame: Size = CLIPPER_FRAME): string {
   const panel = followPanel(layout)
   if (panel === null) return ''
   const p = layout.panels[panel]
-  return [sourceId, m.startMs, m.endMs, layout.kind, panel, layout.kind === 'split' ? layout.splitAt.toFixed(3) : '', p.zoom.toFixed(2), p.x.toFixed(2), p.y.toFixed(2)].join(':')
+  const dst = panelFrames(layout, frame)[panel]
+  return [
+    sourceId, m.startMs, m.endMs, layout.kind, panel, layout.kind === 'split' ? layout.splitAt.toFixed(3) : '', p.zoom.toFixed(2), p.x.toFixed(2), p.y.toFixed(2),
+    ...(layout.kind === 'pip' && panel === 1 ? [(dst.w / dst.h).toFixed(3)] : []),
+    ...(frame.h !== CLIPPER_FRAME.h ? [`h${frame.h}`] : [])
+  ].join(':')
 }
 
 /** The camera path to use for a moment, or null when no screen follows a face or the path is stale. */
 export function activeTrack(settings: ClipperSettings, m: ClipperMoment, sourceId: string): ClipperTrack | null {
   const layout = momentLayout(settings, m)
-  return followPanel(layout) !== null && m.track && m.track.key === trackKey(sourceId, m, layout) ? m.track : null
+  return followPanel(layout) !== null && m.track && m.track.key === trackKey(sourceId, m, layout, clipArea(settings, m).size) ? m.track : null
 }
 
 const smooth = (u: number): number => u * u * (3 - 2 * u)
@@ -827,7 +1012,7 @@ function hash(s: string): string {
  * workspace can tell a clip that is up to date from one whose cut, screens or texts changed since.
  */
 export function momentRenderKey(
-  editor: { captionStyle?: unknown; captionFont?: unknown; captionColor?: unknown; captionHighlight?: unknown; captionBg?: unknown; captionScale?: unknown; captionSize?: unknown; captionWords?: unknown; captionPlace?: unknown; captionPosition?: unknown },
+  editor: { captionStyle?: unknown; captionFont?: unknown; captionColor?: unknown; captionHighlight?: unknown; captionBg?: unknown; captionScale?: unknown; captionSize?: unknown; captionWords?: unknown; captionPlace?: unknown; captionPosition?: unknown; musicAssetId?: unknown; musicVolumeDb?: unknown },
   settings: ClipperSettings,
   moment: ClipperMoment,
   sourceId: string
@@ -838,8 +1023,66 @@ export function momentRenderKey(
     ...(followPanel(momentLayout(settings, moment)) !== null ? [activeTrack(settings, moment, sourceId)] : []),
     settings.hook.show ? [settings.hook, moment.hook] : null,
     settings.subtitles.show ? [settings.subtitles, activeTranslation(settings, moment), editor.captionStyle, editor.captionFont, editor.captionColor, editor.captionHighlight, editor.captionBg, editor.captionScale, editor.captionSize, editor.captionWords, editor.captionPlace, editor.captionPosition] : null,
-    settings.banner ?? null, settings.watermark ?? null
+    settings.banner ?? null, settings.watermark ?? null,
+    // Zooms, sound effects and music appear only on clips that have them, so older clips keep their key.
+    ...(moment.zooms?.length ? [moment.zooms, settings.zoom] : []),
+    ...(moment.sounds?.length ? [moment.sounds, settings.sfxDb] : []),
+    ...(editor.musicAssetId ? [editor.musicAssetId, editor.musicVolumeDb ?? null, moment.musicStart ?? 0] : [])
   ]))
+}
+
+// ---------- sound: effects, music and levels ----------
+
+/** A sound effect's level in the mix, in dB: its own, moved by the project's effects volume. */
+export function soundDb(kind: ClipperSoundKind, sfxDb: number): number {
+  return (CLIPPER_SOUNDS.find((s) => s.id === kind)?.db ?? -12) + sfxDb
+}
+
+/** Music that enters after the hook fades in over this long, and every clip's music fades out over the last moments. */
+const MUSIC_FADE_IN = 1
+const MUSIC_FADE_OUT = 1.2
+/** A "silence" cue: the music is gone this long before its word, stays away, then returns. */
+const HUSH_BEFORE = 0.35
+const HUSH_HOLD = 1.1
+const HUSH_AFTER = 0.6
+
+/** The stretch of the clip a "silence" cue at `at` keeps the music away for, fades included (what a timeline draws). */
+export const hushSpan = (at: number): { start: number; end: number } => ({ start: at - HUSH_BEFORE * 2, end: at + HUSH_HOLD + HUSH_AFTER })
+
+const hushes = (m: Pick<ClipperMoment, 'sounds'>): number[] => (m.sounds ?? []).filter((c) => c.kind === 'silence').map((c) => c.at)
+
+/**
+ * How loud the background music is at clip second `t`, from 0 to 1 of its set volume: nothing before it enters, a
+ * fade in when it enters after the hook, a fade out at the end, and a dip to silence around every "silence" cue.
+ */
+export function musicGainAt(m: Pick<ClipperMoment, 'sounds' | 'musicStart'>, lengthSec: number, t: number): number {
+  const start = m.musicStart ?? 0
+  let gain = (start > 0 ? clamp((t - start) / MUSIC_FADE_IN, 0, 1) : 1) * clamp((lengthSec - t) / MUSIC_FADE_OUT, 0, 1)
+  for (const at of hushes(m)) gain *= 1 - clamp(Math.min((t - (at - HUSH_BEFORE * 2)) / HUSH_BEFORE, (at + HUSH_HOLD + HUSH_AFTER - t) / HUSH_AFTER), 0, 1)
+  return gain
+}
+
+/** musicGainAt as an FFmpeg expression of `t`, term for term, for the render's volume filter. */
+export function musicGainExpr(m: Pick<ClipperMoment, 'sounds' | 'musicStart'>, lengthSec: number): string {
+  const start = m.musicStart ?? 0
+  return [
+    ...(start > 0 ? [`clip((t-${start})/${MUSIC_FADE_IN},0,1)`] : []),
+    `clip((${ms(lengthSec)}-t)/${MUSIC_FADE_OUT},0,1)`,
+    ...hushes(m).map((at) => `(1-clip(min((t-${ms(at - HUSH_BEFORE * 2)})/${HUSH_BEFORE},(${ms(at + HUSH_HOLD + HUSH_AFTER)}-t)/${HUSH_AFTER}),0,1))`)
+  ].join('*')
+}
+
+/** The loudness (LUFS) the render levels a clip's speech to. */
+export const CLIPPER_LOUDNESS = -14
+
+/**
+ * Preview levels that keep the render's balance. The render lifts (or lowers) the speech to CLIPPER_LOUDNESS; the
+ * preview plays the source as it is, so it moves music and effects the other way by the same amount, or turns the
+ * source down when the render would. `loudness` is the cut's measured LUFS, null while it is not known.
+ */
+export function previewLevels(loudness: number | null): { speech: number; others: number } {
+  const gain = loudness === null ? 0 : clamp(CLIPPER_LOUDNESS - loudness, -12, 20)
+  return gain >= 0 ? { speech: 1, others: 10 ** (-gain / 20) } : { speech: 10 ** (gain / 20), others: 1 }
 }
 
 /** A title as a file or folder name Windows accepts. */

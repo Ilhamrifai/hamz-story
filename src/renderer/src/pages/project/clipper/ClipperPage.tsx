@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { AlertTriangle, Check, Download, FileVideo, Link2, Pause, Play, Plus, RefreshCw, Scissors, Sparkles, Upload } from 'lucide-react'
+import { AlertTriangle, Check, Download, FileVideo, Link2, Plus, RefreshCw, Scissors, Sparkles, Upload } from 'lucide-react'
 import { captionWordsOf, getCaptionFont, timelineChunks } from '@shared/captions'
 import {
   CLIPPER_COUNTS,
@@ -8,6 +8,7 @@ import {
   CLIPPER_UNTITLED,
   activeTrack,
   activeTranslation,
+  clipArea,
   clipperSettings,
   followPanel,
   momentLayout,
@@ -15,6 +16,7 @@ import {
   momentWords,
   trackAt,
   trackKey,
+  withLayoutKind,
   type ClipperLayout,
   type ClipperMoment,
   type ClipperSettings,
@@ -23,17 +25,21 @@ import {
   type YtdlpStatus
 } from '@shared/clipper'
 import { LANGUAGES } from '@shared/models'
+import type { MusicMood } from '@shared/musicMoods'
 import type { Asset, Job, WhisperStatus } from '@shared/types'
 import { Select } from '../../../components/Select'
-import { Badge, Button, Progress, Segmented, Switch, confirmDialog, cx, inputCls } from '../../../components/ui'
+import { Button, Progress, Segmented, Switch, confirmDialog, cx, inputCls } from '../../../components/ui'
 import { errorText, mmss } from '../../../lib/format'
 import { useElapsed } from '../../../lib/progress'
 import { useApp } from '../../../store/app'
 import { isRunning, useProject } from '../../../store/project'
 import { ProjectHeader } from '../ProjectHeader'
-import { ClipTab, JobProgress, LayoutTab, PublishTab, Section, TextTab, clock, seconds } from './ClipperPanels'
+import { ClipTab, JobProgress, LayoutTab, PublishTab, Section, TextTab, seconds } from './ClipperPanels'
 import { ClipperPreview, useClipPlayback } from './ClipperPreview'
+import { SoundTab, ZoomSection } from './ClipperSound'
+import { ClipperTimeline } from './ClipperTimeline'
 import { ensureClipperFonts, layersFor, loadBanner } from './draw'
+import { useClipSound } from './sound'
 
 /** The newest Clipper job of one of these kinds (and of this moment, when given). */
 function newestJob(jobs: Record<string, Job>, providers: string[], momentId?: string): Job | null {
@@ -238,8 +244,10 @@ function SourceStage({ settings, job }: { settings: ClipperSettings; job: Job | 
 
 // ---------- step 2: moments, screens, texts, publishing ----------
 
-type Tab = 'clip' | 'layout' | 'text' | 'publish'
-const TABS: { id: Tab; label: string }[] = [{ id: 'clip', label: 'Klip' }, { id: 'layout', label: 'Tata letak' }, { id: 'text', label: 'Teks' }, { id: 'publish', label: 'Terbitkan' }]
+type Tab = 'clip' | 'layout' | 'text' | 'sound' | 'publish'
+const TABS: { id: Tab; label: string }[] = [{ id: 'clip', label: 'Klip' }, { id: 'layout', label: 'Layar' }, { id: 'text', label: 'Teks' }, { id: 'sound', label: 'Suara' }, { id: 'publish', label: 'Terbitkan' }]
+/** Long enough for the longest clip; the render and the preview loop the song if a clip ever runs past it. */
+const MUSIC_SECONDS = 75
 
 function Workspace({ source, settings, importJob }: { source: Asset; settings: ClipperSettings; importJob: Job | null }) {
   const { project, assets, jobs, upsertJob, flush, addAsset } = useProject()
@@ -249,7 +257,11 @@ function Workspace({ source, settings, importJob }: { source: Asset; settings: C
   const [tab, setTab] = useState<Tab>(settings.moments.length ? 'clip' : 'layout')
   const [transcript, setTranscript] = useState<ClipperTranscript | null>(null)
   const [count, setCount] = useState(CLIPPER_DEFAULT_COUNT)
-  const [busy, setBusy] = useState<'find' | 'translate' | 'layout' | 'render' | 'track' | null>(null)
+  const [busy, setBusy] = useState<'find' | 'translate' | 'layout' | 'render' | 'track' | 'sounds' | 'zooms' | 'music' | null>(null)
+  // The project's sound effect files by kind (asset ids), the loudness of the cut on screen, and the music mood on offer.
+  const [soundBank, setSoundBank] = useState<Record<string, string>>({})
+  const [loudness, setLoudness] = useState<number | null>(null)
+  const [mood, setMood] = useState<MusicMood>('penasaran')
   const [progress, setProgress] = useState<string | null>(null)
   const [banner, setBanner] = useState<HTMLImageElement | null>(null)
   const [fonts, setFonts] = useState(0)
@@ -301,7 +313,8 @@ function Workspace({ source, settings, importJob }: { source: Asset; settings: C
   const chunks = useMemo(() => timelineChunks([{ start: 0, words, key: moment?.id ?? '' }], maxWords), [words, maxWords, moment?.id])
   // A screen that follows a face needs a camera path for the clip on screen. It is tracked by itself a moment after
   // the switch is turned on or the cut or screens change, once per state: a failure is not retried in a loop.
-  const wanted = moment && followPanel(momentLayout(settings, moment)) !== null ? trackKey(source.id, moment, momentLayout(settings, moment)) : ''
+  const area = clipArea(settings, moment)
+  const wanted = moment && followPanel(momentLayout(settings, moment)) !== null ? trackKey(source.id, moment, momentLayout(settings, moment), area.size) : ''
   const tracked = !!moment && !!activeTrack(settings, moment, source.id)
   const autoTrack = useRef<(momentId: string) => void>(() => undefined)
   const autoTried = useRef('')
@@ -314,6 +327,37 @@ function Workspace({ source, settings, importJob }: { source: Asset; settings: C
     }, 700)
     return () => clearTimeout(timer)
   }, [wanted, tracked, busy, momentId])
+  // Sound effect files are made the first time they are needed: on the Sound tab, or when a clip already has effects.
+  const usesSounds = tab === 'sound' || settings.moments.some((m) => m.sounds?.length)
+  useEffect(() => {
+    if (usesSounds) void window.api.clipper.sounds(source.projectId).then(setSoundBank, () => undefined)
+  }, [usesSounds, source.projectId])
+  const music = project?.editor.musicAssetId ? assets[project.editor.musicAssetId] : undefined
+  // The render levels the speech, so the preview needs the cut's loudness to play music and effects in that balance.
+  const mixes = !!music || !!moment?.sounds?.length
+  const cutStart = moment?.startMs ?? 0
+  const cutEnd = moment?.endMs ?? 0
+  useEffect(() => {
+    setLoudness(null)
+    if (!mixes || cutEnd <= cutStart) return
+    let alive = true
+    const timer = setTimeout(() => void window.api.clipper.loudness(source.projectId, cutStart, cutEnd).then((v) => alive && setLoudness(v), () => undefined), 500)
+    return () => {
+      alive = false
+      clearTimeout(timer)
+    }
+  }, [mixes, cutStart, cutEnd, source.projectId, source.id])
+  const soundUrls = useMemo(() => Object.fromEntries(Object.entries(soundBank).flatMap(([kind, id]) => (assets[id] ? [[kind, assets[id].url]] : []))), [soundBank, assets])
+  useClipSound(video, {
+    startSec: cutStart / 1000,
+    lengthSec: ((moment ? cutEnd - cutStart : durationMs) || 1) / 1000,
+    moment,
+    musicUrl: moment && music ? music.url : null,
+    musicDb: project?.editor.musicVolumeDb ?? -20,
+    sfxDb: settings.sfxDb,
+    soundUrls,
+    loudness
+  })
   if (!project) return null
   const layout = moment ? momentLayout(settings, moment) : settings.layout
   const translation = moment ? activeTranslation(settings, moment) : null
@@ -378,8 +422,45 @@ function Workspace({ source, settings, importJob }: { source: Asset; settings: C
       const from = moment ? moment.startMs : 0
       const span = moment ? moment.endMs - moment.startMs : durationMs
       const found = await window.api.clipper.suggestLayout(project.id, [0.15, 0.5, 0.85].map((f) => from + span * f))
-      setLayout(found)
-      toast('success', found.kind === 'split' ? 'AI menemukan facecam: klip dibuat dua layar. Geser kotaknya kalau belum pas.' : found.kind === 'fit' ? 'AI tidak melihat orang di video ini, jadi gambarnya ditampilkan utuh.' : 'AI menaruh layar di pembicaranya. Geser kalau belum pas.')
+      // A clip already shaped as picture plus small screen stays that way: the facecam goes in the box.
+      const boxed = layout.kind === 'pip' && found.kind === 'split'
+      setLayout(boxed ? { ...withLayoutKind(found, 'pip'), ...(layout.pip ? { pip: layout.pip } : {}) } : found)
+      toast('success', boxed ? 'AI menemukan facecam: facecam masuk kotak kecil, isi layarnya jadi gambar utama. Geser kalau belum pas.' : found.kind === 'split' ? 'AI menemukan facecam: klip dibuat dua layar. Geser kotaknya kalau belum pas.' : found.kind === 'fit' ? 'AI tidak melihat orang di video ini, jadi gambarnya ditampilkan utuh.' : 'AI menaruh layar di pembicaranya. Geser kalau belum pas.')
+    })
+  const suggestSounds = (ids: string[]): Promise<void> =>
+    guard('sounds', async () => {
+      await flush()
+      const out = await window.api.clipper.suggestSounds(project.id, ids)
+      setClipper((s) => ({ moments: s.moments.map((m) => (out[m.id] ? { ...m, sounds: out[m.id].sounds, musicStart: out[m.id].musicStart } : m)) }))
+      const first = out[moment?.id ?? ''] ?? Object.values(out)[0]
+      if (first) setMood(first.mood)
+      const total = Object.values(out).reduce((n, o) => n + o.sounds.length, 0)
+      toast('success', total ? `${total} efek suara dipasang${Object.keys(out).length > 1 ? ` di ${Object.keys(out).length} klip` : ''}. Putar klipnya untuk mendengar, lalu geser atau hapus yang kurang pas.` : 'AI menilai klip ini lebih enak tanpa efek suara.')
+    })
+  const suggestZooms = (ids: string[]): Promise<void> =>
+    guard('zooms', async () => {
+      await flush()
+      const out = await window.api.clipper.suggestZooms(project.id, ids)
+      setClipper((s) => ({ moments: s.moments.map((m) => (out[m.id] ? { ...m, zooms: out[m.id] } : m)) }))
+      const total = Object.values(out).reduce((n, z) => n + z.length, 0)
+      toast('success', total ? `${total} zoom dipasang. Putar klipnya untuk melihat, lalu atur panjangnya.` : 'AI tidak menemukan momen yang perlu di-zoom di klip ini.')
+    })
+  const applyMusic = (asset: Asset): void => {
+    addAsset(asset)
+    useProject.getState().updateEditor({ musicAssetId: asset.id })
+  }
+  const pickMusic = async (): Promise<void> => {
+    try {
+      const picked = await window.api.assets.pickMusic(project.id)
+      if (picked) applyMusic(picked)
+    } catch (e) {
+      toast('error', errorText(e))
+    }
+  }
+  const synthMusic = (wanted: MusicMood): Promise<void> =>
+    guard('music', async () => {
+      applyMusic(await window.api.assets.synthMusic(project.id, wanted, MUSIC_SECONDS))
+      toast('success', 'Musik siap dan dipakai semua klip. Tekan lagi untuk versi lain dengan suasana yang sama.')
     })
   const pickBanner = async (): Promise<void> => {
     try {
@@ -519,18 +600,15 @@ function Workspace({ source, settings, importJob }: { source: Asset; settings: C
       <main className="flex min-h-0 min-w-0 flex-col bg-paper">
         <div className="min-h-0 flex-1 p-4">
           <ClipperPreview
-            video={video} src={src} layout={layout} track={track} startSec={(moment?.startMs ?? 0) / 1000} settings={settings} moment={moment} chunks={chunks} translation={translation} t={play.t}
+            video={video} src={src} layout={layout} area={area} track={track} startSec={(moment?.startMs ?? 0) / 1000} settings={settings} moment={moment} chunks={chunks} translation={translation} t={play.t}
             editor={project.editor} edit={tab === 'layout'} editCaption={tab === 'text'} banner={banner} fonts={fonts} onLayout={setLayout}
           />
         </div>
-        <div className="flex h-14 shrink-0 items-center gap-3 border-t border-line bg-surface px-4">
-          <Button size="sm" variant="ink" className="w-9 px-0" aria-label={play.playing ? 'Jeda' : 'Putar'} title="Putar / jeda (Spasi)" onClick={play.toggle}>
-            {play.playing ? <Pause className="size-4" /> : <Play className="size-4" />}
-          </Button>
-          <span className="w-[132px] shrink-0 whitespace-nowrap font-mono text-xs text-ink-2">{clock(play.t * 1000)} / {clock(lengthSec * 1000)}</span>
-          <input type="range" min={0} max={lengthSec} step={0.01} value={Math.min(lengthSec, play.t)} onChange={(e) => play.seek(Number(e.target.value))} aria-label="Posisi pemutaran" className="min-w-0 flex-1" />
-          {!moment && <Badge tone="info">Seluruh video</Badge>}
-        </div>
+        <ClipperTimeline
+          lengthSec={lengthSec} t={play.t} playing={play.playing} chunks={chunks} moment={moment} music={music} canZoom={layout.kind !== 'fit'}
+          soundSec={Object.fromEntries(Object.entries(soundBank).map(([kind, id]) => [kind, (assets[id]?.durationMs ?? 0) / 1000]))}
+          onToggle={play.toggle} onSeek={play.seek} onMoment={(patch) => moment && setMoment(moment.id, patch)} onOpen={setTab}
+        />
       </main>
 
       <aside className="flex min-h-0 flex-col border-l border-line bg-surface">
@@ -540,10 +618,26 @@ function Workspace({ source, settings, importJob }: { source: Asset; settings: C
         <div className="scroll-thin min-h-0 flex-1 overflow-y-auto">
           {tab === 'layout' && (
             <LayoutTab
-              video={video} src={src} layout={layout} own={!!moment?.layout} canOwn={!!moment} settings={settings} bannerAsset={settings.banner ? assets[settings.banner.assetId] : undefined}
+              video={video} src={src} layout={layout} frame={area.size} own={!!moment?.layout} canOwn={!!moment} settings={settings} bannerAsset={settings.banner ? assets[settings.banner.assetId] : undefined}
               busy={busy === 'layout'} onLayout={setLayout} onAuto={() => void autoLayout()} onSettings={setClipper} onPickBanner={() => void pickBanner()}
               track={track} followAt={followAt} tracking={busy === 'track'} progress={progress} onFollow={setFollow} onTrack={() => moment && void trackNow([moment.id], true)}
               onOwn={(own) => moment && setClipper((s) => ({ moments: s.moments.map((m) => (m.id === moment.id ? (own ? { ...m, layout: s.layout } : (({ layout: _own, ...rest }) => rest)(m)) : m)) }))}
+              zoom={
+                <ZoomSection
+                  layout={layout} settings={settings} moment={moment} t={play.t} lengthSec={lengthSec} busy={busy === 'zooms'} progress={progress}
+                  onMoment={(patch) => moment && setMoment(moment.id, patch)} onSettings={setClipper} onSuggest={() => moment && void suggestZooms([moment.id])} onSeek={play.seek}
+                />
+              }
+            />
+          )}
+          {tab === 'sound' && (
+            <SoundTab
+              settings={settings} moment={moment} moments={settings.moments} t={play.t} lengthSec={lengthSec}
+              soundAssets={Object.fromEntries(Object.entries(soundBank).map(([kind, id]) => [kind, assets[id]]))}
+              music={music} musicDb={project.editor.musicVolumeDb} mood={mood} busy={busy === 'sounds' || busy === 'music' ? busy : null} progress={progress}
+              onMoment={(patch) => moment && setMoment(moment.id, patch)} onSettings={setClipper} onSuggest={(ids) => void suggestSounds(ids)}
+              onPickMusic={() => void pickMusic()} onSynthMusic={(m) => void synthMusic(m)} onRemoveMusic={() => useProject.getState().updateEditor({ musicAssetId: null })}
+              onMusicDb={(musicVolumeDb) => useProject.getState().updateEditor({ musicVolumeDb })} onMood={setMood} onSeek={play.seek}
             />
           )}
           {tab === 'text' && <TextTab settings={settings} layout={layout} moment={moment} moments={settings.moments} busy={busy === 'translate'} progress={progress} onSettings={setClipper} onTranslate={(ids) => void translate(ids)} />}

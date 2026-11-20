@@ -18,7 +18,7 @@ import type { HadithImportDraft, HadithImportEdit } from './hadithImport'
 import type { AudioReference } from './audioReference'
 import type { SentenceIdea } from './gameplay'
 import type { PunchlinePick } from './punchline'
-import type { ClipperLayers, ClipperLayout, ClipperMoment, ClipperTrack, ClipperTranscript, ClipperUploadRequest, ClipperUrlOptions, UploadPostProfile, YtdlpStatus } from './clipper'
+import type { ClipperLayers, ClipperLayout, ClipperMoment, ClipperSoundCue, ClipperTrack, ClipperTranscript, ClipperUploadRequest, ClipperUrlOptions, ClipperZoomSpan, UploadPostProfile, YtdlpStatus } from './clipper'
 
 /** A picture in the user's meme library (main/memes.ts). */
 export interface Meme {
@@ -134,6 +134,14 @@ export interface StudioApi {
      * face model is downloaded on first use) and reports progress as 'clipper' events.
      */
     track(projectId: string, momentIds: string[]): Promise<Record<string, ClipperTrack>>
+    /** The project's copy of every Clipper sound effect, made on first use: asset id by sound kind. */
+    sounds(projectId: string): Promise<Record<string, string>>
+    /** Sound effects, where the music enters and a fitting music mood for these moments, by moment id; not saved. One request each. */
+    suggestSounds(projectId: string, momentIds: string[]): Promise<Record<string, { sounds: ClipperSoundCue[]; musicStart: number; mood: MusicMood }>>
+    /** Stretches worth a zoom for these moments, by moment id; not saved. One request each. */
+    suggestZooms(projectId: string, momentIds: string[]): Promise<Record<string, ClipperZoomSpan[]>>
+    /** Loudness (LUFS) of a stretch of the source's sound as the render measures it; null for silence. Uses no AI. */
+    loudness(projectId: string, startMs: number, endMs: number): Promise<number | null>
     /** Screens suggested by the story model from up to three frames at these source times (one request with pictures). */
     suggestLayout(projectId: string, atMs: number[]): Promise<ClipperLayout>
     /** Renders one moment to MP4 with the text pictures the renderer drew; the job's result asset is the clip. */

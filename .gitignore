@@ -11,3 +11,6 @@ dist
 /1117.mp4
 /N3on clipper 1.mp4
 /N3on clipper 2.mp4
+
+# Any other clip dropped in the project root for reference stays local too.
+/*.mp4

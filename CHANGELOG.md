@@ -21,6 +21,18 @@ Cara menaikkan versi ada di [docs/pengembangan.md](docs/pengembangan.md#versi-da
     seperti ada kameramen. Wajah dicari di komputermu sendiri (model 230 KB diunduh sekali), tanpa kuota AI. Di klip
     dua layar, pilih layar atas atau bawah yang mengikuti.
   - Teks hook (putih, hitam, atau kuning), subtitle yang menyorot kata yang diucapkan, banner gambar, dan nama channel.
+  - **Bentuk klip "Kotak kecil"**: satu gambar memenuhi layar (misalnya game) dan gambar kedua jadi kotak di atasnya
+    (misalnya facecam di pojok). Kotaknya bisa diseret, diubah ukuran dan bentuknya, dan isinya bisa ditukar.
+  - **Pita judul**: gaya hook "Pita atas" menaruh teks hook sebagai judul di pita putih di atas layar, dengan gambar
+    klip disusun di bawahnya.
+  - **Zoom**: tandai bagian klip yang di-zoom, atau minta *Saran zoom dari AI*. Gambar melompat lebih dekat di punchline;
+    di bentuk Kotak kecil, kotaknya yang membesar saat reaksi lalu kembali kecil.
+  - **Tab Suara**: *Saran efek suara dari AI* memasang dentuman, pop, klik, ding, riser, whoosh, atau hening sesaat tepat
+    di kata yang cocok, lengkap dengan alasannya. Tiap efek bisa didengar, digeser, diganti, atau dihapus.
+  - **Musik latar untuk klip**: buat musik dari aplikasi atau pilih file sendiri. Musik masuk pelan setelah kalimat
+    pembuka, menghilang di momen hening, dan mengecil di akhir klip. Pratinjau memutar musik dan efeknya.
+  - **Timeline klip** di bawah pratinjau, seperti di editor: baris Subtitle, Zoom, Efek suara, dan Musik. Geser efek dan
+    zoom, tarik tepi zoom, geser batang musik untuk mengatur kapan musik masuk, dan klik untuk memindahkan playhead.
   - **Terjemahan**: subtitle bisa diterjemahkan ke bahasa lain dan tampil sebagai baris kedua, atau menggantikan aslinya.
   - Render MP4 1080×1920 per klip atau semuanya sekaligus, tanpa watermark, tersimpan di folder ekspor.
   - **Unggah lewat Upload-Post** (opsional): pasang kuncinya di Pengaturan, pilih profil, lalu terbitkan klip ke TikTok,

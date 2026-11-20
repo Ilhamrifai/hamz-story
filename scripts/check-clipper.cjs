@@ -1,6 +1,7 @@
 // Offline checks of the Clipper rules shared by the preview and the render (src/shared/clipper.ts): word times from
 // YouTube captions, cuts from transcript lines, screens and crops, stored settings, the render key and the camera path
-// of a screen that follows a face. No accounts, user files or network.
+// of a screen that follows a face, the small screen and title bar, zooms, and the music and sound effect rules. No
+// accounts, user files or network.
 const assert = require('node:assert/strict')
 const fs = require('node:fs')
 const path = require('node:path')
@@ -230,6 +231,121 @@ const src = { w: 1920, h: 1080 }
   assert.ok(Math.abs(view2.w - 607.5 / 1920) < 1e-9 && view2.h === 1 && view2.x === 0.5)
   checks++
   console.log('PASS a screen that follows a face')
+}
+
+// small screen over the main picture, the title bar and zooms
+{
+  const F = c.CLIPPER_FRAME
+  const pip = c.toClipperLayout({ kind: 'pip' })
+  const [whole, small] = c.panelFrames(pip)
+  assert.deepStrictEqual(whole, { x: 0, y: 0, w: F.w, h: F.h })
+  assert.ok(small.w % 2 === 0 && small.h % 2 === 0 && small.x >= 0 && small.y >= 0 && small.x + small.w <= F.w && small.y + small.h <= F.h, 'the small screen has even sides and stays in the frame')
+  assert.ok(small.x + small.w / 2 > F.w / 2 && small.y + small.h / 2 > F.h / 2, 'it starts in the bottom right corner')
+  // During a zoom it grows from the corner it sits in: that corner stays put.
+  const big = c.panelFrames(pip, F, 2)[1]
+  assert.ok(big.w > small.w * 1.5 && big.h > small.h * 1.5 && big.x + big.w <= F.w && big.y + big.h <= F.h)
+  assert.ok(Math.abs(big.x + big.w - (small.x + small.w)) <= 2 && Math.abs(big.y + big.h - (small.y + small.h)) <= 2, 'the near corner does not move')
+  const left = c.panelFrames(c.toClipperLayout({ kind: 'pip', pip: { x: 0.2, y: 0.2, w: 0.3, aspect: 1 } }))[1]
+  const leftBig = c.panelFrames(c.toClipperLayout({ kind: 'pip', pip: { x: 0.2, y: 0.2, w: 0.3, aspect: 1 } }), F, 2)[1]
+  assert.ok(Math.abs(leftBig.x - left.x) <= 2 && Math.abs(leftBig.y - left.y) <= 2 && leftBig.w > left.w, 'a box in the top left grows to the right and down')
+  assert.ok(c.panelFrames(pip, F, 50)[1].w <= F.w, 'a zoom never makes it wider than the frame')
+  // Two screens have the face on top; as a small-screen clip the face is the box and the content the picture behind.
+  const faceTop = c.toClipperLayout({ kind: 'split', follow: 0, panels: [{ x: 0.1, y: 0.2, zoom: 3 }, { x: 0.6, y: 0.5, zoom: 1 }] })
+  const boxed = c.withLayoutKind(faceTop, 'pip')
+  assert.ok(boxed.kind === 'pip' && boxed.panels[1].zoom === 3 && boxed.panels[0].x === 0.6 && boxed.follow === 1, 'the face and its camera move to the box')
+  assert.deepStrictEqual(c.withLayoutKind(boxed, 'split').panels, faceTop.panels)
+  assert.strictEqual(c.withLayoutKind(boxed, 'split').follow, 0)
+  assert.deepStrictEqual(c.withLayoutKind(faceTop, 'single').panels, faceTop.panels, 'other shapes keep the screens as they are')
+  // Old layouts keep their stored shape: the pip box is only written for pip clips.
+  assert.strictEqual(c.toClipperLayout({ kind: 'split' }).pip, undefined)
+
+  // The title bar takes the top of the frame and the screens are laid out under it.
+  const bar = c.clipperSettings({ clipper: { hook: { show: true, look: 'bar' } } })
+  const area = c.clipArea(bar, { hook: 'Judul klip' })
+  assert.ok(area.top > 0 && area.top % 2 === 0 && area.size.h === F.h - area.top && area.size.w === F.w)
+  assert.deepStrictEqual(c.clipArea(bar, { hook: '  ' }), { top: 0, size: F }, 'no text, no bar')
+  assert.deepStrictEqual(c.clipArea(c.clipperSettings({ clipper: {} }), { hook: 'Judul' }), { top: 0, size: F }, 'other hook looks leave the frame whole')
+  const under = c.panelFrames(c.toClipperLayout({ kind: 'split' }), area.size)
+  assert.ok(under[0].h + under[1].h === area.size.h && under[0].h % 2 === 0)
+
+  // Zooms: a stretch of the clip where the picture is closer, or the small screen bigger.
+  const zooms = [{ id: 'a', at: 4, len: 2 }, { id: 'b', at: 10, len: 1.5 }]
+  assert.ok(!c.zoomAt(zooms, 3.99) && c.zoomAt(zooms, 4) && c.zoomAt(zooms, 5.99) && !c.zoomAt(zooms, 6) && c.zoomAt(zooms, 11) && !c.zoomAt(undefined, 4))
+  const zoom = { punch: 1.5, pip: 2 }
+  const single = c.toClipperLayout({ kind: 'single' })
+  const near = c.panelViews(single, src, F, null, zoom)[0]
+  const far = c.panelViews(single, src)[0]
+  assert.ok(Math.abs(near.src.w - far.src.w / 1.5) < 1e-6 && near.dst.w === far.dst.w, 'a single screen jumps closer by the set amount')
+  const split = c.toClipperLayout({ kind: 'split', follow: 1 })
+  const splitNear = c.panelViews(split, src, F, null, zoom)
+  const splitFar = c.panelViews(split, src)
+  assert.ok(splitNear[0].src.w === splitFar[0].src.w && splitNear[1].src.w < splitFar[1].src.w, 'in two screens only the followed one zooms')
+  assert.strictEqual(c.punchPanel(pip), null)
+  const pipNear = c.panelViews(pip, src, F, null, zoom)
+  const pipFar = c.panelViews(pip, src)
+  assert.ok(pipNear[1].dst.w > pipFar[1].dst.w && Math.abs(pipNear[1].src.w - pipFar[1].src.w) < 1e-6 && pipNear[0].src.w === pipFar[0].src.w, 'a pip zoom grows the box and shows the same piece of the source')
+
+  // Stored zooms are kept inside the clip, in order; a clip without any keeps its old stored shape and render key.
+  const moment = { id: 'm', startMs: 0, endMs: 20000, title: 't', hook: 'h', description: '', reason: '', score: 50 }
+  const stored = c.clipperSettings({ clipper: { moments: [{ ...moment, zooms: [{ id: 'z2', at: 15, len: 30 }, { id: 'z1', at: 2, len: 1 }, { at: 99, len: 1 }, 'x'] }] } }).moments[0]
+  assert.deepStrictEqual(stored.zooms.map((z) => z.id), ['z1', 'z2'])
+  assert.ok(stored.zooms[1].at + stored.zooms[1].len <= 20 + 1e-9, 'a zoom ends with the clip')
+  const plain = c.clipperSettings({ clipper: { moments: [moment] } })
+  assert.ok(!('zooms' in plain.moments[0]) && !('sounds' in plain.moments[0]) && !('musicStart' in plain.moments[0]))
+  const key = c.momentRenderKey({}, plain, plain.moments[0], 'src')
+  const zoomed = { ...plain.moments[0], zooms: [{ id: 'a', at: 2, len: 1 }] }
+  assert.notStrictEqual(c.momentRenderKey({}, plain, zoomed, 'src'), key)
+  assert.notStrictEqual(c.momentRenderKey({}, { ...plain, zoom: { punch: 2, pip: 2 } }, zoomed, 'src'), c.momentRenderKey({}, plain, zoomed, 'src'), 'the zoom amount is part of a zoomed clip')
+  assert.strictEqual(c.momentRenderKey({}, { ...plain, zoom: { punch: 2, pip: 2 } }, plain.moments[0], 'src'), key, 'and not of a clip without zooms')
+  checks++
+  console.log('PASS small screen over the main picture, the title bar and zooms')
+}
+
+// music and sound effects
+{
+  const moment = { id: 'm', startMs: 0, endMs: 30000, title: 't', hook: 'h', description: '', reason: '', score: 50 }
+  // The envelope: silent before the music enters, fades in, full, away around a silence cue, fades out at the end.
+  const m = { musicStart: 3, sounds: [{ id: 's', kind: 'silence', at: 12, why: '' }, { id: 'p', kind: 'pop', at: 5, why: '' }] }
+  assert.strictEqual(c.musicGainAt(m, 30, 1), 0)
+  assert.ok(Math.abs(c.musicGainAt(m, 30, 3.5) - 0.5) < 1e-9)
+  assert.strictEqual(c.musicGainAt(m, 30, 6), 1)
+  assert.strictEqual(c.musicGainAt(m, 30, 11.9), 0, 'the music is gone before the word of a silence cue')
+  assert.strictEqual(c.musicGainAt(m, 30, 13), 0)
+  assert.strictEqual(c.musicGainAt(m, 30, 14), 1)
+  assert.ok(Math.abs(c.musicGainAt(m, 30, 29.4) - 0.5) < 1e-9)
+  assert.strictEqual(c.musicGainAt({}, 30, 0), 1, 'music from the first frame starts at full volume')
+  // The render's expression is the same formula: evaluated the way FFmpeg does, it matches at every instant.
+  const expr = c.musicGainExpr(m, 30)
+  const clip = (v, lo, hi) => Math.min(hi, Math.max(lo, v))
+  const run = new Function('t', 'clip', 'min', 'return ' + expr)
+  for (let t = 0; t <= 30; t += 0.05) assert.ok(Math.abs(run(t, clip, Math.min) - c.musicGainAt(m, 30, t)) < 1e-6, 'expression and function differ at ' + t)
+  assert.ok(!/[^0-9a-z.()*+\-\/,]/.test(expr), 'the expression holds nothing a filter graph would misread')
+
+  // Levels: an effect has its own level, moved by the project's effects volume.
+  assert.strictEqual(c.soundDb('impact', 3) - c.soundDb('impact', 0), 3)
+  assert.ok(c.CLIPPER_SOUNDS.some((s) => s.id === 'silence') && c.CLIPPER_SOUNDS.every((s) => s.label && s.use))
+  // The preview keeps the render's balance: quiet speech (the render lifts it) turns music and effects down instead.
+  const quiet = c.previewLevels(-24)
+  assert.ok(quiet.speech === 1 && Math.abs(quiet.others - 10 ** (-10 / 20)) < 1e-9)
+  const loud = c.previewLevels(-8)
+  assert.ok(loud.others === 1 && Math.abs(loud.speech - 10 ** (-6 / 20)) < 1e-9)
+  assert.deepStrictEqual(c.previewLevels(null), { speech: 1, others: 1 })
+
+  // Stored effects: known kinds only, inside the clip, in order.
+  const stored = c.clipperSettings({ clipper: { sfxDb: 99, moments: [{ ...moment, musicStart: 4.26, sounds: [{ id: 'b', kind: 'riser', at: 20, why: 'x' }, { id: 'a', kind: 'pop', at: 3 }, { id: 'c', kind: 'laser', at: 5 }, { id: 'd', kind: 'pop', at: 400 }] }] } })
+  assert.deepStrictEqual(stored.moments[0].sounds.map((s) => s.id), ['a', 'b'])
+  assert.ok(stored.sfxDb <= 12 && stored.moments[0].musicStart > 4 && stored.moments[0].musicStart < 4.5)
+  // Sounds and music are part of what a rendered clip looks like to "is it up to date".
+  const plain = c.clipperSettings({ clipper: { moments: [moment] } })
+  const key = c.momentRenderKey({}, plain, plain.moments[0], 'src')
+  assert.notStrictEqual(c.momentRenderKey({}, plain, { ...plain.moments[0], sounds: [{ id: 'a', kind: 'pop', at: 3, why: '' }] }, 'src'), key)
+  const withMusic = c.momentRenderKey({ musicAssetId: 'song', musicVolumeDb: -20 }, plain, plain.moments[0], 'src')
+  assert.notStrictEqual(withMusic, key)
+  assert.notStrictEqual(c.momentRenderKey({ musicAssetId: 'song', musicVolumeDb: -14 }, plain, plain.moments[0], 'src'), withMusic)
+  assert.notStrictEqual(c.momentRenderKey({ musicAssetId: 'song', musicVolumeDb: -20 }, plain, { ...plain.moments[0], musicStart: 3 }, 'src'), withMusic)
+  assert.strictEqual(c.momentRenderKey({ musicVolumeDb: -14 }, plain, plain.moments[0], 'src'), key, 'the music volume means nothing without music')
+  checks++
+  console.log('PASS music and sound effects')
 }
 
 fs.rmSync(work, { recursive: true, force: true })

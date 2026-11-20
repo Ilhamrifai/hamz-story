@@ -5,6 +5,8 @@ import {
   CLIPPER_HARD_MAX_SEC,
   CLIPPER_HARD_MIN_SEC,
   CLIPPER_MAX_ZOOM,
+  PIP_SHAPES,
+  withLayoutKind,
   UPLOAD_PLATFORMS,
   YOUTUBE_TITLE_MAX,
   bannerY,
@@ -31,7 +33,7 @@ import { errorText } from '../../../lib/format'
 import { useElapsed } from '../../../lib/progress'
 import { useApp } from '../../../store/app'
 import { isRunning, useProject } from '../../../store/project'
-import { PANEL_COLORS, PANEL_NAMES, SourceMap } from './ClipperPreview'
+import { PANEL_COLORS, SourceMap, panelNames } from './ClipperPreview'
 
 /** "1:23,4": a place in the source, to a tenth of a second. */
 export function clock(ms: number): string {
@@ -178,15 +180,20 @@ export function ClipTab({
 const LAYOUT_KINDS: { id: ClipperLayoutKind; label: string; title: string }[] = [
   { id: 'single', label: 'Satu layar', title: 'Satu potongan 9:16 dari video, misalnya wajah pembicara' },
   { id: 'split', label: 'Dua layar', title: 'Dua bagian video ditumpuk, misalnya facecam di atas dan game di bawah' },
+  { id: 'pip', label: 'Kotak kecil', title: 'Satu gambar memenuhi layar dan gambar kedua jadi kotak kecil di atasnya, misalnya game penuh dengan facecam di pojok' },
   { id: 'fit', label: 'Utuh + blur', title: 'Seluruh gambar video di tengah, dengan latar buram' }
 ]
 
 export function LayoutTab({
-  video, src, layout, own, canOwn, settings, bannerAsset, busy, track, followAt, tracking, progress, onLayout, onOwn, onAuto, onSettings, onPickBanner, onFollow, onTrack
+  video, src, layout, frame, own, canOwn, settings, bannerAsset, busy, track, followAt, tracking, progress, zoom, onLayout, onOwn, onAuto, onSettings, onPickBanner, onFollow, onTrack
 }: {
+  /** The zoom controls, shown right under the screens they act on. */
+  zoom?: ReactNode
   video: RefObject<HTMLVideoElement | null>
   src: Size
   layout: ClipperLayout
+  /** The room the screens are laid out in: the frame, or what a hook bar leaves under it. */
+  frame: Size
   /** The selected clip's camera path, when it is current for its cut and screens. */
   track: ClipperTrack | null
   /** Where that camera stands now. */
@@ -210,12 +217,14 @@ export function LayoutTab({
 }) {
   const elapsed = useElapsed(busy)
   const trackClock = useElapsed(tracking)
-  const frames = layout.kind === 'fit' ? [] : panelFrames(layout)
+  const frames = layout.kind === 'fit' ? [] : panelFrames(layout, frame)
   const follow = followPanel(layout)
+  const names = panelNames(layout)
+  const pip = layout.kind === 'pip' ? (layout.pip ?? { x: (frames[1].x + frames[1].w / 2) / frame.w, y: (frames[1].y + frames[1].h / 2) / frame.h, w: frames[1].w / frame.w, aspect: frames[1].w / frames[1].h }) : null
   return (
     <>
       <Section title="Bentuk klip">
-        <Segmented value={layout.kind} onChange={(kind: ClipperLayoutKind) => onLayout({ ...layout, kind })} options={LAYOUT_KINDS} size="sm" className="self-start" />
+        <Segmented value={layout.kind} onChange={(kind: ClipperLayoutKind) => onLayout(withLayoutKind(layout, kind))} options={LAYOUT_KINDS} size="sm" className="flex-wrap self-start" />
         <Button size="sm" variant="accent" className="self-start" loading={busy} icon={<Sparkles className="size-4" />} onClick={onAuto}>
           {busy ? `AI melihat videonya… ${elapsed ?? ''}` : 'Atur otomatis dengan AI'}
         </Button>
@@ -229,12 +238,12 @@ export function LayoutTab({
       </Section>
       {layout.kind !== 'fit' && (
         <Section title="Bagian video yang tampil">
-          <SourceMap video={video} src={src} layout={layout} at={followAt} onLayout={onLayout} />
+          <SourceMap video={video} src={src} layout={layout} frame={frame} at={followAt} onLayout={onLayout} />
           <p className="text-xs text-muted">Seret kotak untuk memilih bagian videonya, seret sudut kanan bawahnya untuk zoom. Di pratinjau, gambar juga bisa diseret dan digulir.</p>
           {frames.map((_, i) => (
             <Slider
               key={i}
-              label={frames.length > 1 ? `Zoom ${PANEL_NAMES[i].toLowerCase()}` : 'Zoom'}
+              label={frames.length > 1 ? `Zoom ${names[i].toLowerCase()}` : 'Zoom'}
               value={layout.panels[i].zoom}
               min={1}
               max={CLIPPER_MAX_ZOOM}
@@ -250,20 +259,39 @@ export function LayoutTab({
                 Tukar atas dan bawah
               </Button>
               <p className="flex flex-wrap gap-x-3 text-xs">
-                {PANEL_NAMES.map((n, i) => (
+                {names.map((n, i) => (
                   <span key={n} className="inline-flex items-center gap-1.5"><span className="size-2.5 rounded-sm" style={{ background: PANEL_COLORS[i] }} />{n}</span>
                 ))}
               </p>
             </>
           )}
+          {pip && (
+            <>
+              <Slider label="Ukuran kotak kecil" value={pip.w} min={0.15} max={0.9} step={0.01} show={percent(pip.w)} onChange={(w) => onLayout({ ...layout, pip: { ...pip, w } })} />
+              <div className="flex items-center gap-2 text-[13px]">
+                <span className="font-semibold">Bentuk kotak</span>
+                <Segmented
+                  value={String(PIP_SHAPES.reduce((best, s, i) => (Math.abs(s.aspect - pip.aspect) < Math.abs(PIP_SHAPES[best].aspect - pip.aspect) ? i : best), 0))}
+                  onChange={(v) => onLayout({ ...layout, pip: { ...pip, aspect: PIP_SHAPES[Number(v)].aspect } })}
+                  options={PIP_SHAPES.map((s, i) => ({ id: String(i), label: s.label }))}
+                  size="sm"
+                />
+              </div>
+              <Button size="sm" className="self-start" icon={<ArrowUpDown className="size-4" />} onClick={() => onLayout({ ...layout, panels: [layout.panels[1], layout.panels[0]] })}>
+                Tukar isi layar utama dan kotak
+              </Button>
+              <p className="text-xs text-muted">Seret kotak kecilnya di pratinjau untuk memindahkannya. Isi tiap layar dipilih lewat kotak berwarna di gambar sumber di atas.</p>
+            </>
+          )}
         </Section>
       )}
+      {zoom}
       {layout.kind !== 'fit' && (
         <Section title="Kamera mengikuti wajah" action={<Switch on={follow !== null} onChange={(on) => onFollow(on ? 0 : null)} label="Kamera mengikuti wajah" />}>
           {follow !== null && (
             <>
-              {layout.kind === 'split' && (
-                <Segmented value={String(follow)} onChange={(v) => onFollow(v === '1' ? 1 : 0)} options={PANEL_NAMES.map((label, i) => ({ id: String(i), label }))} size="sm" className="self-start" />
+              {(layout.kind === 'split' || layout.kind === 'pip') && (
+                <Segmented value={String(follow)} onChange={(v) => onFollow(v === '1' ? 1 : 0)} options={names.map((label, i) => ({ id: String(i), label }))} size="sm" className="self-start" />
               )}
               {!canOwn ? (
                 <p className="text-[13px] text-ink-2">Pilih satu momen dulu. Wajah dilacak per klip, sepanjang potongannya.</p>
@@ -330,7 +358,7 @@ export function LayoutTab({
 
 // ---------- Teks ----------
 
-const HOOK_LOOKS: { id: HookLook; label: string }[] = [{ id: 'light', label: 'Putih' }, { id: 'dark', label: 'Hitam' }, { id: 'yellow', label: 'Kuning' }]
+const HOOK_LOOKS: { id: HookLook; label: string; title?: string }[] = [{ id: 'light', label: 'Putih' }, { id: 'dark', label: 'Hitam' }, { id: 'yellow', label: 'Kuning' }, { id: 'bar', label: 'Pita atas', title: 'Pita putih di atas layar berisi judul, dengan gambar klip di bawahnya' }]
 const SUBTITLE_MODES: { id: SubtitleMode; label: string }[] = [{ id: 'original', label: 'Asli' }, { id: 'both', label: 'Asli + terjemahan' }, { id: 'translation', label: 'Terjemahan' }]
 const HOOK_TIMES = [{ value: 0, label: 'Sepanjang klip' }, { value: 3, label: '3 detik pertama' }, { value: 5, label: '5 detik pertama' }, { value: 8, label: '8 detik pertama' }]
 
@@ -360,11 +388,17 @@ export function TextTab({
       <Section title="Teks hook" action={<Switch on={hook.show} onChange={(show) => onSettings({ hook: { ...hook, show } })} label="Tampilkan teks hook" />}>
         {hook.show && (
           <>
-            <Segmented value={hook.look} onChange={(look) => onSettings({ hook: { ...hook, look } })} options={HOOK_LOOKS} size="sm" className="self-start" />
+            <Segmented value={hook.look} onChange={(look) => onSettings({ hook: { ...hook, look } })} options={HOOK_LOOKS} size="sm" className="flex-wrap self-start" />
             <Slider label="Ukuran" value={hook.scale} min={0.6} max={1.6} step={0.01} show={percent(hook.scale)} onChange={(scale) => onSettings({ hook: { ...hook, scale } })} />
-            <Slider label="Posisi" value={hookY(settings, layout)} min={0.04} max={0.96} step={0.005} show={hook.y === null ? 'otomatis' : percent(hook.y)} onChange={(y) => onSettings({ hook: { ...hook, y } })} />
-            {hook.y !== null && <AutoPlace onClick={() => onSettings({ hook: { ...hook, y: null } })} />}
-            <Select label="Lama tampil" value={hook.sec} onChange={(sec) => onSettings({ hook: { ...hook, sec } })} options={HOOK_TIMES} size="sm" />
+            {hook.look === 'bar' ? (
+              <p className="text-xs text-muted">Pita putih di atas layar berisi teks hook sebagai judul, dan gambar klip disusun di ruang di bawahnya. Pitanya tampil sepanjang klip.</p>
+            ) : (
+              <>
+                <Slider label="Posisi" value={hookY(settings, layout)} min={0.04} max={0.96} step={0.005} show={hook.y === null ? 'otomatis' : percent(hook.y)} onChange={(y) => onSettings({ hook: { ...hook, y } })} />
+                {hook.y !== null && <AutoPlace onClick={() => onSettings({ hook: { ...hook, y: null } })} />}
+                <Select label="Lama tampil" value={hook.sec} onChange={(sec) => onSettings({ hook: { ...hook, sec } })} options={HOOK_TIMES} size="sm" />
+              </>
+            )}
           </>
         )}
       </Section>

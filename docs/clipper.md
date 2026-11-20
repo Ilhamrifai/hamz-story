@@ -13,11 +13,13 @@ Proyek Clipper ditandai `editor.clipper` dan tidak memakai lima langkah proyek b
 1. Sumber     file dari komputer, atau link lewat yt-dlp           main/clipper.ts, services/ytdlp.ts
 2. Transkrip  subtitle otomatis situsnya (json3) atau Whisper      wordsFromJson3, whisperWords
 3. Momen      model cerita membaca transkrip bernomor baris        findClipperMoments
-4. Tata letak satu layar, dua layar, atau utuh + latar blur        shared/clipper.ts (panelViews, fitViews)
+4. Tata letak satu layar, dua layar, kotak kecil, utuh + blur      shared/clipper.ts (panelViews, fitViews)
    (opsional) satu layar mengikuti wajah                           services/faceDetect.ts, buildTrack, trackAt
-5. Teks       hook, subtitle karaoke, baris terjemahan             draw.ts, shared/captions.ts, translationBlock
-6. Render     satu proses FFmpeg per klip, 1080×1920 30 fps        renderMoment
-7. Unggah     opsional, lewat Upload-Post                          services/uploadPost.ts
+   (opsional) zoom di momen reaksi                                 zoomAt, suggestClipperZooms
+5. Teks       hook (kotak atau pita judul), subtitle, terjemahan   draw.ts, shared/captions.ts, translationBlock
+6. Suara      efek suara saran AI dan musik latar                  suggestClipperSounds, musicGainAt, sound.ts
+7. Render     satu proses FFmpeg per klip, 1080×1920 30 fps        renderMoment
+8. Unggah     opsional, lewat Upload-Post                          services/uploadPost.ts
 ```
 
 | Bagian | File |
@@ -30,6 +32,9 @@ Proyek Clipper ditandai `editor.clipper` dan tidak memakai lima langkah proyek b
 | Deteksi wajah (YuNet lewat ONNX Runtime) | `src/main/services/faceDetect.ts` |
 | Halaman, daftar momen, pratinjau, panel | `src/renderer/src/pages/project/clipper/` |
 | Gambar teks hook, banner, nama channel | `src/renderer/src/pages/project/clipper/draw.ts` |
+| Suara pratinjau (musik dan efek mengikuti video) | `src/renderer/src/pages/project/clipper/sound.ts` |
+| Tab Suara dan bagian Zoom | `src/renderer/src/pages/project/clipper/ClipperSound.tsx` |
+| Timeline klip di bawah pratinjau | `src/renderer/src/pages/project/clipper/ClipperTimeline.tsx` |
 
 ## Sumber dan transkrip
 
@@ -72,6 +77,7 @@ Hasilnya dikembalikan ke renderer, yang menyimpannya di `editor.clipper.moments`
 |---|---|
 | `single` | satu potongan 9:16 dari sumber |
 | `split` | dua layar ditumpuk dari sumber yang sama; `splitAt` adalah tinggi layar atas |
+| `pip` | layar pertama memenuhi frame dan layar kedua jadi kotak kecil di atasnya (`layout.pip`: titik tengah, lebar, bentuk) |
 | `fit` | seluruh gambar selebar frame di atas salinan yang diburamkan |
 
 Setiap layar punya `PanelCrop`: titik tengah (pecahan gambar sumber) dan zoom. `cropRect` mengubahnya jadi piksel sumber,
@@ -81,6 +87,16 @@ Setiap layar punya `PanelCrop`: titik tengah (pecahan gambar sumber) dan zoom. `
 *Atur otomatis dengan AI* (`suggestClipperLayout`) mengirim tiga frame ke model cerita, yang menjawab jenis adegan dan
 dua kotak (webcam, isi layar). `layoutFromBoxes` mengubahnya jadi tata letak. Hasilnya titik awal yang lalu digeser
 pengguna di pratinjau atau di peta sumber.
+
+Di klip dua layar, layar atas adalah wajah dan layar bawah isinya; di klip kotak kecil, isinya jadi gambar utama dan
+wajah masuk kotak. Karena itu `withLayoutKind` menukar kedua layar (dan layar yang mengikuti wajah) saat bentuknya
+diganti antara keduanya, dan *Atur otomatis dengan AI* mempertahankan bentuk kotak kecil kalau itu yang sedang dipakai.
+Kotak kecilnya dipindah dengan menyeretnya di pratinjau.
+
+**Pita judul.** Gaya hook `bar` memesan 15% tinggi frame di atas (`HEADER_SHARE`) untuk pita putih berisi teks hook.
+`clipArea` mengembalikan ruang yang tersisa, dan semua layar disusun di ruang itu lalu digeser turun: pratinjau lewat
+`area.top`, render lewat `pad=...:white`. Pitanya bagian dari tata letak, jadi tampil sepanjang klip (tidak mengikuti
+*Lama tampil*). Tanpa teks hook, pitanya tidak ada dan klip memakai seluruh frame.
 
 Tata letak proyek berlaku untuk semua klip. Satu klip bisa punya tata letak sendiri (`moment.layout`). Posisi hook dan
 banner mengikuti tata letak **tiap klip** (`hookY`, `bannerY`) selama nilainya `null`; begitu digeser pengguna, nilainya
@@ -113,6 +129,60 @@ SHA-256-nya diperiksa setiap dimuat. Pelacakan berjalan di prosesor, sekitar 4 d
 Batasannya: satu wajah per klip dan tidak tahu siapa yang sedang bicara; pada potongan gambar (cut) di video sumber,
 perpindahan kamera bisa meleset sampai 0,2 detik karena wajah hanya dilihat lima kali per detik.
 
+## Zoom
+
+`moment.zooms` berisi rentang (`at`, `len`, detik klip) tempat gambar lebih dekat. Zoom adalah **potongan langsung**
+(jump cut), bukan gerak halus, seperti video pendek pada umumnya:
+
+- Satu layar dan dua layar: layar yang di-zoom (`punchPanel`: satu-satunya layar, atau layar yang mengikuti wajah)
+  memotong bagian sumber yang lebih kecil, sebesar `settings.zoom.punch`.
+- Kotak kecil: kotaknya membesar `settings.zoom.pip` kali dari pojok terdekatnya (`pipFrame`), jadi tidak meluncur
+  melintasi gambar. Ini cara menonjolkan reaksi facecam.
+
+`panelViews(..., zoom)` memberi layar keadaan zoom; pratinjau memakainya saat `zoomAt` benar, dan render membuat layar
+versi zoom di samping versi biasa lalu menampilkannya dengan `overlay ... enable='gte(t,a)*lt(t,b)+...'` dari angka yang
+sama. *Saran zoom dari AI* (`suggestClipperZooms`) mengirim frasa bernomor dan model menjawab baris pertama dan terakhir
+tiap zoom (reaksi, punchline, kalimat kunci); paling banyak satu zoom per 8 detik dan tidak pernah di baris pembuka.
+
+## Suara: efek dan musik
+
+**Efek suara** disimpan per klip di `moment.sounds` (`kind`, `at`, `why`). Jenisnya ada di `CLIPPER_SOUNDS`: dentuman,
+pop, klik, ding, riser, whoosh, dan *hening sesaat* (bukan bunyi: musik menghilang di sekitar kata itu).
+`suggestClipperSounds` mengirim frasa bernomor dan panduan kapan tiap bunyi cocok (pembuka, detail penting, menjelang
+jawaban, reveal, punchline, pergantian adegan). Model menjawab baris dan **kata** tempat bunyi jatuh, jadi waktunya
+diambil dari transkrip, bukan ditebak model; riser ditaruh sebelum katanya. Jumlahnya dibatasi (sekitar satu per 5
+detik, jarak minimal 1,5 detik), karena terlalu ramai lebih buruk daripada kosong. Jawaban yang sama membawa detik
+musik masuk (`musicStart`, setelah kalimat hook) dan suasana musik yang disarankan.
+
+File bunyinya dibuat saat pertama dibutuhkan (`ensureClipperSounds`, aset audio dengan `meta.clipperSound`): file dari
+perpustakaan bunyi pengguna kalau ada, kalau tidak bunyi sintetis bawaan (`motionSynth.ts`, termasuk `riserWav`).
+
+**Musik latar** memakai `editor.musicAssetId` dan `editor.musicVolumeDb` seperti editor (file sendiri atau musik buatan
+aplikasi), berlaku untuk semua klip. Bentuk volumenya satu fungsi, `musicGainAt`: nol sebelum `musicStart`, naik pelan
+1 detik, menghilang di sekitar tiap *hening sesaat*, dan turun di 1,2 detik terakhir. `musicGainExpr` menulis rumus yang
+sama sebagai ekspresi filter `volume` FFmpeg (diuji suku demi suku di `check-clipper.cjs`).
+
+**Pratinjau = render.** Render meratakan ucapan ke -14 LUFS, sedangkan pratinjau memutar video sumber apa adanya. Supaya
+perbandingan ucapan, musik, dan efek sama, `clipper:loudness` mengukur kerasnya potongan itu dan `previewLevels`
+menggeser musik dan efek (atau mengecilkan videonya) sebesar selisihnya. `sound.ts` memutar musik mengikuti detik klip
+dan membunyikan efek yang terlewati di antara dua frame.
+
+## Timeline
+
+Di bawah pratinjau ada timeline klip (`ClipperTimeline.tsx`) dengan tampilan timeline editor: baris Subtitle, Zoom, Efek
+suara, dan Musik pada satu sumbu waktu, dengan playhead. Ia tidak menyimpan apa pun sendiri; yang diubah adalah bidang
+momen yang sama dengan tab Suara dan bagian Zoom (`moment.sounds`, `moment.zooms`, `moment.musicStart`).
+
+- Klik atau seret di area kosong memindahkan playhead; klik potongan subtitle melompat ke sana.
+- Efek suara dan zoom digeser untuk memindahkan; tepi zoom ditarik untuk mengubah panjangnya; batang musik digeser
+  untuk mengatur kapan musik masuk. *Hening sesaat* digambar selebar rentang musiknya menghilang (`hushSpan`).
+- Tombol tambah efek dan tambah zoom bekerja di posisi playhead; Delete menghapus yang dipilih; klik dua kali membuka
+  panel pengaturannya.
+- Urutan elemen di DOM mengikuti ID, bukan waktu: array diurutkan ulang saat digeser, dan elemen yang berpindah tempat
+  di DOM akan kehilangan *pointer capture* di tengah seretan.
+
+Timeline bisa disembunyikan (pilihan diingat di `localStorage`); saat tersembunyi, bilah putar kembali berisi slider.
+
 ## Teks
 
 - **Hook, banner, nama channel** digambar sekali oleh renderer di kanvas 1080×1920 (`draw.ts`). Pratinjau menampilkan
@@ -128,8 +198,11 @@ perpindahan kamera bisa meleset sampai 0,2 detik karena wajah hanya dilihat lima
 ## Render
 
 `renderMoment` menjalankan satu FFmpeg per klip: `-ss`/`-t` sebelum input, layar dari `panelViews` atau `fitViews`, lalu
-PNG lapisan, lalu `ass`. Audio diratakan dengan `loudnorm` ke -14 LUFS. Encoder GPU diuji sekali per sesi aplikasi dan
-kembali ke CPU kalau gagal.
+PNG lapisan, lalu `ass`. Encoder GPU diuji sekali per sesi aplikasi dan kembali ke CPU kalau gagal.
+
+Audio: ucapan diratakan dengan `loudnorm` ke -14 LUFS. Musik diulang (`-stream_loop -1`), ditunda sampai `musicStart`,
+dan dibentuk `musicGainExpr`; tiap efek suara adalah satu input yang ditunda ke detiknya (`adelay`). Semuanya dicampur
+dengan `amix normalize=0` lalu limiter, jadi ucapan tetap di levelnya dan tidak ada yang dinormalkan ulang.
 
 Hasilnya aset `export` di `clipper/out/` dengan `meta.clipperMoment` dan `meta.renderKey`. File yang sama muncul di
 folder ekspor dengan nama terbaca (`<folder ekspor>/<judul proyek>/01 Judul klip.mp4`) lewat **hard link**, atau salinan

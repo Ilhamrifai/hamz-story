@@ -1,7 +1,7 @@
 // The still pictures over a clip: the hook text, the user's banner and the channel name. They are drawn once, here,
 // on a canvas the size of the output frame. The preview shows that canvas scaled down and the render lays the very
 // same pixels over the video as a PNG, so the two cannot differ (and emoji keep their colours, which libass cannot do).
-import { CLIPPER_FRAME, bannerY, hookY, momentLayout, type ClipperHook, type ClipperLayers, type ClipperLayout, type ClipperMoment, type ClipperSettings, type HookLook } from '@shared/clipper'
+import { CLIPPER_FRAME, bannerY, clipArea, hookY, momentLayout, type ClipperHook, type ClipperLayers, type ClipperLayout, type ClipperMoment, type ClipperSettings, type HookLook, type Size } from '@shared/clipper'
 
 const F = CLIPPER_FRAME
 /** Poppins for the letters; emoji fall through to the system's colour emoji font. */
@@ -9,7 +9,8 @@ const FAMILY = "'Poppins', 'Segoe UI Emoji', 'Apple Color Emoji', 'Noto Color Em
 const HOOK_LOOKS: Record<HookLook, { box: string; ink: string }> = {
   light: { box: '#FFFFFF', ink: '#111111' },
   dark: { box: '#141414', ink: '#FFFFFF' },
-  yellow: { box: '#FFE500', ink: '#111111' }
+  yellow: { box: '#FFE500', ink: '#111111' },
+  bar: { box: '#FFFFFF', ink: '#111111' }
 }
 /** Hook text size at scale 1, as a fraction of the frame height. */
 const HOOK_SIZE = 0.023
@@ -51,10 +52,41 @@ function roundRect(ctx: CanvasRenderingContext2D, x: number, y: number, w: numbe
   ctx.roundRect(x, y, w, h, Math.min(r, w / 2, h / 2))
 }
 
-/** The hook as stacked rounded boxes, one per line, each as wide as its words, centred on `y` (a fraction of the height). */
-export function drawHook(ctx: CanvasRenderingContext2D, text: string, hook: ClipperHook, y: number): void {
+/**
+ * The hook as a band across the top of the frame, `height` pixels tall, with the text set from the left as a title
+ * above the picture. The text shrinks until its lines fit the band.
+ */
+function drawBar(ctx: CanvasRenderingContext2D, text: string, hook: ClipperHook, height: number): void {
+  const look = HOOK_LOOKS.bar
+  const side = F.w * 0.045
+  ctx.save()
+  ctx.fillStyle = look.box
+  ctx.fillRect(0, 0, F.w, height)
+  ctx.textAlign = 'left'
+  ctx.textBaseline = 'middle'
+  let px = F.h * 0.0245 * hook.scale
+  let lines: string[] = []
+  for (let tries = 0; tries < 14; tries++) {
+    ctx.font = `700 ${px}px ${FAMILY}`
+    lines = greedy(ctx, text.split(/\s+/).filter(Boolean), F.w - side * 2)
+    if (lines.length * px * 1.3 <= height - px * 0.7) break
+    px *= 0.93
+  }
+  const lineH = px * 1.3
+  const top = (height - lines.length * lineH) / 2
+  ctx.fillStyle = look.ink
+  lines.forEach((l, i) => ctx.fillText(l, side, top + i * lineH + lineH / 2 + px * 0.03))
+  ctx.restore()
+}
+
+/**
+ * The hook as stacked rounded boxes, one per line, each as wide as its words, centred on `y` (a fraction of the
+ * height). With the "bar" look and a band of `bar` pixels reserved at the top (clipArea), it is that band instead.
+ */
+export function drawHook(ctx: CanvasRenderingContext2D, text: string, hook: ClipperHook, y: number, bar = 0): void {
   const clean = text.trim()
   if (!clean) return
+  if (hook.look === 'bar' && bar > 0) return drawBar(ctx, clean, hook, bar)
   const px = F.h * HOOK_SIZE * hook.scale
   const look = HOOK_LOOKS[hook.look]
   ctx.save()
@@ -91,12 +123,12 @@ export function drawHook(ctx: CanvasRenderingContext2D, text: string, hook: Clip
 }
 
 /** Banner and channel name: what stays on screen for the whole clip. Returns whether anything was drawn. */
-export function drawAlways(ctx: CanvasRenderingContext2D, settings: ClipperSettings, layout: ClipperLayout, banner: HTMLImageElement | null): boolean {
+export function drawAlways(ctx: CanvasRenderingContext2D, settings: ClipperSettings, layout: ClipperLayout, banner: HTMLImageElement | null, area: { top: number; size: Size } = { top: 0, size: F }): boolean {
   let drawn = false
   if (settings.banner && banner && banner.naturalWidth > 0) {
     const w = settings.banner.width * F.w
     const h = (w * banner.naturalHeight) / banner.naturalWidth
-    ctx.drawImage(banner, (F.w - w) / 2, bannerY(settings, layout) * F.h - h / 2, w, h)
+    ctx.drawImage(banner, (F.w - w) / 2, bannerY(settings, layout, area) * F.h - h / 2, w, h)
     drawn = true
   }
   if (settings.watermark) {
@@ -151,10 +183,11 @@ export async function layersFor(settings: ClipperSettings, moment: ClipperMoment
   await ensureClipperFonts()
   const banner = await loadBanner(settings.banner?.assetId)
   const layout = momentLayout(settings, moment)
+  const area = clipArea(settings, moment)
   const always = canvas()
-  const hasAlways = drawAlways(always.ctx, settings, layout, banner)
+  const hasAlways = drawAlways(always.ctx, settings, layout, banner, area)
   const hook = canvas()
   const hasHook = settings.hook.show && !!moment.hook.trim()
-  if (hasHook) drawHook(hook.ctx, moment.hook, settings.hook, hookY(settings, layout))
+  if (hasHook) drawHook(hook.ctx, moment.hook, settings.hook, hookY(settings, layout), area.top)
   return { always: hasAlways ? always.el.toDataURL('image/png') : null, hook: hasHook ? hook.el.toDataURL('image/png') : null }
 }

@@ -48,7 +48,7 @@ Jendela dibuat dengan `sandbox: true`, `contextIsolation: true`, `nodeIntegratio
 | `models:list` | | daftar model live dari penyedia (dicache) |
 | `export:*` | start, defaultFolder, pickFolder, reveal | ekspor MP4 |
 | `whisper:*` | status, download, cancel, remove, openFolder | model Whisper lokal |
-| `clipper:*` | pickSource, importUrl, transcribe, transcript, findMoments, translate, track, suggestLayout, render, upload, reveal, ytdlpStatus, installYtdlp | proyek Clipper (lihat [clipper.md](clipper.md)) |
+| `clipper:*` | pickSource, importUrl, transcribe, transcript, findMoments, translate, track, suggestLayout, sounds, suggestSounds, suggestZooms, loudness, render, upload, reveal, ytdlpStatus, installYtdlp | proyek Clipper (lihat [clipper.md](clipper.md)) |
 | `uploadPost:profiles` | | profil akun Upload-Post dan jejaring yang terhubung |
 | `app:*` | openExternal (hanya https), copyText, version | utilitas |
 

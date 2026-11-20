@@ -170,9 +170,28 @@ function finish(samples: Float32Array): Float32Array {
   return samples.map((v, i) => v * gain * Math.min(1, (samples.length - 1 - i) / tail))
 }
 
+/**
+ * A riser for the Clipper: hiss and a tone that climb for two seconds and stop dead, to lead into a reveal. It is not
+ * one of the synth kinds: everywhere else a riser plays only from the user's sound library, and that stays so.
+ */
+export function riserWav(): { wav: Buffer; durationMs: number } {
+  const noise = noiseFrom(131), low = lowpass(), high = highpass()
+  const seconds = 2
+  return encode(finish(render(seconds, (t) => {
+    const u = t / seconds
+    const rise = u ** 1.7
+    // Both the tone and the brightness of the hiss climb, faster towards the end.
+    const tone = Math.sin(2 * Math.PI * (160 * t + (1500 - 160) * seconds * (u ** 3) / 3))
+    return rise * (0.55 * low(high(noise(), 300 + 900 * u), 500 + 9000 * u * u) + 0.4 * tone)
+  })))
+}
+
 /** A 48 kHz mono 16-bit WAV of the sound, with its length. */
 export function motionSoundWav(kind: SynthSoundKind): { wav: Buffer; durationMs: number } {
-  const samples = finish(RECIPES[kind]())
+  return encode(finish(RECIPES[kind]()))
+}
+
+function encode(samples: Float32Array): { wav: Buffer; durationMs: number } {
   const wav = Buffer.alloc(44 + samples.length * 2)
   wav.write('RIFF', 0, 'ascii')
   wav.writeUInt32LE(36 + samples.length * 2, 4)

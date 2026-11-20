@@ -1922,3 +1922,29 @@ Dua hal yang ditemukan saat menguji dengan video sungguhan:
   wajah asli 0,8 detik kemudian. Sekarang wajah dipilih dari dua detik ke depan: yang terlihat minimal 60% waktu.
 - `crop` pada 4:2:0 hanya bisa mulai di piksel genap, sehingga pan pelan bergerak bertangga. Layar yang mengikuti wajah
   dikonversi ke 4:4:4 dulu dan memakai `exact=1`, lalu kembali ke 4:2:0 sebelum ditumpuk.
+
+## Clipper: zoom adalah potongan langsung, dan kotak kecil membesar dari pojoknya
+
+Video referensi (gameplay penuh dengan facecam di pojok) menonjolkan reaksi dengan membesarkan facecam seketika, lalu
+mengecilkannya lagi. Zoom halus per frame butuh ekspresi `scale` yang dihitung tiap frame dan sulit disamakan dengan
+kanvas pratinjau. Potongan langsung cukup dengan dua versi layar dan `overlay ... enable=`, dan pratinjau cukup
+bertanya `zoomAt(t)`. Kotak kecil membesar dari pojok terdekatnya supaya tidak pernah meluncur melintasi gambar utama.
+
+## Clipper: AI memilih kata untuk efek suara, bukan detik
+
+Model bahasa buruk dalam menebak detik, tetapi baik dalam menunjuk kata ("pop di angka 1%"). Jawabannya berupa nomor
+baris dan kata, lalu waktunya diambil dari transkrip Whisper. Bunyi jadi jatuh tepat di katanya, dan jawaban yang
+menunjuk kata yang tidak ada bisa dibuang. "Hening sesaat" bukan file bunyi, melainkan lekukan pada volume musik.
+
+## Clipper: pratinjau menyamakan keseimbangan suara, bukan kerasnya
+
+Render meratakan ucapan dengan `loudnorm`; elemen `<video>` di pratinjau tidak bisa dikeraskan di atas 1. Daripada
+memasang Web Audio di jalur video, pratinjau mengukur kerasnya
+potongan sekali lewat FFmpeg dan menggeser musik serta efek sebesar selisihnya. Yang terdengar di pratinjau lebih pelan
+atau lebih keras daripada file jadinya, tetapi perbandingan ucapan, musik, dan efek sama.
+
+## Clipper: pita judul memesan ruang, bukan menimpa gambar
+
+Gaya hook "Pita atas" bukan sekadar kotak putih di atas video: layar-layar disusun ulang di ruang di bawahnya
+(`clipArea`), supaya tidak ada bagian gambar yang tertutup dan pembagian dua layar tetap proporsional. Jalur kamera
+(`trackKey`) ikut memuat tinggi ruang itu, karena bentuk layar yang berubah mengubah potongan sumbernya.

@@ -1,7 +1,7 @@
 import { importCartoonReferences } from './cartoonReferences'
 import { analyzeAudioReference, AUDIO_REFERENCE_EXTENSIONS } from './audioReference'
 import { importGameplay, suggestPunchlines, suggestSentencePictures } from './gameplay'
-import { clipperTranscript, findClipperMoments, importClipperFile, importClipperUrl, renderClipperMoment, revealClipperClip, suggestClipperLayout, trackClipperMoments, transcribeClipper, translateClipperMoments, uploadClipperMoment } from './clipper'
+import { clipperLoudness, clipperTranscript, ensureClipperSounds, findClipperMoments, suggestClipperSounds, suggestClipperZooms, importClipperFile, importClipperUrl, renderClipperMoment, revealClipperClip, suggestClipperLayout, trackClipperMoments, transcribeClipper, translateClipperMoments, uploadClipperMoment } from './clipper'
 import { installYtdlp, ytdlpStatus } from './services/ytdlp'
 import * as uploadPost from './services/uploadPost'
 import { CLIPPER_EXTENSIONS, type ClipperLayers, type ClipperUploadRequest, type ClipperUrlOptions } from '@shared/clipper'
@@ -218,6 +218,10 @@ export function registerIpc(): void {
   handle('clipper:findMoments', (projectId: string, count: number) => findClipperMoments(projectId, Number(count)))
   handle('clipper:translate', (projectId: string, momentIds: string[]) => translateClipperMoments(projectId, Array.isArray(momentIds) ? momentIds.map(String) : []))
   handle('clipper:track', (projectId: string, momentIds: string[]) => trackClipperMoments(projectId, Array.isArray(momentIds) ? momentIds.map(String) : []))
+  handle('clipper:sounds', (projectId: string) => ensureClipperSounds(projectId))
+  handle('clipper:suggestSounds', (projectId: string, momentIds: string[]) => suggestClipperSounds(projectId, Array.isArray(momentIds) ? momentIds.map(String) : []))
+  handle('clipper:suggestZooms', (projectId: string, momentIds: string[]) => suggestClipperZooms(projectId, Array.isArray(momentIds) ? momentIds.map(String) : []))
+  handle('clipper:loudness', (projectId: string, startMs: number, endMs: number) => clipperLoudness(projectId, Number(startMs), Number(endMs)))
   handle('clipper:suggestLayout', (projectId: string, atMs: number[]) => suggestClipperLayout(projectId, Array.isArray(atMs) ? atMs.map(Number) : []))
   handle('clipper:render', (projectId: string, momentId: string, layers: ClipperLayers) => renderClipperMoment(projectId, momentId, layers))
   handle('clipper:upload', (projectId: string, assetId: string, req: ClipperUploadRequest) => uploadClipperMoment(projectId, assetId, req))
