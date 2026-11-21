@@ -6,10 +6,12 @@ import {
   CLIPPER_DEFAULT_COUNT,
   CLIPPER_HARD_MIN_SEC,
   CLIPPER_UNTITLED,
+  CLIPPER_LOUDNESS,
   activeTrack,
   activeTranslation,
   clipArea,
   clipperSettings,
+  CLIPPER_SOUNDS,
   followPanel,
   momentLayout,
   momentRenderKey,
@@ -17,6 +19,7 @@ import {
   trackAt,
   trackKey,
   withLayoutKind,
+  voiceFocusAsset,
   type ClipperLayout,
   type ClipperMoment,
   type ClipperSettings,
@@ -24,7 +27,9 @@ import {
   type ClipperUpload,
   type YtdlpStatus
 } from '@shared/clipper'
+import { isClipperFileKey, clipperSoundGroup } from '@shared/clipperSoundLibrary'
 import { LANGUAGES } from '@shared/models'
+import { momentCategoryLabel, momentSearchOptions } from '@shared/clipperSearch'
 import type { MusicMood } from '@shared/musicMoods'
 import type { Asset, Job, WhisperStatus } from '@shared/types'
 import { Select } from '../../../components/Select'
@@ -38,6 +43,8 @@ import { ClipTab, JobProgress, LayoutTab, PublishTab, Section, TextTab, seconds 
 import { ClipperPreview, useClipPlayback } from './ClipperPreview'
 import { SoundTab, ZoomSection } from './ClipperSound'
 import { ClipperTimeline } from './ClipperTimeline'
+import { ClipperVoiceFocus } from './ClipperVoiceFocus'
+import { ClipperMomentKinds } from './ClipperMomentKinds'
 import { ensureClipperFonts, layersFor, loadBanner } from './draw'
 import { useClipSound } from './sound'
 
@@ -333,6 +340,7 @@ function Workspace({ source, settings, importJob }: { source: Asset; settings: C
     if (usesSounds) void window.api.clipper.sounds(source.projectId).then(setSoundBank, () => undefined)
   }, [usesSounds, source.projectId])
   const music = project?.editor.musicAssetId ? assets[project.editor.musicAssetId] : undefined
+  const focused = moment?.voiceFocus?.enabled ? voiceFocusAsset(Object.values(assets), source.localPath, moment) : null
   // The render levels the speech, so the preview needs the cut's loudness to play music and effects in that balance.
   const mixes = !!music || !!moment?.sounds?.length
   const cutStart = moment?.startMs ?? 0
@@ -356,7 +364,9 @@ function Workspace({ source, settings, importJob }: { source: Asset; settings: C
     musicDb: project?.editor.musicVolumeDb ?? -20,
     sfxDb: settings.sfxDb,
     soundUrls,
-    loudness
+    loudness: focused ? CLIPPER_LOUDNESS : loudness,
+    voiceUrl: focused?.url ?? null,
+    onVoiceError: () => toast('error', 'Hasil Fokus suara tidak bisa diputar. Proses ulang klip ini atau pilih Asli.')
   })
   if (!project) return null
   const layout = moment ? momentLayout(settings, moment) : settings.layout
@@ -392,15 +402,20 @@ function Workspace({ source, settings, importJob }: { source: Asset; settings: C
       const ok = await confirmDialog({ title: 'Ganti daftar momen?', body: 'Momen yang sekarang diganti dengan pilihan baru dari AI. Klip yang sudah dirender tetap ada di folder ekspor.', confirm: 'Cari momen baru' })
       if (!ok) return
     }
+    let newMoments: ClipperMoment[] = []
+    const search = momentSearchOptions(settings.momentSearch)
     await guard('find', async () => {
       await flush()
-      const found = await window.api.clipper.findMoments(project.id, count)
-      setClipper({ moments: found })
+      const result = await window.api.clipper.findMoments(project.id, count, search)
+      if (useProject.getState().project?.id !== project.id) return
+      const found = result.moments
+      newMoments = found
+      setClipper({ moments: found, momentSearchReport: { requested: count, found: found.length, summary: result.summary, ...search, sourceId: source.id } })
       setSelectedId(found[0]?.id ?? null)
       setTab('clip')
-      toast('success', `${found.length} momen ditemukan, diurutkan dari yang paling menjanjikan.`)
+      toast(found.length ? 'success' : 'info', result.summary)
     })
-    if (current().subtitles.translateTo && current().moments.length) await translate(current().moments.map((m) => m.id))
+    if (newMoments.length && useProject.getState().project?.id === project.id && current().subtitles.translateTo) await translate(newMoments.map((m) => m.id))
   }
   const addMoment = (): void => {
     const at = Math.round(Math.max(0, Math.min(durationMs - CLIPPER_HARD_MIN_SEC * 1000, (video.current?.currentTime ?? 0) * 1000)))
@@ -432,6 +447,7 @@ function Workspace({ source, settings, importJob }: { source: Asset; settings: C
     guard('sounds', async () => {
       await flush()
       const out = await window.api.clipper.suggestSounds(project.id, ids)
+      setSoundBank(await window.api.clipper.sounds(project.id))
       setClipper((s) => ({ moments: s.moments.map((m) => (out[m.id] ? { ...m, sounds: out[m.id].sounds, musicStart: out[m.id].musicStart } : m)) }))
       const first = out[moment?.id ?? ''] ?? Object.values(out)[0]
       if (first) setMood(first.mood)
@@ -526,6 +542,7 @@ function Workspace({ source, settings, importJob }: { source: Asset; settings: C
             <span className="flex-1 text-sm font-bold">Momen</span>
             <span className="text-xs text-muted">{mmss(durationMs)} sumber</span>
           </div>
+          <ClipperMomentKinds value={settings.momentSearch} disabled={busy !== null || importing} onChange={(momentSearch) => setClipper({ momentSearch })} />
           {importing && importJob ? (
             <JobProgress job={importJob} fallback="Mentranskripsi" />
           ) : !transcribedWords && source.meta.hasAudio !== false ? (
@@ -548,6 +565,7 @@ function Workspace({ source, settings, importJob }: { source: Asset; settings: C
               </div>
             </div>
           )}
+          {settings.momentSearchReport?.sourceId === source.id && <p role="status" className="text-xs leading-relaxed text-ink-2" aria-label="Hasil pencarian momen">{settings.momentSearchReport.summary}</p>}
         </div>
         <div className="scroll-thin flex min-h-0 flex-1 flex-col gap-1.5 overflow-y-auto p-2.5">
           {settings.moments.length === 0 && (
@@ -572,6 +590,7 @@ function Workspace({ source, settings, importJob }: { source: Asset; settings: C
                   <span className="min-w-0 flex-1 truncate text-[13px] font-semibold">{m.title || m.hook || 'Momen tanpa judul'}</span>
                   {m.score > 0 && <span className="rounded-full bg-sand px-1.5 py-px font-mono text-[11px] text-ink-2" title="Perkiraan AI seberapa menjanjikan momen ini">{m.score}</span>}
                 </span>
+                <span className="flex flex-wrap gap-1">{m.categories?.length ? m.categories.map((category) => <span key={category} className="rounded-md bg-sand px-1.5 py-0.5 text-[10px] font-semibold text-ink-2">{momentCategoryLabel(category)}</span>) : <span className="text-[10px] text-muted">{m.reason ? 'Belum dikategorikan' : 'Manual'}</span>}</span>
                 <span className="flex items-center gap-2 text-xs text-muted">
                   <span className="font-mono">{mmss(m.startMs)}–{mmss(m.endMs)}</span>
                   <span>{seconds(m.endMs - m.startMs)}</span>
@@ -603,10 +622,12 @@ function Workspace({ source, settings, importJob }: { source: Asset; settings: C
           <ClipperPreview
             video={video} src={src} layout={layout} area={area} track={track} startSec={(moment?.startMs ?? 0) / 1000} settings={settings} moment={moment} chunks={chunks} translation={translation} t={play.t}
             editor={project.editor} edit={tab === 'layout'} editCaption={tab === 'text'} banner={banner} fonts={fonts} onLayout={setLayout}
+            onHookPosition={(position) => setClipper((s) => ({ hook: { ...s.hook, ...position } }))}
           />
         </div>
         <ClipperTimeline
           lengthSec={lengthSec} t={play.t} playing={play.playing} chunks={chunks} moment={moment} music={music} canZoom={layout.kind !== 'fit'}
+          soundNames={Object.fromEntries(Object.entries(soundBank).map(([key, id]) => [key, assets[id]?.prompt ?? key]))}
           soundSec={Object.fromEntries(Object.entries(soundBank).map(([kind, id]) => [kind, (assets[id]?.durationMs ?? 0) / 1000]))}
           onToggle={play.toggle} onSeek={play.seek} onMoment={(patch) => moment && setMoment(moment.id, patch)} onOpen={setTab}
         />
@@ -631,8 +652,21 @@ function Workspace({ source, settings, importJob }: { source: Asset; settings: C
               }
             />
           )}
+          <ClipperVoiceFocus visible={tab === 'sound'} source={source} moment={moment} onMoment={setMoment} onListen={() => {
+            if (play.t >= lengthSec - 0.05) play.seek(0)
+            void video.current?.play().catch(() => undefined)
+          }} />
           {tab === 'sound' && (
             <SoundTab
+              projectId={project.id} onChooseSound={async (cueId, key) => {
+                const momentId = moment?.id
+                if (!momentId) return
+                const asset = isClipperFileKey(key) ? await window.api.clipperSoundLibrary.use(project.id, key) : null
+                const kind = asset ? clipperSoundGroup(asset.meta.clipperSoundGroup).kind : CLIPPER_SOUNDS.find((s) => s.id === key)?.id
+                if (!kind) return
+                if (asset) { addAsset(asset); setSoundBank((bank) => ({ ...bank, [key]: asset.id })) }
+                setClipper((s) => ({ moments: s.moments.map((m) => m.id === momentId ? { ...m, sounds: m.sounds?.map((c) => c.id === cueId ? { ...c, kind, fileKey: asset ? key : undefined, why: '' } : c) } : m) }))
+              }} onSoundAsset={(asset) => { addAsset(asset); setSoundBank((bank) => ({ ...bank, [String(asset.meta.clipperSound)]: asset.id })) }}
               settings={settings} moment={moment} moments={settings.moments} t={play.t} lengthSec={lengthSec}
               soundAssets={Object.fromEntries(Object.entries(soundBank).map(([kind, id]) => [kind, assets[id]]))}
               music={music} musicDb={project.editor.musicVolumeDb} mood={mood} busy={busy === 'sounds' || busy === 'music' ? busy : null} progress={progress}

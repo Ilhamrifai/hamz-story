@@ -1,10 +1,11 @@
+import type { MomentSearchOptions } from '@shared/clipperSearch'
 import { importCartoonReferences } from './cartoonReferences'
 import { analyzeAudioReference, AUDIO_REFERENCE_EXTENSIONS } from './audioReference'
 import { importGameplay, suggestPunchlines, suggestSentencePictures } from './gameplay'
-import { clipperLoudness, clipperTranscript, ensureClipperSounds, findClipperMoments, suggestClipperSounds, suggestClipperZooms, importClipperFile, importClipperUrl, renderClipperMoment, revealClipperClip, suggestClipperLayout, trackClipperMoments, transcribeClipper, translateClipperMoments, uploadClipperMoment } from './clipper'
+import { clipperLoudness, clipperTranscript, ensureClipperSounds, findClipperMoments, focusClipperVoice, suggestClipperSounds, suggestClipperZooms, importClipperFile, importClipperUrl, renderClipperMoment, revealClipperClip, suggestClipperLayout, trackClipperMoments, transcribeClipper, translateClipperMoments, uploadClipperMoment } from './clipper'
 import { installYtdlp, ytdlpStatus } from './services/ytdlp'
 import * as uploadPost from './services/uploadPost'
-import { CLIPPER_EXTENSIONS, type ClipperLayers, type ClipperUploadRequest, type ClipperUrlOptions } from '@shared/clipper'
+import { CLIPPER_EXTENSIONS, type ClipperLayers, type ClipperUploadRequest, type ClipperUrlOptions, type VoiceFocusStrength } from '@shared/clipper'
 import { addMemeFromAsset, addMemes, listMemes, removeMeme, useMeme } from './memes'
 import { GAMEPLAY_EXTENSIONS } from '@shared/gameplay'
 import { randomInt, randomUUID } from 'node:crypto'
@@ -109,6 +110,7 @@ import { hadithUsage, similarScripts } from './similarity'
 import { addImportedHadith, importedHadiths, lookupHadith, removeImportedHadith } from './hadithSource'
 import { reviewStoryboard } from './storyboardReview'
 import { readAudioLicense } from '@shared/audioLicense'
+import { clipperSoundCatalog, importClipperSounds, updateClipperSound, useClipperSound } from './clipperSoundLibrary'
 import { ensureSoundLibrary, soundLibraryStatus, useLibrarySound } from './soundLibrary'
 import { analyzeProjectVideoSounds } from './videoSounds'
 import { generateAnimation, recommendAnimationIdeas, planAnimationScene, getAnimationDraft, saveAnimationDraft, adaptAnimationDraft } from './animation'
@@ -215,10 +217,11 @@ export function registerIpc(): void {
   handle('clipper:importUrl', (projectId: string, url: string, opts: ClipperUrlOptions) => importClipperUrl(projectId, String(url ?? ''), opts))
   handle('clipper:transcribe', (projectId: string) => transcribeClipper(projectId))
   handle('clipper:transcript', (projectId: string) => clipperTranscript(projectId))
-  handle('clipper:findMoments', (projectId: string, count: number) => findClipperMoments(projectId, Number(count)))
+  handle('clipper:findMoments', (projectId: string, count: number, options?: MomentSearchOptions) => findClipperMoments(projectId, Number(count), options))
   handle('clipper:translate', (projectId: string, momentIds: string[]) => translateClipperMoments(projectId, Array.isArray(momentIds) ? momentIds.map(String) : []))
   handle('clipper:track', (projectId: string, momentIds: string[]) => trackClipperMoments(projectId, Array.isArray(momentIds) ? momentIds.map(String) : []))
   handle('clipper:sounds', (projectId: string) => ensureClipperSounds(projectId))
+  handle('clipper:focusVoice', (projectId: string, momentId: string, strength: VoiceFocusStrength) => focusClipperVoice(projectId, momentId, strength))
   handle('clipper:suggestSounds', (projectId: string, momentIds: string[]) => suggestClipperSounds(projectId, Array.isArray(momentIds) ? momentIds.map(String) : []))
   handle('clipper:suggestZooms', (projectId: string, momentIds: string[]) => suggestClipperZooms(projectId, Array.isArray(momentIds) ? momentIds.map(String) : []))
   handle('clipper:loudness', (projectId: string, startMs: number, endMs: number) => clipperLoudness(projectId, Number(startMs), Number(endMs)))
@@ -472,6 +475,24 @@ export function registerIpc(): void {
   })
   handle('assets:prepareMotionSounds', prepareMotionSounds)
   handle('assets:critique', critiqueVideo)
+  handle('clipperSoundLibrary:status', clipperSoundCatalog)
+  handle('clipperSoundLibrary:import', async (mode: 'files' | 'folder') => {
+    if (mode !== 'files' && mode !== 'folder') throw new Error('Pilih impor file atau folder efek.')
+    const options: Electron.OpenDialogOptions = {
+      title: mode === 'folder' ? 'Pilih folder efek suara' : 'Pilih file efek suara',
+      properties: mode === 'folder' ? ['openDirectory'] : ['openFile', 'multiSelections'],
+      filters: [{ name: 'Efek suara', extensions: ['wav', 'mp3', 'ogg', 'm4a', 'aac', 'flac', 'opus'] }]
+    }
+    const win = BrowserWindow.getFocusedWindow()
+    const result = win ? await dialog.showOpenDialog(win, options) : await dialog.showOpenDialog(options)
+    return result.canceled ? null : importClipperSounds(result.filePaths)
+  })
+  handle('clipperSoundLibrary:update', updateClipperSound)
+  handle('clipperSoundLibrary:use', useClipperSound)
+  handle('clipperSoundLibrary:open', async () => {
+    const problem = await shell.openPath(clipperSoundCatalog().dir)
+    if (problem) throw new Error('Folder efek tidak bisa dibuka.')
+  })
   handle('soundLibrary:status', soundLibraryStatus)
   handle('soundLibrary:open', async () => {
     const problem = await shell.openPath(ensureSoundLibrary())

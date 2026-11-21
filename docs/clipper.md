@@ -59,14 +59,47 @@ sama. Link diteruskan setelah `--`, jadi tidak bisa terbaca sebagai opsi.
 
 ## Momen
 
-`transcriptLines` memecah transkrip menjadi baris bernomor (satu kalimat atau satu tarikan napas). Model menjawab dengan
-**nomor baris awal dan akhir**, bukan detik. Dengan begitu potongan tidak bisa jatuh di tengah kata, dan jawabannya mudah
-diperiksa. `cutFromLines` lalu melebarkan atau menyempitkan pilihan per baris sampai panjangnya 15 sampai 60 detik, dan
-memberi sedikit jeda di kedua ujung tanpa menyentuh kata baris tetangga.
+**Jenis momen** berada di dekat **Cari lagi**. Pilihan Otomatis (awal), Kocak, Konyol / Absurd, Edukasi / Tips,
+Motivasi, Pencapaian, Senjata baru, Kendaraan baru, dan Berpotensi viral disimpan di `editor.clipper.momentSearch`. Otomatis eksklusif; kategori lain
+bisa dipilih bersama (OR). Melepas pilihan terakhir kembali ke Otomatis. Jumlah klip tetap memakai kontrol sebelumnya.
 
-Video panjang dibaca per 700 baris (sekitar satu jam). Tiap bagian diminta lebih dari jatahnya, lalu yang terbaik dari
-semua bagian diambil dan pilihan yang tumpang tindih dibuang. Judul, hook, dan caption ditulis dalam bahasa terjemahan
-(kalau dipilih) atau bahasa videonya; alasan selalu berbahasa Indonesia.
+`findClipperMoments` selalu membaca ulang seluruh transkrip **sumber**, bukan daftar klip lama. `clipperMomentSearch.ts`
+mencari kandidat per 700 baris dengan tumpang tindih konteks 65 detik, lalu memeringkat kandidat dari seluruh bagian.
+Model menerima aturan kategori saat penemuan, pemeriksaan, dan pemeringkatan. Mendiskusikan, menginginkan, mengingat,
+atau kehilangan senjata/kendaraan tidak membuktikan mendapat yang baru. Kandidat harus menunjukkan kejadian, payoff,
+kategori, identitas kejadian, dan bukti: kutipan yang benar-benar ada di baris transkrip atau gambar yang disediakan.
+Pemeringkatan terpisah menerima konteks transkrip kandidat untuk memeriksa klaim dan menghapus kejadian/replay berulang.
+
+Kocak mempertahankan celetukan/salah paham/timing dialog sampai punchline dan reaksi; ID `funny` tetap kompatibel
+dengan pilihan Lucu yang sudah tersimpan. Konyol / Absurd (`absurd`) mencari kejanggalan dengan konteks sebelum
+kejadian; kejadian visual saat streamer diam memerlukan bukti gambar. Edukasi / Tips (`education`) harus memberi
+satu pengetahuan/cara yang didukung cuplikan, dari masalah sampai jawaban; tebakan streamer tidak cukup.
+Satu kejadian dapat punya beberapa label. Kandidat kejadian yang sama digabung beserta rentang pendukungnya hanya
+jika muat dalam satu potongan utuh; label dari cuplikan/replay jauh tidak ditempelkan tanpa adegan pendukung.
+
+`transcriptLines` memecah transkrip menjadi baris bernomor. Model menjawab dengan **nomor baris awal/akhir, kejadian,
+dan payoff**, bukan detik. `completeMomentCut` mempertahankan pemicu/punchline atau aksi/hasil/reaksi pertama,
+melebar sampai akhir kalimat/jeda dan memberi padding yang tidak menyentuh ucapan tetangga. Kandidat yang melebihi
+60 detik ditolak alih-alih memangkas payoff; target minimal 15 detik tetap dapat lebih pendek jika konteksnya cukup.
+Potongan akhir yang bertumpuk dan kejadian yang sama tidak dipakai dua kali.
+
+**Cek gambar video** opsional dan awalnya mati agar alur lama tetap berbasis transkrip. Saat aktif, delapan frame
+bertanda waktu disampel merata per bagian sumber, lalu hingga lima frame per kandidat memeriksa konteks/kejadian/hasil.
+Pemeriksaan kandidat dibatasi pada shortlist global maksimal dua kali jumlah klip yang diminta. Model vision memakai
+jalur penyusun cerita yang sama; model yang tidak mendukung gambar perlu diganti atau opsi ini dimatikan.
+Frame dapat membantu melihat notifikasi unlock/mission atau perubahan di layar, tetapi sampel jarang dapat melewatkan
+kejadian singkat. Audio mentah tidak dikirim; ucapan dianalisis lewat transkrip. Tidak mengklaim mendengar tawa/efek
+yang tidak dianalisis. Bukti kurang menghasilkan penolakan, bukan kategori buatan.
+
+Hasil IPC memuat `moments` dan ringkasan. Setiap momen baru mempunyai `categories`; judul, hook, dan caption memakai
+bahasa terjemahan (kalau dipilih) atau bahasa video, dan `reason` satu kalimat Indonesia tentang kejadian serta daya
+tariknya. `momentSearchReport` menyimpan jumlah yang diminta/ditemukan, pilihan, sumber dan ringkasan; 3 dari 8 maupun
+0 dari 8 adalah hasil valid, disertai penjelasan di panel Momen. Klip lama tidak diberi kategori secara spekulatif.
+
+Pencarian menggunakan `generateJson` dan model penyusun cerita aktif di **Pengaturan → Kunci API dan model**,
+termasuk jalur ChatGPT (9router). Token mengikuti panjang transkrip, permintaan penemuan/pemeringkatan/pemeriksaan,
+serta gambar bila diaktifkan. Whisper lokal tidak menggunakan kuota LLM. Potensi viral adalah penilaian editorial,
+bukan jaminan jumlah view atau monetisasi.
 
 Hasilnya dikembalikan ke renderer, yang menyimpannya di `editor.clipper.moments`. Proses utama tidak menulis ke
 `editor_json`, karena autosave renderer akan menimpanya.
@@ -78,7 +111,18 @@ Hasilnya dikembalikan ke renderer, yang menyimpannya di `editor.clipper.moments`
 | `single` | satu potongan 9:16 dari sumber |
 | `split` | dua layar ditumpuk dari sumber yang sama; `splitAt` adalah tinggi layar atas |
 | `pip` | layar pertama memenuhi frame dan layar kedua jadi kotak kecil di atasnya (`layout.pip`: titik tengah, lebar, bentuk) |
-| `fit` | seluruh gambar di atas salinan yang diburamkan atau di atas hitam (`layout.fit`: `bg`, titik tengah, ukuran) |
+| `fit` | seluruh gambar di atas salinan yang diburamkan atau warna polos (`layout.fit`: `bg`, titik tengah, ukuran); opsi Rectangle menambahkan sudut membulat |
+
+**Layar → Bentuk klip → Rectangle** memakai `layout.fit.shape = 'rectangle'`. Bawaannya latar putih,
+lebar 90%, posisi vertikal 38%, dan lengkung sudut 36 px pada output 1080p. Video mengikuti rasio sumber;
+ukuran, posisi, lengkung sudut (0–120 px), dan latar putih/hitam/blur bisa diatur, termasuk khusus per momen.
+Judul tetap diatur lewat tab Teks. `fitViews` memberi kotak asli dan radius yang sama untuk Canvas dan ekspor;
+mask PNG statis FFmpeg dibuat dengan `rectangleAlpha`. Sudut dihitung pada gambar sebelum dipotong oleh kanvas,
+agar gambar yang diperbesar tidak mendapat sudut palsu di batas potongan. Tata letak lama tetap tanpa mask.
+
+`node scripts/check-clipper-rectangle-ui.cjs` menguji UI 1180×720, penyimpanan/pembukaan ulang, pengaturan per klip,
+ekspor MP4 pada tiga latar, sudut nol, gambar melampaui kanvas, serta lapisan banner/hook sesudah input mask.
+Piksel sudut, durasi audio, dan ekspor demo diperiksa dengan FFmpeg; semua memakai data sementara tanpa API.
 
 Setiap layar punya `PanelCrop`: titik tengah (pecahan gambar sumber) dan zoom. `cropRect` mengubahnya jadi piksel sumber,
 `panelViews` memasangkannya dengan tempatnya di frame. Pratinjau menggambar layar-layar itu dari **satu** elemen
@@ -231,11 +275,51 @@ supaya jawaban yang hilang di jalan tidak membuat klip terunggah dua kali. Hasil
 
 Batas paket gratis Upload-Post: 10 unggahan per bulan, dan TikTok tidak termasuk.
 
+## Fokus suara streamer
+
+**Suara → Fokus suara streamer** memproses satu momen dengan RNNoise lokal melalui filter FFmpeg `arnndn`.
+Kekuatan Ringan/Sedang/Kuat mencampur hasil peredaman sebesar 45%/75%/100%. Model voice
+[leavened-quisling](https://github.com/GregorR/rnnoise-models/tree/master/leavened-quisling-2018-08-31)
+(297.041 byte) diunduh sekali ke `models/voice-focus-lq.rnnn`; ukuran dan SHA-256 diperiksa sebelum dipakai.
+Audio tidak dikirim ke layanan. Ini peredaman bising, bukan pemisahan identitas pembicara: dialog karakter game
+masih bisa terdengar, dan hasil terhadap musik/efek game bergantung rekaman.
+
+Job `clipper` dengan provider `voice-focus` masuk antrean `export`, mendukung pembatalan, dan menyimpan WAV terpisah
+di `clipper/voice/`. Delay satu frame RNNoise (480 sampel pada 48 kHz) dipotong, audio diratakan ke target Clipper,
+lalu dipad/dipotong sesuai durasi momen. Ekspor memakai WAV itu tanpa normalisasi kedua. Pratinjau membisukan sumber
+video dan menyinkronkan WAV lokal terhadap waktu di dalam klip, termasuk saat seek, jeda, dan pergantian Asli/Hasil.
+
+`moment.voiceFocus` menyimpan kekuatan dan pilihan aktif; `meta.clipperVoiceFocusKey` mengikat hasil ke path sumber,
+batas potongan, kekuatan, dan versi mesin. Path tetap sama saat proyek diduplikasi. Perubahan sumber/potongan/kekuatan
+membutuhkan hasil yang cocok; render menolak hasil yang hilang alih-alih diam-diam mengekspor audio berbeda.
+Main hanya menerbitkan aset/job; renderer mengaktifkan hasil setelah memeriksa bahwa permintaannya masih cocok.
+Pilihan **Asli/Hasil** berlaku untuk pratinjau dan ekspor, bukan hanya untuk mendengarkan perbandingan.
+
 ## Menguji
+
+Preset **Teks → Teks hook → Kutipan berita** menampilkan huruf kapital tebal rata kiri, latar putih terpisah per
+baris, serta ikon kutipan hijau. Isi teks tetap milik masing-masing momen (tab Klip); Enter mempertahankan pemisahan
+baris, sedangkan baris panjang dibungkus otomatis. Ukuran, posisi, dan lama tampil memakai kontrol hook yang sama.
+Tanpa posisi manual, kutipan diletakkan di 58% tinggi frame, atau mengikuti sambungan untuk dua layar.
+`quoteHookLayout` di shared menentukan geometri; pratinjau dan ekspor memakai PNG `drawHook` yang sama.
+Di tab **Teks**, teks hook bisa diseret kanan/kiri dan atas/bawah langsung pada pratinjau; tombol panah
+menggeser 4 piksel (Shift: 20 piksel). `hook.x` menyimpan pusat horizontal blok, sedangkan `hook.y` pusat vertikal.
+Posisi berlaku untuk semua klip. Tombol **Kembalikan ke posisi otomatis** menghapus kedua posisi manual.
+`floatingHookLayout` dan `moveHookBlock` menyamakan batas seret dengan gambar ekspor. Pita atas tetap mengikuti
+ruang judulnya; pegangan seret hanya muncul saat hook terlihat dan tab Teks aktif.
+`node scripts/check-clipper-quote-ui.cjs` memeriksa kontrol dan penyimpanan, kesamaan PNG pratinjau/ekspor, teks yang
+hilang sesuai durasi, serta MP4 klip dan demo dengan data sementara tanpa jaringan.
 
 ```bash
 node scripts/check-clipper.cjs      # aturan bersama, tanpa jaringan
+node scripts/check-clipper-moments.cjs # pencarian sumber, kategori, bukti, deduplikasi, potongan, model tiruan
+node scripts/check-clipper-moments-ui.cjs # setelah build: UI/IPC/LLM, frame FFmpeg, hasil dan buka ulang; tanpa API
+node scripts/check-clipper-voice-ui.cjs # RNNoise asli, rekaman SAPI + bising sintetis, UI, seek, cache dan ekspor
 ```
+
+Uji Fokus suara memakai profil sementara, memeriksa penolakan model rusak, coba ulang, deduplikasi/pembatalan,
+hasil basi, duplikasi proyek, penurunan rasio bising/ucapan, kompensasi delay, dan kesamaan audio WAV dengan MP4.
+Model asli diambil sekali ke cache pengujian jika belum ada; tidak memerlukan akun atau kuota API.
 
 Dev harness: `{ "main": "clipper", "file": "C:/video.mp4", "language": "en" }` membuat proyek Clipper dari file (tanpa
 dialog), menunggu impor dan transkripsi selesai, lalu mencatat hasilnya ke `STUDIO_LOG`. `STUDIO_UPLOAD_POST_URL`
@@ -243,3 +327,39 @@ mengarahkan klien Upload-Post ke server tiruan lokal (hanya mode pengembangan).
 
 Yang perlu diperiksa setelah mengubah render atau tata letak: ambil screenshot pratinjau di satu detik, ekspor klipnya,
 lalu bandingkan dengan frame MP4 di detik yang sama.
+
+
+## Impor efek asli untuk saran AI
+
+Di **Suara → Perpustakaan efek asli**, gunakan **Impor file efek** (bisa beberapa file) atau
+**Impor folder efek**. WAV, MP3, OGG, M4A, AAC, FLAC, dan OPUS didukung; maksimal 50 MB per file,
+500 file unik per perpustakaan, dan penelusuran folder sampai lima tingkat. File disalin ke
+`<data>/sound-library/clipper/<kategori>/`; file sumber tetap di tempatnya. Duplikat isi dilewati.
+
+Kategori awal direkomendasikan dari nama file: transisi, kejutan, reaksi kocak, canggung/bingung,
+tegang/gagal, berhasil/hadiah, angka/hitungan, dialog meme, dan sensor. Nama yang belum jelas masuk
+**Perlu ditinjau**, yang tidak ditawarkan ke AI. Buka **Atur kategori dan kegunaan**, dengarkan,
+lalu koreksi kategori/catatan dan tekan **Simpan kegunaan**. Perubahan ini disimpan sebagai metadata
+`kegunaan.json`; tidak memindahkan file yang sudah diimpor. **Buka folder** juga menyediakan
+`PANDUAN-EFEK.md` dengan rekomendasi penggunaan setiap kelompok.
+
+**Minta saran AI** membaca transkrip klip dan katalog nama/kategori/kegunaan efek; belum mendengarkan
+isi audio atau melihat video untuk permintaan suara ini. Jika ada efek impor yang siap, AI hanya
+boleh memilih file tersebut atau hening. Tidak ada penggantian diam-diam ke bunyi sintetis.
+Jika belum ada file impor, perilaku bunyi bawaan tetap tersedia; jika semua impor perlu ditinjau,
+kategorikan dahulu. Impor dan dengarkan diproses lokal, sedangkan saran memakai model AI teks aktif
+(satu permintaan per klip), bukan kredit TTS atau generasi suara.
+
+Pilihan memakai kata persis dari transkrip dan alasan spesifik. Kata/file yang tidak tersedia dibuang.
+Dialog meme hanya dipasang setelah kata jika jedanya cukup panjang untuk seluruh efek. Kamu tetap
+bisa memilih file sendiri di **Jenis bunyi**, menggeser waktu, mendengarkan, dan menghapusnya.
+
+Audio diproses hanya saat dipakai: hening awal dibuang, maksimal delapan detik awal yang terdengar,
+lalu volume disamakan. Salinan WAV per proyek dipakai oleh pratinjau dan ekspor; tetap tersedia
+setelah folder sumber/perpustakaan dipindahkan dan setelah proyek diduplikasi. `fileKey` berbasis
+SHA-256 isi, sedangkan `kind` tetap menentukan aturan volume. Pemilihan bersama di `clipperSoundKey`.
+
+Verifikasi: `node scripts/check-clipper-sounds-ui.cjs` menjalankan Electron dengan data sementara,
+dialog dan AI tiruan, impor/deduplikasi, edit kegunaan, pilihan manual/AI, pemutaran file yang sama,
+persistensi/duplikasi, ekspor setelah file perpustakaan dihapus, dan pemeriksaan frekuensi/waktu
+efek di MP4. Skrip juga mengekspor proyek demo biasa tanpa layanan AI.

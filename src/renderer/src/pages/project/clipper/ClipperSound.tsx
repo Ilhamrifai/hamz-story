@@ -1,6 +1,10 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Music, Play, Plus, Sparkles, Trash2, Volume2, X, ZoomIn } from 'lucide-react'
-import { CLIPPER_SOUNDS, soundDb, type ClipperLayout, type ClipperMoment, type ClipperSettings, type ClipperSoundCue, type ClipperSoundKind, type ClipperZoomSpan } from '@shared/clipper'
+import { CLIPPER_SOUNDS, clipperSoundKey, soundDb, type ClipperLayout, type ClipperMoment, type ClipperSettings, type ClipperSoundCue, type ClipperSoundKind, type ClipperZoomSpan } from '@shared/clipper'
+import { clipperSoundGroup, type ClipperSoundCatalog, type ClipperLibrarySound } from '@shared/clipperSoundLibrary'
+import { ClipperSoundLibrary, projectSoundOptions } from './ClipperSoundLibrary'
+import { useApp } from '../../../store/app'
+import { errorText } from '../../../lib/format'
 import { MUSIC_MOODS, type MusicMood } from '@shared/musicMoods'
 import type { Asset } from '@shared/types'
 import { Select } from '../../../components/Select'
@@ -31,8 +35,11 @@ const stepCls = 'h-7 min-w-8 rounded-lg border border-line-2 bg-surface px-1 fon
  * why), each effect movable and replaceable by hand, and the music with where it enters after the hook.
  */
 export function SoundTab({
-  settings, moment, moments, t, lengthSec, soundAssets, music, musicDb, mood, busy, progress, onMoment, onSettings, onSuggest, onPickMusic, onSynthMusic, onRemoveMusic, onMusicDb, onMood, onSeek
+  projectId, onSoundAsset, onChooseSound, settings, moment, moments, t, lengthSec, soundAssets, music, musicDb, mood, busy, progress, onMoment, onSettings, onSuggest, onPickMusic, onSynthMusic, onRemoveMusic, onMusicDb, onMood, onSeek
 }: {
+  projectId: string
+  onSoundAsset: (asset: Asset) => void
+  onChooseSound: (cueId: string, key: string) => Promise<void>
   settings: ClipperSettings
   moment: ClipperMoment | null
   moments: ClipperMoment[]
@@ -57,7 +64,35 @@ export function SoundTab({
   onMood: (mood: MusicMood) => void
   onSeek: (sec: number) => void
 }) {
-  const elapsed = useElapsed(busy !== null)
+  const { toast } = useApp()
+  const [catalog, setCatalog] = useState<ClipperSoundCatalog | null>(null)
+  const [working, setWorking] = useState(false)
+  const [loadError, setLoadError] = useState(false)
+  const locked = busy !== null || working || !catalog
+  useEffect(() => {
+    let alive = true
+    void window.api.clipperSoundLibrary.status().then((result) => { if (alive) { setCatalog(result); setLoadError(false) } }, (e) => { if (alive) { setLoadError(true); toast('error', errorText(e)) } })
+    return () => { alive = false }
+  }, [toast])
+  const work = async (action: () => Promise<void>): Promise<void> => {
+    if (working) return
+    setWorking(true)
+    try { await action() } catch (e) { toast('error', errorText(e)) } finally { setWorking(false) }
+  }
+  const importFiles = (mode: 'files' | 'folder'): void => { void work(async () => {
+    const result = await window.api.clipperSoundLibrary.import(mode)
+    if (result) { setCatalog(result.catalog); toast('success', `${result.added} efek diimpor, ${result.skipped} dilewati (duplikat/tidak didukung/batas perpustakaan).`) }
+  }) }
+  const listen = (key: string): void => { void work(async () => {
+    const asset = await window.api.clipperSoundLibrary.use(projectId, key)
+    onSoundAsset(asset)
+    const file = catalog?.files.find((f) => f.key === key)
+    audition(asset.url, soundDb(file?.kind ?? 'pop', settings.sfxDb))
+  }) }
+  const save = (file: ClipperLibrarySound): void => { void work(async () => { setCatalog(await window.api.clipperSoundLibrary.update(file.key, file.group, file.hint)) }) }
+  const files = projectSoundOptions(soundAssets, catalog)
+  const ready = catalog?.files.filter((f) => f.group !== 'perlu-ditinjau').length ?? 0
+  const elapsed = useElapsed(busy !== null || working)
   const [guide, setGuide] = useState(false)
   const sounds = moment?.sounds ?? []
   const setSounds = (next: ClipperSoundCue[]): void => onMoment({ sounds: [...next].sort((a, b) => a.at - b.at) })
@@ -67,18 +102,21 @@ export function SoundTab({
 
   return (
     <>
+      <ClipperSoundLibrary catalog={catalog} disabled={locked} onImport={importFiles} onSave={save} onListen={listen} onOpen={() => { void work(async () => { await window.api.clipperSoundLibrary.open() }) }} />
+      {loadError && <Button size="sm" onClick={() => { void work(async () => { setCatalog(await window.api.clipperSoundLibrary.status()); setLoadError(false) }) }}>Muat ulang perpustakaan</Button>}
+      {working && <p role="status" className="text-xs text-muted">Menyiapkan efek suara · {elapsed ?? ''}</p>}
       <Section title="Efek suara">
         {!moment ? (
           <p className="text-[13px] text-ink-2">Pilih satu momen dulu. Efek suara dipasang per klip, di kata yang tepat.</p>
         ) : (
           <>
             <div className="flex flex-wrap gap-2">
-              <Button size="sm" variant="accent" loading={busy === 'sounds'} disabled={busy !== null} icon={<Sparkles className="size-4" />} onClick={() => onSuggest([moment.id])}>
+              <Button size="sm" variant="accent" loading={busy === 'sounds'} disabled={locked || (!!catalog?.files.length && !ready)} icon={<Sparkles className="size-4" />} onClick={() => onSuggest([moment.id])}>
                 {busy === 'sounds' ? `${progress ?? 'Memilih efek suara'} · ${elapsed ?? ''}` : sounds.length ? 'Minta saran AI lagi' : 'Saran efek suara dari AI'}
               </Button>
-              {without.length > 1 && busy === null && <Button size="sm" onClick={() => onSuggest(without.map((m) => m.id))}>Semua klip yang belum ({without.length})</Button>}
+              {without.length > 1 && !locked && (!catalog?.files.length || ready > 0) && <Button size="sm" onClick={() => onSuggest(without.map((m) => m.id))}>Semua klip yang belum ({without.length})</Button>}
             </div>
-            <p className="text-xs text-muted">AI membaca ucapan klip ini lalu memilih bunyi di kata yang tepat: dentuman di pembuka yang mengejutkan, pop di angka penting, riser menjelang jawaban, hening di punchline. Sedikit lebih baik daripada ramai.</p>
+            <p className="text-xs text-muted">{ready ? `AI memilih dari ${ready} file efek aslimu, lalu menentukan kata dan alasan pemasangannya. Boleh tanpa efek kalau tidak cocok.` : catalog?.files.length ? 'Semua efek masih perlu ditinjau. Atur kategori dan kegunaan dulu agar AI dapat memilih file asli.' : 'Belum ada file asli. Saran AI memakai bunyi bawaan sampai kamu mengimpor efek sendiri.'} Saran memakai kuota model AI teks yang dipilih di Pengaturan; impor dan dengarkan diproses lokal.</p>
             {sounds.length > 0 && (
               <ul className="flex flex-col gap-2">
                 {sounds.map((c) => (
@@ -88,10 +126,13 @@ export function SoundTab({
                         {clock(c.at * 1000)}
                       </button>
                       <div className="min-w-0 flex-1">
-                        <Select label="Jenis bunyi" size="sm" value={c.kind} onChange={(kind: ClipperSoundKind) => patch(c.id, { kind })} options={CLIPPER_SOUNDS.map((s) => ({ value: s.id, label: s.label, note: s.use }))} menuWidth={300} />
+                        <Select<string> label="Jenis bunyi" size="sm" disabled={locked} value={clipperSoundKey(c)} onChange={(key) => { void work(() => onChooseSound(c.id, key)) }} options={[
+                          ...files.map((f) => ({ value: f.key, label: f.name, group: clipperSoundGroup(f.group).label, note: f.hint })),
+                          ...CLIPPER_SOUNDS.map((s) => ({ value: s.id, label: s.label, note: s.use, group: 'Bunyi bawaan / hening' }))
+                        ]} menuWidth={330} />
                       </div>
                       {c.kind !== 'silence' && (
-                        <button type="button" aria-label={`Dengarkan ${label(c.kind)}`} title="Dengarkan bunyinya" className="flex size-8 shrink-0 items-center justify-center rounded-lg border border-line-2 bg-surface hover:border-ink-2" onClick={() => audition(soundAssets[c.kind]?.url, soundDb(c.kind, settings.sfxDb))}>
+                        <button type="button" aria-label={`Dengarkan ${soundAssets[clipperSoundKey(c)]?.prompt ?? label(c.kind)}`} title="Dengarkan bunyinya" className="flex size-8 shrink-0 items-center justify-center rounded-lg border border-line-2 bg-surface hover:border-ink-2" onClick={() => audition(soundAssets[clipperSoundKey(c)]?.url, soundDb(c.kind, settings.sfxDb))}>
                           <Play className="size-3.5" />
                         </button>
                       )}
@@ -205,7 +246,7 @@ export function ZoomSection({
   return (
     <Section title="Zoom">
       {layout.kind === 'fit' ? (
-        <p className="text-[13px] text-ink-2">Zoom tidak berlaku untuk bentuk Utuh (blur atau hitam). Pilih Satu layar, Dua layar, atau Kotak kecil.</p>
+        <p className="text-[13px] text-ink-2">Zoom otomatis tidak berlaku untuk bentuk Utuh dan Rectangle. Ukuran gambarnya tetap bisa kamu atur di tab Layar. Untuk zoom otomatis, pilih Satu layar, Dua layar, atau Kotak kecil.</p>
       ) : !moment ? (
         <p className="text-[13px] text-ink-2">Pilih satu momen dulu. Zoom dipasang per klip.</p>
       ) : (

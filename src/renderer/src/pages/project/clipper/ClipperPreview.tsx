@@ -14,7 +14,10 @@ import {
   fitRect,
   fitViews,
   followPanel,
+  floatingHookLayout,
+  hookFont,
   hookY,
+  moveHookBlock,
   panelFrames,
   panelViews,
   trackAt,
@@ -189,7 +192,7 @@ const withPanel = (layout: ClipperLayout, i: number, crop: PanelCrop): ClipperLa
  * dragged to move its picture, scrolled to zoom, and the seam between two screens dragged up or down.
  */
 export function ClipperPreview({
-  video, src, layout, area, track, startSec, settings, moment, chunks, translation, t, editor, edit, editCaption, banner, fonts, onLayout
+  video, src, layout, area, track, startSec, settings, moment, chunks, translation, t, editor, edit, editCaption, banner, fonts, onLayout, onHookPosition
 }: {
   video: RefObject<HTMLVideoElement | null>
   /** The source's frame size, as the render reads it. */
@@ -213,6 +216,7 @@ export function ClipperPreview({
   /** Changes once the caption fonts have loaded, so the text pictures are drawn again in the right face. */
   fonts: number
   onLayout: (layout: ClipperLayout) => void
+  onHookPosition: (position: { x: number; y: number }) => void
 }) {
   const holder = useRef<HTMLDivElement>(null)
   const canvas = useRef<HTMLCanvasElement>(null)
@@ -221,6 +225,7 @@ export function ClipperPreview({
   const box = useBox(holder, F.w / F.h)
   const drag = useRef<{ px: number; py: number; crop: PanelCrop; box: { x: number; y: number } } | null>(null)
   const fitDrag = useRef<{ px: number; py: number; x: number; y: number } | null>(null)
+  const hookDrag = useRef<{ px: number; py: number; x: number; y: number } | null>(null)
 
   useVideoFrames(video, () => {
     const v = video.current
@@ -244,7 +249,12 @@ export function ClipperPreview({
     ctx.fillStyle = '#000'
     ctx.fillRect(0, 0, w, h)
     if (layout.kind === 'fit') {
-      const { back, front } = fitViews(src, area.size, fitOf(layout))
+      const fit = fitOf(layout)
+      const { back, front, round } = fitViews(src, area.size, fit)
+      if (fit.bg === 'white') {
+        ctx.fillStyle = '#fff'
+        ctx.fillRect(0, area.top * k, area.size.w * k, area.size.h * k)
+      }
       if (back) {
         // A canvas blur fades to transparent at the edges, where FFmpeg's repeats the edge pixels; the sharp copy
         // underneath fills that fade with picture instead of black.
@@ -253,7 +263,15 @@ export function ClipperPreview({
         put(back)
         ctx.filter = 'none'
       }
+      ctx.save()
+      if (round) {
+        const { rect, radius } = round
+        ctx.beginPath()
+        ctx.roundRect(rect.x * k, (rect.y + area.top) * k, rect.w * k, rect.h * k, radius * k)
+        ctx.clip()
+      }
       put(front)
+      ctx.restore()
     } else {
       // The followed screen is drawn where the camera path puts it at the frame the video shows right now.
       const follow = track ? followPanel(layout) : null
@@ -288,6 +306,9 @@ export function ClipperPreview({
   const fill: CSSProperties = { width: box.w, height: box.h }
   // A bar hook is the top of the layout and never leaves; the other looks may show for the first seconds only.
   const hookOn = !!hookText && (settings.hook.look === 'bar' || settings.hook.sec <= 0 || t < settings.hook.sec)
+  const hookBounds = hookOn && settings.hook.look !== 'bar'
+    ? floatingHookLayout(hookText, settings.hook, hookAt, (text, px) => textWidth(hookFont(px, settings.hook.look), text)).bounds
+    : null
 
   return (
     <div ref={holder} className="flex size-full min-h-0 items-center justify-center">
@@ -335,12 +356,13 @@ export function ClipperPreview({
         ))}
         {edit && layout.kind === 'fit' && (() => {
           const fit = fitOf(layout)
-          const shown = fitViews(src, area.size, fit).front.dst
+          const { front, round } = fitViews(src, area.size, fit)
+          const shown = front.dst
           return (
             <div
               title="Seret untuk menggeser gambar, gulir untuk mengubah ukurannya"
               className="absolute cursor-grab touch-none active:cursor-grabbing"
-              style={{ left: shown.x * scale, top: (shown.y + area.top) * scale, width: shown.w * scale, height: shown.h * scale, boxShadow: `inset 0 0 0 2px ${PANEL_COLORS[0]}` }}
+              style={{ left: shown.x * scale, top: (shown.y + area.top) * scale, width: shown.w * scale, height: shown.h * scale, borderRadius: round && shown.w === round.rect.w && shown.h === round.rect.h ? round.radius * scale : 0, boxShadow: `inset 0 0 0 2px ${PANEL_COLORS[0]}` }}
               onPointerDown={(e: PointerEvent<HTMLDivElement>) => {
                 // The drag starts from where the picture really lies, not from a stored place it was held back from.
                 const whole = fitRect(src, area.size, fit)
@@ -378,6 +400,40 @@ export function ClipperPreview({
         )}
         {settings.subtitles.show && settings.subtitles.mode !== 'translation' && <Caption chunks={chunks} t={t} editor={editor} width={box.w} height={box.h} editable={editCaption} />}
         {translation && <Translation lines={translation} t={t} y={settings.subtitles.translationY} width={box.w} height={box.h} />}
+        {editCaption && hookBounds && (
+          <div
+            role="button"
+            aria-label="Geser teks hook"
+            title="Seret untuk memindahkan teks hook; tombol panah untuk menggeser sedikit"
+            tabIndex={0}
+            className="absolute z-20 cursor-grab touch-none rounded-sm outline outline-1 outline-dashed outline-accent/60 hover:outline-2 focus-visible:outline-2 active:cursor-grabbing"
+            style={{ left: hookBounds.x * scale, top: hookBounds.y * scale, width: hookBounds.w * scale, height: hookBounds.h * scale }}
+            onPointerDown={(e) => {
+              if (e.button !== 0) return
+              e.preventDefault()
+              e.currentTarget.focus({ preventScroll: true })
+              hookDrag.current = { px: e.clientX, py: e.clientY, x: (hookBounds.x + hookBounds.w / 2) / F.w, y: (hookBounds.y + hookBounds.h / 2) / F.h }
+              e.currentTarget.setPointerCapture(e.pointerId)
+            }}
+            onPointerMove={(e) => {
+              const d = hookDrag.current
+              if (!d || !scale || !e.currentTarget.hasPointerCapture(e.pointerId)) return
+              // Store the visible centre, so dragging away from a clamped edge starts without a jump.
+              onHookPosition(moveHookBlock(hookBounds, d.x + (e.clientX - d.px) / scale / F.w, d.y + (e.clientY - d.py) / scale / F.h, settings.hook.look))
+            }}
+            onPointerUp={() => (hookDrag.current = null)}
+            onPointerCancel={() => (hookDrag.current = null)}
+            onLostPointerCapture={() => (hookDrag.current = null)}
+            onKeyDown={(e) => {
+              const delta = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key]
+              if (!delta) return
+              e.preventDefault()
+              e.stopPropagation()
+              const step = e.shiftKey ? 20 : 4
+              onHookPosition(moveHookBlock(hookBounds, (hookBounds.x + hookBounds.w / 2 + delta[0] * step) / F.w, (hookBounds.y + hookBounds.h / 2 + delta[1] * step) / F.h, settings.hook.look))
+            }}
+          />
+        )}
       </div>
     </div>
   )

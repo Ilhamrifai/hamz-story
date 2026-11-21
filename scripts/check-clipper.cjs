@@ -111,6 +111,114 @@ const src = { w: 1920, h: 1080 }
   console.log('PASS screens')
 }
 
+// Rectangle retains source geometry, masks the uncropped picture and survives per-moment saves.
+{
+  const layout = c.withFitStyle(c.toClipperLayout(null), 'rectangle')
+  const views = c.fitViews(src, undefined, layout.fit)
+  assert.equal(layout.fit.bg, 'white')
+  assert.equal(views.back, null)
+  assert.equal(views.round.radius, 36)
+  assert.equal(views.front.src.w, src.w)
+  assert.equal(views.front.src.h, src.h)
+  const { rect } = views.round
+  assert.equal(c.rectangleAlpha(rect.x + .5, rect.y + .5, views.round), 0)
+  assert.equal(c.rectangleAlpha(rect.x + rect.w / 2, rect.y + .5, views.round), 255)
+  assert.equal(c.rectangleAlpha(rect.x + rect.w / 2, rect.y + rect.h / 2, { rect, radius: 0 }), 255)
+  const enlarged = c.fitViews(src, undefined, { ...layout.fit, zoom: 3 })
+  assert(enlarged.round.rect.x < 0)
+  assert.equal(c.rectangleAlpha(.5, enlarged.front.dst.y + .5, enlarged.round), 255, 'clipping the source must not round a newly visible edge')
+  assert.equal(c.fitViews(src, { w: 540, h: 960 }, layout.fit).round.radius, 18)
+  const invalid = c.toClipperLayout({ ...layout, fit: { ...layout.fit, radius: 999 } })
+  assert.equal(invalid.fit.radius, c.RECTANGLE_MAX_RADIUS)
+  assert.deepEqual(c.withFitStyle(layout, 'rectangle'), layout)
+  assert.equal(c.withFitStyle(layout, 'fit-black').fit.shape, undefined)
+  assert.equal(c.withFitStyle(layout, 'fit').fit.bg, 'blur')
+  const m = { id: 'rectangle', startMs: 0, endMs: 4000, title: '', hook: '', description: '', reason: '', score: 0 }
+  const settings = c.clipperSettings({ clipper: { layout, moments: [m, { ...m, id: 'own', layout: c.toClipperLayout(null) }] } })
+  const saved = c.clipperSettings({ clipper: JSON.parse(JSON.stringify(settings)) })
+  assert.deepEqual(saved, settings)
+  assert.equal(c.momentLayout(saved, saved.moments[0]).fit.shape, 'rectangle')
+  assert.equal(c.momentLayout(saved, saved.moments[1]).kind, 'single')
+  const key = c.momentRenderKey({}, saved, saved.moments[0], 'src')
+  for (const patch of [{ radius: 0 }, { bg: 'black' }, { y: .7 }, { zoom: 1.2 }]) {
+    const changed = { ...saved, layout: { ...layout, fit: { ...layout.fit, ...patch } } }
+    assert.notEqual(c.momentRenderKey({}, changed, saved.moments[0], 'src'), key)
+  }
+  checks++
+  console.log('PASS rectangle corners, clipping, backgrounds, persistence, inheritance and render invalidation')
+}
+
+// News quote hooks preserve editorial lines and stay inside the frame, including long words and extreme positions.
+{
+  const measure = (text, px) => Array.from(text).length * px * .62
+  const text = 'Harumkan nama Indo\ndi YT Official Bang\nWindah live\nlaunching GTA VI'
+  const layout = c.quoteHookLayout(text, 1, .58, measure)
+  assert.deepEqual(layout.rows.map(r => r.text), text.toUpperCase().split('\n'))
+  assert(layout.rows.every(r => r.box.x === layout.badge.x), 'all boxes share a left edge')
+  assert(new Set(layout.rows.map(r => r.box.w)).size > 1, 'each line has its own width')
+  for (const content of [text, 'W'.repeat(160), Array(80).fill('a').join('\n')]) {
+    for (const y of [.04, .96]) {
+      const fitted = c.quoteHookLayout(content, 1.6, y, measure)
+      for (const box of [fitted.badge, ...fitted.rows.map(r => r.box)]) {
+        assert(box.x >= 0 && box.y >= 0 && box.x + box.w <= 1080 && box.y + box.h <= 1920)
+      }
+    }
+  }
+  const m = { id: 'quote', startMs: 0, endMs: 4000, title: '', hook: text, description: '', reason: '', score: 0 }
+  const s = c.clipperSettings({ clipper: { hook: { look: 'quote' }, moments: [m] } })
+  assert.equal(s.hook.look, 'quote')
+  assert.deepEqual(c.clipperSettings({ clipper: JSON.parse(JSON.stringify(s)) }), s)
+  assert.equal(c.hookY(s, s.layout), .58)
+  assert.equal(c.hookY({ ...s, hook: { ...s.hook, y: .3 } }, s.layout), .3)
+  assert.equal(c.clipArea(s, s.moments[0]).top, 0, 'quote overlays the picture without reserving a title band')
+  assert.notEqual(c.momentRenderKey({}, s, m, 'src'), c.momentRenderKey({}, { ...s, hook: { ...s.hook, look: 'light' } }, m, 'src'))
+  assert(!('x' in s.hook), 'existing projects keep their alignment and render keys')
+  for (const look of ['quote', 'light', 'dark', 'yellow']) {
+    const hook = { ...s.hook, look }
+    const before = c.floatingHookLayout(text, hook, .5, measure)
+    for (const [x, y] of [[-10, -10], [10, 10], [.5, .5]]) {
+      const position = c.moveHookBlock(before.bounds, x, y, look)
+      const after = c.floatingHookLayout(text, { ...hook, x: position.x }, position.y, measure)
+      assert(after.bounds.x >= 11.999 && after.bounds.y >= 11.999)
+      assert(after.bounds.x + after.bounds.w <= 1068.001 && after.bounds.y + after.bounds.h <= 1908.001)
+      assert(Math.abs((after.bounds.x + after.bounds.w / 2) / 1080 - position.x) < 1e-9)
+      assert(Math.abs((after.bounds.y + after.bounds.h / 2) / 1920 - position.y) < 1e-9)
+      assert.deepEqual(after.rows.map(r => r.text), before.rows.map(r => r.text), 'moving never reflows the text')
+    }
+  }
+  const moved = { ...s, hook: { ...s.hook, x: .6, y: .4 } }
+  assert.deepEqual(c.clipperSettings({ clipper: JSON.parse(JSON.stringify(moved)) }), moved)
+  assert.notEqual(c.momentRenderKey({}, s, m, 'src'), c.momentRenderKey({}, moved, m, 'src'))
+  assert.equal(c.clipperSettings({ clipper: { hook: { x: 99 } } }).hook.x, 1)
+  assert.equal(c.clipperSettings({ clipper: { hook: { x: NaN } } }).hook.x, undefined)
+  checks++
+  console.log('PASS news quote wrapping, editorial lines, bounds, persistence and render invalidation')
+}
+
+// Voice focus binds cached audio to the source path, cut, model version and strength, never to a title or layout.
+{
+  const m = { id: 'voice', startMs: 2000, endMs: 6000, title: '', hook: '', description: '', reason: '', score: 0 }
+  const s = c.clipperSettings({ clipper: { moments: [m] } })
+  const key = c.momentRenderKey({}, s, m, 'source')
+  const enabled = { ...m, voiceFocus: { strength: 'medium', enabled: true } }
+  const disabled = { ...m, voiceFocus: { strength: 'strong', enabled: false } }
+  assert.equal(c.momentRenderKey({}, s, disabled, 'source'), key, 'choosing original preserves existing renders')
+  assert.notEqual(c.momentRenderKey({}, s, enabled, 'source'), key)
+  const stored = c.clipperSettings({ clipper: { moments: [enabled] } })
+  assert.deepEqual(c.clipperSettings({ clipper: JSON.parse(JSON.stringify(stored)) }), stored)
+  assert.deepEqual(c.clipperSettings({ clipper: { moments: [{ ...m, voiceFocus: { strength: 'invalid', enabled: 'yes' } }] } }).moments[0].voiceFocus, { strength: 'medium', enabled: false })
+  const focusKey = c.voiceFocusKey('clipper/a.mp4', m, 'medium')
+  const audio = { id: 'audio', kind: 'audio', localPath: 'clipper/voice/a.wav', createdAt: 1, meta: { clipperVoiceFocusKey: focusKey } }
+  assert.equal(c.voiceFocusAsset([audio], 'clipper/a.mp4', enabled), audio)
+  assert.equal(c.voiceFocusAsset([{ ...audio, id: 'copied-audio' }], 'clipper/a.mp4', enabled).id, 'copied-audio', 'project copies reuse copied audio without asset-id remapping')
+  assert.equal(c.voiceFocusAsset([audio], 'clipper/b.mp4', enabled), null)
+  assert.equal(c.voiceFocusAsset([audio], 'clipper/a.mp4', { ...enabled, startMs: 2500 }), null)
+  assert.equal(c.voiceFocusAsset([audio], 'clipper/a.mp4', { ...enabled, voiceFocus: { strength: 'strong', enabled: true } }), null)
+  assert.equal(c.voiceFocusAsset([{ ...audio, kind: 'video' }], 'clipper/a.mp4', enabled), null)
+  checks++
+  console.log('PASS voice focus normalization, cache identity, stale cuts, project copies and render invalidation')
+}
+
 // layout from what the AI saw
 {
   const cam = c.layoutFromBoxes({ scene: 'facecam', face: { x: 0.02, y: 0.03, w: 0.33, h: 0.3 }, content: null }, { w: 1280, h: 720 })

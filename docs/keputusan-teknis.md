@@ -1,5 +1,19 @@
 # Keputusan teknis
 
+## Clipper: kategori momen mengubah pencarian sumber, bukan filter daftar klip
+
+`momentSearch` adalah pengaturan pencarian di editor JSON, bukan filter renderer atas hasil lama. Tiap klik membaca
+ulang seluruh transkrip dalam bagian yang tumpang tindih agar kejadian di batas bagian tetap punya konteks dan payoff.
+Kandidat membawa bukti yang dikaitkan ke baris asli; pemeringkatan independen menerima konteks kandidat dan tidak
+boleh menganggap kehilangan/menginginkan barang sebagai akuisisi. Pilihan kategori memakai OR, dengan Otomatis sebagai
+bawaan eksklusif. Bukti kurang, potongan tanpa payoff, dan kejadian berulang tidak dipakai untuk mengisi kuota.
+
+Gambar opsional dikirim ke model penyusun cerita lewat jalur vision yang sudah ada. Delapan sampel per bagian membantu
+penemuan, lalu pemeriksaan lebih rapat dilakukan hanya pada shortlist global (maksimal dua kali kuota klip).
+Ini menjaga biaya lebih terkendali untuk video panjang; sampling tidak menjamin semua kejadian visual tertangkap.
+Jangan memangkas ujung kandidat yang terlalu panjang karena dapat membuang hasil/reaksi; `completeMomentCut` menolak
+kandidat itu, mengutamakan batas kalimat/jeda. Metadata pencarian/kategori tidak masuk kunci render MP4.
+
 Catatan kenapa sesuatu dibuat begitu. Sebagian besar lahir dari bug nyata, jadi baca dulu sebelum mengubah
 bagian terkait. Tambahkan entri baru di akhir setiap kali membuat keputusan penting.
 
@@ -1948,3 +1962,30 @@ atau lebih keras daripada file jadinya, tetapi perbandingan ucapan, musik, dan e
 Gaya hook "Pita atas" bukan sekadar kotak putih di atas video: layar-layar disusun ulang di ruang di bawahnya
 (`clipArea`), supaya tidak ada bagian gambar yang tertutup dan pembagian dua layar tetap proporsional. Jalur kamera
 (`trackKey`) ikut memuat tinggi ruang itu, karena bentuk layar yang berubah mengubah potongan sumbernya.
+
+## Clipper: Fokus suara menyimpan WAV per potongan, bukan filter terpisah di pratinjau dan ekspor
+
+RNNoise dijalankan sekali di main dengan model kecil yang diverifikasi SHA-256, tanpa mengunggah suara pengguna.
+Filter `arnndn` menunda seluruh sinyal 480 sampel pada 48 kHz, termasuk campuran suara aslinya. Uji korelasi rekaman
+SAPI + bising menemukan delay 10 ms; buang satu frame setelah filter, lalu pad ujungnya agar panjang klip tetap sama.
+WAV diratakan volumenya sekali, lalu dipakai langsung di pratinjau dan ekspor agar kedua jalur tidak berbeda hasil.
+Saat WAV diputar, sumber video harus dibisukan; seek dan pergantian pilihan harus menghentikan audio sebelumnya.
+
+Kunci cache memakai path sumber (stabil saat duplikasi proyek), batas potongan, kekuatan, dan versi mesin.
+Jangan menulis pilihan aktif dari job main karena autosave renderer bisa menimpanya. Renderer hanya mengaktifkan hasil
+jika potongan dan kekuatannya masih cocok. Render yang meminta hasil hilang/basi harus gagal dengan arahan proses
+ulang atau pilih Asli, agar pilihan Hasil tidak diam-diam menjadi audio asli saat ekspor.
+
+
+## Clipper: pilihan efek asli memakai kunci isi, bukan jenis generik
+
+Dua meme bisa sama-sama tergolong `impact` tetapi bunyinya berbeda. Simpan `fileKey` SHA-256 pada
+cue dan metadata aset, lalu gunakan `clipperSoundKey` yang sama di audition, pratinjau, timeline,
+dan ekspor. `kind` hanya mengatur volume/cadangan proyek lama. Salinan WAV per proyek menjaga
+pilihan tetap benar setelah proyek diduplikasi atau folder perpustakaan dihapus. Jangan mengganti
+file impor yang hilang dengan bunyi sintetis secara diam-diam.
+
+Rekomendasi kategori berasal dari nama, bisa dikoreksi pengguna; belum analisis suara. AI menerima
+katalog file yang siap dan memilih kunci persis; kategori Perlu ditinjau dikecualikan. Kata atau
+kunci yang dikarang dibuang. Dialog meme memerlukan jeda sesudah kata sepanjang audionya supaya
+tidak menumpuk ucapan. Normalisasi/trim hanya sekali melalui pemroses perpustakaan lokal yang sama.

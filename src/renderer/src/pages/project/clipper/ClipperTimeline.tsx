@@ -3,7 +3,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
 import { AudioLines, ChevronDown, ChevronUp, Music, Pause, Play, Plus, Trash2, Type, VolumeX, ZoomIn } from 'lucide-react'
 import type { CaptionChunk } from '@shared/captions'
-import { CLIPPER_SOUNDS, hushSpan, type ClipperMoment, type ClipperSoundCue, type ClipperZoomSpan } from '@shared/clipper'
+import { clipperSoundKey, CLIPPER_SOUNDS, hushSpan, type ClipperMoment, type ClipperSoundCue, type ClipperZoomSpan } from '@shared/clipper'
 import type { Asset } from '@shared/types'
 import { Badge, cx } from '../../../components/ui'
 import { clock } from './ClipperPanels'
@@ -41,7 +41,7 @@ function Row({ label, icon, children }: { label: string; icon?: ReactNode; child
 }
 
 export function ClipperTimeline({
-  lengthSec, t, playing, chunks, moment, music, soundSec, canZoom, onToggle, onSeek, onMoment, onOpen
+  lengthSec, t, playing, chunks, moment, music, soundSec, soundNames, canZoom, onToggle, onSeek, onMoment, onOpen
 }: {
   lengthSec: number
   /** Clip second the preview is at. */
@@ -52,6 +52,7 @@ export function ClipperTimeline({
   music: Asset | undefined
   /** How long each sound effect's file runs, by kind, in seconds. */
   soundSec: Record<string, number>
+  soundNames: Record<string, string>
   /** Whether this clip's shape can zoom (a fitted picture cannot). */
   canZoom: boolean
   onToggle: () => void
@@ -319,15 +320,15 @@ export function ClipperTimeline({
                 const on = picked?.kind === 'sound' && picked.id === c.id
                 const hush = c.kind === 'silence' ? hushSpan(c.at) : null
                 const start = hush ? Math.max(0, hush.start) : c.at
-                const span = Math.min(lengthSec - start, hush ? hush.end - start : (soundSec[c.kind] ?? 0))
+                const span = Math.min(lengthSec - start, hush ? hush.end - start : (soundSec[clipperSoundKey(c)] ?? 0))
                 return (
                   <div
                     key={c.id}
                     role="button"
                     tabIndex={0}
                     aria-pressed={on}
-                    aria-label={`${label(c.kind)} di ${clock(c.at * 1000)}`}
-                    title={`${label(c.kind)} di ${clock(c.at * 1000)}${c.why ? `: ${c.why}` : ''} (klik dua kali untuk mengganti bunyinya)`}
+                    aria-label={`${(soundNames[clipperSoundKey(c)] ?? label(c.kind))} di ${clock(c.at * 1000)}`}
+                    title={`${(soundNames[clipperSoundKey(c)] ?? label(c.kind))} di ${clock(c.at * 1000)}${c.why ? `: ${c.why}` : ''} (klik dua kali untuk mengganti bunyinya)`}
                     onPointerDown={soundDrag(c)}
                     onDoubleClick={() => onOpen('sound')}
                     className={cx(
@@ -338,7 +339,7 @@ export function ClipperTimeline({
                     style={{ left: start * pps + 1, width: Math.max(24, span * pps - 2), height: ROW_H }}
                   >
                     {hush ? <VolumeX className="pointer-events-none size-3.5 shrink-0" /> : <AudioLines className="pointer-events-none size-3.5 shrink-0" />}
-                    <span className="pointer-events-none truncate">{label(c.kind)}</span>
+                    <span className="pointer-events-none truncate">{(soundNames[clipperSoundKey(c)] ?? label(c.kind))}</span>
                   </div>
                 )
               })}

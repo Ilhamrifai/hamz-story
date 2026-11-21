@@ -48,6 +48,7 @@ const api: StudioApi = {
     translate: call('clipper:translate'),
     track: call('clipper:track'),
     sounds: call('clipper:sounds'),
+    focusVoice: call('clipper:focusVoice'),
     suggestSounds: call('clipper:suggestSounds'),
     suggestZooms: call('clipper:suggestZooms'),
     loudness: call('clipper:loudness'),
@@ -208,6 +209,13 @@ const api: StudioApi = {
     openExternal: call('app:openExternal'),
     copyText: call('app:copyText'),
     version: call('app:version')
+  },
+  clipperSoundLibrary: {
+    status: call('clipperSoundLibrary:status'),
+    import: call('clipperSoundLibrary:import'),
+    update: call('clipperSoundLibrary:update'),
+    use: call('clipperSoundLibrary:use'),
+    open: call('clipperSoundLibrary:open')
   },
   soundLibrary: {
     status: call('soundLibrary:status'),

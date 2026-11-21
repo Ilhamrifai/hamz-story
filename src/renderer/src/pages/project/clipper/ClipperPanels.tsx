@@ -7,10 +7,13 @@ import {
   CLIPPER_MAX_ZOOM,
   FIT_MAX_ZOOM,
   FIT_MIN_ZOOM,
+  RECTANGLE_FIT,
+  RECTANGLE_MAX_RADIUS,
   PIP_SHAPES,
   fitOf,
   fitRect,
   withLayoutKind,
+  withFitStyle,
   UPLOAD_PLATFORMS,
   YOUTUBE_TITLE_MAX,
   bannerY,
@@ -29,6 +32,7 @@ import {
   type SubtitleMode
 } from '@shared/clipper'
 import { LANGUAGES } from '@shared/models'
+import { momentCategoryLabel } from '@shared/clipperSearch'
 import type { AppSettings, Asset, CaptionStyleId, Job, KeyStatus, WordTiming } from '@shared/types'
 import { AutoTextarea } from '../../../components/AutoTextarea'
 import { Select } from '../../../components/Select'
@@ -167,6 +171,7 @@ export function ClipTab({
       </Section>
       {moment.reason && (
         <Section title="Kenapa AI memilihnya" action={<Badge tone="info">Skor {moment.score}</Badge>}>
+          {!!moment.categories?.length && <div className="flex flex-wrap gap-1">{moment.categories.map((category) => <Badge key={category} tone="info">{momentCategoryLabel(category)}</Badge>)}</div>}
           <p className="text-[13px] leading-relaxed text-ink-2">{moment.reason}</p>
         </Section>
       )}
@@ -182,13 +187,14 @@ export function ClipTab({
 // ---------- Tata letak ----------
 
 /** The shapes on offer: the layout kinds, with the fitted picture once per background. */
-type Shape = ClipperLayoutKind | 'fit-black'
+type Shape = ClipperLayoutKind | 'fit-black' | 'rectangle'
 const LAYOUT_KINDS: { id: Shape; label: string; title: string }[] = [
   { id: 'single', label: 'Satu layar', title: 'Satu potongan 9:16 dari video, misalnya wajah pembicara' },
   { id: 'split', label: 'Dua layar', title: 'Dua bagian video ditumpuk, misalnya facecam di atas dan game di bawah' },
   { id: 'pip', label: 'Kotak kecil', title: 'Satu gambar memenuhi layar dan gambar kedua jadi kotak kecil di atasnya, misalnya game penuh dengan facecam di pojok' },
   { id: 'fit', label: 'Utuh + blur', title: 'Seluruh gambar video, dengan latar salinan gambar yang diburamkan' },
-  { id: 'fit-black', label: 'Utuh + hitam', title: 'Seluruh gambar video, dengan latar hitam polos' }
+  { id: 'fit-black', label: 'Utuh + hitam', title: 'Seluruh gambar video, dengan latar hitam polos' },
+  { id: 'rectangle', label: 'Rectangle', title: 'Video utuh dalam persegi panjang bersudut membulat, dengan ruang untuk judul di bawahnya' }
 ]
 
 export function LayoutTab({
@@ -234,8 +240,8 @@ export function LayoutTab({
     <>
       <Section title="Bentuk klip">
         <Segmented
-          value={layout.kind === 'fit' && fit.bg === 'black' ? 'fit-black' : layout.kind}
-          onChange={(shape: Shape) => onLayout(shape === 'fit' || shape === 'fit-black' ? { ...withLayoutKind(layout, 'fit'), fit: { ...fit, bg: shape === 'fit' ? 'blur' : 'black' } } : withLayoutKind(layout, shape))}
+          value={layout.kind === 'fit' ? (fit.shape === 'rectangle' ? 'rectangle' : fit.bg === 'black' ? 'fit-black' : 'fit') : layout.kind}
+          onChange={(shape: Shape) => onLayout(shape === 'fit' || shape === 'fit-black' || shape === 'rectangle' ? withFitStyle(layout, shape) : withLayoutKind(layout, shape))}
           options={LAYOUT_KINDS} size="sm" className="flex-wrap self-start"
         />
         <Button size="sm" variant="accent" className="self-start" loading={busy} icon={<Sparkles className="size-4" />} onClick={onAuto}>
@@ -250,7 +256,15 @@ export function LayoutTab({
         )}
       </Section>
       {whole && (
-        <Section title="Gambar utuh">
+        <Section title={fit.shape === 'rectangle' ? 'Bingkai rectangle' : 'Gambar utuh'}>
+          {fit.shape === 'rectangle' && <>
+            <Slider label="Lengkung sudut" value={fit.radius ?? RECTANGLE_FIT.radius} min={0} max={RECTANGLE_MAX_RADIUS} step={1} show={`${fit.radius ?? RECTANGLE_FIT.radius} px`} onChange={(radius) => onLayout({ ...layout, fit: { ...fit, radius } })} />
+            <div className="flex flex-col gap-1 text-[13px]">
+              <span className="font-semibold">Latar bingkai</span>
+              <Segmented value={fit.bg} onChange={(bg: typeof fit.bg) => onLayout({ ...layout, fit: { ...fit, bg } })} options={[{ id: 'white', label: 'Putih' }, { id: 'black', label: 'Hitam' }, { id: 'blur', label: 'Blur' }]} size="sm" className="self-start" />
+            </div>
+            <p className="text-xs text-muted">Persegi panjang mengikuti rasio video sumber. Atur judul lewat tab Teks untuk mengisi ruang di bawah gambar.</p>
+          </>}
           <Slider label="Ukuran gambar" value={fit.zoom} min={FIT_MIN_ZOOM} max={FIT_MAX_ZOOM} step={0.01} show={`${fit.zoom.toFixed(2).replace('.', ',')}×`} onChange={(zoom) => onLayout({ ...layout, fit: { ...fit, zoom } })} />
           <Slider label="Posisi atas ke bawah" value={(whole.y + whole.h / 2) / frame.h} min={0} max={1} step={0.005} show={percent((whole.y + whole.h / 2) / frame.h)} onChange={(y) => onLayout({ ...layout, fit: { ...fit, y } })} />
           {whole.w !== frame.w && (
@@ -261,7 +275,7 @@ export function LayoutTab({
               Kembalikan ke tengah dengan ukuran semula
             </button>
           )}
-          <p className="text-xs text-muted">Di pratinjau, seret gambarnya untuk menggeser dan gulir untuk mengubah ukurannya. {fit.bg === 'black' ? 'Ruang kosongnya hitam.' : 'Ruang kosongnya diisi salinan gambar yang diburamkan.'}</p>
+          <p className="text-xs text-muted">Di pratinjau, seret gambarnya untuk menggeser dan gulir untuk mengubah ukurannya. {fit.bg === 'white' ? 'Ruang kosongnya putih.' : fit.bg === 'black' ? 'Ruang kosongnya hitam.' : 'Ruang kosongnya diisi salinan gambar yang diburamkan.'}</p>
         </Section>
       )}
       {layout.kind !== 'fit' && (
@@ -386,7 +400,7 @@ export function LayoutTab({
 
 // ---------- Teks ----------
 
-const HOOK_LOOKS: { id: HookLook; label: string; title?: string }[] = [{ id: 'light', label: 'Putih' }, { id: 'dark', label: 'Hitam' }, { id: 'yellow', label: 'Kuning' }, { id: 'bar', label: 'Pita atas', title: 'Pita putih di atas layar berisi judul, dengan gambar klip di bawahnya' }]
+const HOOK_LOOKS: { id: HookLook; label: string; title?: string }[] = [{ id: 'light', label: 'Putih' }, { id: 'dark', label: 'Hitam' }, { id: 'yellow', label: 'Kuning' }, { id: 'bar', label: 'Pita atas', title: 'Pita putih di atas layar berisi judul, dengan gambar klip di bawahnya' }, { id: 'quote', label: 'Kutipan berita', title: 'Huruf kapital tebal rata kiri, latar putih per baris, dan ikon kutipan hijau' }]
 const SUBTITLE_MODES: { id: SubtitleMode; label: string }[] = [{ id: 'original', label: 'Asli' }, { id: 'both', label: 'Asli + terjemahan' }, { id: 'translation', label: 'Terjemahan' }]
 const HOOK_TIMES = [{ value: 0, label: 'Sepanjang klip' }, { value: 3, label: '3 detik pertama' }, { value: 5, label: '5 detik pertama' }, { value: 8, label: '8 detik pertama' }]
 
@@ -417,13 +431,15 @@ export function TextTab({
         {hook.show && (
           <>
             <Segmented value={hook.look} onChange={(look) => onSettings({ hook: { ...hook, look } })} options={HOOK_LOOKS} size="sm" className="flex-wrap self-start" />
+            {hook.look === 'quote' && <p className="text-xs text-muted">Huruf kapital dengan kotak putih per baris dan ikon kutipan hijau. Ubah isinya di tab Klip → Teks hook; tekan Enter untuk menentukan pergantian baris.</p>}
             <Slider label="Ukuran" value={hook.scale} min={0.6} max={1.6} step={0.01} show={percent(hook.scale)} onChange={(scale) => onSettings({ hook: { ...hook, scale } })} />
             {hook.look === 'bar' ? (
               <p className="text-xs text-muted">Pita putih di atas layar berisi teks hook sebagai judul, dan gambar klip disusun di ruang di bawahnya. Pitanya tampil sepanjang klip.</p>
             ) : (
               <>
+                <p className="text-xs text-muted">Seret teks hook langsung di pratinjau untuk mengatur posisi kanan/kiri dan atas/bawah. Posisi ini berlaku untuk semua klip.</p>
                 <Slider label="Posisi" value={hookY(settings, layout)} min={0.04} max={0.96} step={0.005} show={hook.y === null ? 'otomatis' : percent(hook.y)} onChange={(y) => onSettings({ hook: { ...hook, y } })} />
-                {hook.y !== null && <AutoPlace onClick={() => onSettings({ hook: { ...hook, y: null } })} />}
+                {(hook.y !== null || hook.x !== undefined) && <AutoPlace onClick={() => onSettings({ hook: { ...hook, x: undefined, y: null } })} />}
                 <Select label="Lama tampil" value={hook.sec} onChange={(sec) => onSettings({ hook: { ...hook, sec } })} options={HOOK_TIMES} size="sm" />
               </>
             )}

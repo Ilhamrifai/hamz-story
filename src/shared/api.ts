@@ -1,3 +1,5 @@
+import type { ClipperSearchResult, MomentSearchOptions } from './clipperSearch'
+import type { ClipperSoundCatalog, ClipperSoundImport, ClipperSoundGroup } from './clipperSoundLibrary'
 import type { SoundLibraryEntry } from './soundLibrary'
 import type { FlowVideoFile } from './flowKit'
 import type { GeoIdea } from './geo'
@@ -18,7 +20,7 @@ import type { HadithImportDraft, HadithImportEdit } from './hadithImport'
 import type { AudioReference } from './audioReference'
 import type { SentenceIdea } from './gameplay'
 import type { PunchlinePick } from './punchline'
-import type { ClipperLayers, ClipperLayout, ClipperMoment, ClipperSoundCue, ClipperTrack, ClipperTranscript, ClipperUploadRequest, ClipperUrlOptions, ClipperZoomSpan, UploadPostProfile, YtdlpStatus } from './clipper'
+import type { ClipperLayers, ClipperLayout, ClipperMoment, ClipperSoundCue, ClipperTrack, ClipperTranscript, ClipperUploadRequest, ClipperUrlOptions, ClipperZoomSpan, UploadPostProfile, VoiceFocusStrength, YtdlpStatus } from './clipper'
 
 /** A picture in the user's meme library (main/memes.ts). */
 export interface Meme {
@@ -126,7 +128,7 @@ export interface StudioApi {
     /** The source's words with their times; null before it was transcribed. */
     transcript(projectId: string): Promise<ClipperTranscript | null>
     /** The story model's pick of moments, best first; not saved. Progress arrives as 'clipper' events. */
-    findMoments(projectId: string, count: number): Promise<ClipperMoment[]>
+    findMoments(projectId: string, count: number, options?: MomentSearchOptions): Promise<ClipperSearchResult>
     /** The spoken words of these moments in the project's translation language, by moment id; not saved. */
     translate(projectId: string, momentIds: string[]): Promise<Record<string, NonNullable<ClipperMoment['translation']>>>
     /**
@@ -136,6 +138,8 @@ export interface StudioApi {
     track(projectId: string, momentIds: string[]): Promise<Record<string, ClipperTrack>>
     /** The project's copy of every Clipper sound effect, made on first use: asset id by sound kind. */
     sounds(projectId: string): Promise<Record<string, string>>
+    /** Local RNNoise enhancement of one cut, as a cancellable job that produces a separate audio asset. */
+    focusVoice(projectId: string, momentId: string, strength: VoiceFocusStrength): Promise<Job>
     /** Sound effects, where the music enters and a fitting music mood for these moments, by moment id; not saved. One request each. */
     suggestSounds(projectId: string, momentIds: string[]): Promise<Record<string, { sounds: ClipperSoundCue[]; musicStart: number; mood: MusicMood }>>
     /** Stretches worth a zoom for these moments, by moment id; not saved. One request each. */
@@ -400,6 +404,13 @@ export interface StudioApi {
     version(): Promise<string>
   }
   /** Google Flow images/videos through the selected local browser backend. */
+  clipperSoundLibrary: {
+    status(): Promise<ClipperSoundCatalog>
+    import(mode: 'files' | 'folder'): Promise<ClipperSoundImport | null>
+    update(key: string, group: ClipperSoundGroup, hint: string): Promise<ClipperSoundCatalog>
+    use(projectId: string, key: string): Promise<Asset>
+    open(): Promise<void>
+  }
   soundLibrary: {
     /** Creates the folders and the download list if needed, then reports what each folder holds. */
     status(): Promise<SoundLibraryStatus>

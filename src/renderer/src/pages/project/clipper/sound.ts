@@ -3,7 +3,7 @@
 // preview cannot do to a playing video, so it keeps the same balance by moving everything else instead
 // (shared previewLevels).
 import { useEffect, useRef, type RefObject } from 'react'
-import { musicGainAt, previewLevels, soundDb, type ClipperMoment } from '@shared/clipper'
+import { clipperSoundKey, musicGainAt, previewLevels, soundDb, type ClipperMoment } from '@shared/clipper'
 
 export interface ClipSound {
   /** Where the clip starts in the source and how long it runs, in seconds. */
@@ -17,6 +17,9 @@ export interface ClipSound {
   soundUrls: Record<string, string>
   /** The cut's measured loudness (LUFS); null while unknown. */
   loudness: number | null
+  /** A cut-local, already levelled voice track. Null keeps the original video's sound. */
+  voiceUrl: string | null
+  onVoiceError: () => void
 }
 
 const linear = (db: number): number => 10 ** (db / 20)
@@ -37,6 +40,11 @@ export function useClipSound(video: RefObject<HTMLVideoElement | null>, sound: C
     const v = video.current
     if (!v) return
     const music = new Audio()
+    const voice = new Audio()
+    let alive = true
+    voice.preload = 'auto'
+    if (sound.voiceUrl) voice.src = sound.voiceUrl
+    v.muted = !!sound.voiceUrl
     music.loop = true
     music.preload = 'auto'
     let loaded = ''
@@ -45,10 +53,23 @@ export function useClipSound(video: RefObject<HTMLVideoElement | null>, sound: C
     // The clip second the last frame was at; effects between it and now are due.
     let last = 0
     const hush = (): void => {
+      voice.pause()
       if (!music.paused) music.pause()
       for (const a of ringing) a.pause()
       ringing.clear()
     }
+    const syncVoice = (): void => {
+      if (!alive || !latest.current.voiceUrl) return
+      const t = Math.max(0, Math.min(latest.current.lengthSec, v.currentTime - latest.current.startSec))
+      voice.playbackRate = v.playbackRate
+      voice.volume = previewLevels(latest.current.loudness).speech
+      if (Math.abs(voice.currentTime - t) > 0.08) voice.currentTime = t
+      if (!v.paused && voice.paused) void voice.play().catch((error: DOMException) => {
+        if (alive && error.name !== 'AbortError') { v.pause(); latest.current.onVoiceError() }
+      })
+    }
+    voice.addEventListener('loadedmetadata', syncVoice)
+    voice.addEventListener('error', () => { if (alive && latest.current.voiceUrl) { v.pause(); latest.current.onVoiceError() } })
     const frame = (): void => {
       // A frame already queued when the video paused must not start the music again.
       if (v.paused) {
@@ -60,6 +81,7 @@ export function useClipSound(video: RefObject<HTMLVideoElement | null>, sound: C
       const t = v.currentTime - s.startSec
       const levels = previewLevels(s.loudness)
       v.volume = levels.speech
+      syncVoice()
       if (s.musicUrl && s.moment) {
         if (loaded !== s.musicUrl) {
           loaded = s.musicUrl
@@ -80,7 +102,7 @@ export function useClipSound(video: RefObject<HTMLVideoElement | null>, sound: C
       if (t < last || t - last > 0.5) last = t - 0.001
       for (const cue of s.moment?.sounds ?? []) {
         if (cue.kind === 'silence' || cue.at <= last || cue.at > t) continue
-        const url = s.soundUrls[cue.kind]
+        const url = s.soundUrls[clipperSoundKey(cue)]
         if (!url) continue
         const a = new Audio(url)
         a.volume = unit(linear(soundDb(cue.kind, s.sfxDb)) * levels.others)
@@ -92,18 +114,28 @@ export function useClipSound(video: RefObject<HTMLVideoElement | null>, sound: C
       raf = requestAnimationFrame(frame)
     }
     const onPlay = (): void => {
+      syncVoice()
       last = v.currentTime - latest.current.startSec - 0.001
       if (!raf) raf = requestAnimationFrame(frame)
     }
     v.addEventListener('play', onPlay)
     v.addEventListener('pause', hush)
+    v.addEventListener('seeked', syncVoice)
+    v.addEventListener('ratechange', syncVoice)
+    if (!v.paused) onPlay()
     return () => {
+      alive = false
       cancelAnimationFrame(raf)
       v.removeEventListener('play', onPlay)
       v.removeEventListener('pause', hush)
+      v.removeEventListener('seeked', syncVoice)
+      v.removeEventListener('ratechange', syncVoice)
       hush()
       music.removeAttribute('src')
+      voice.removeAttribute('src')
+      voice.load()
+      v.muted = false
       v.volume = 1
     }
-  }, [video])
+  }, [video, sound.voiceUrl, sound.startSec, sound.lengthSec])
 }

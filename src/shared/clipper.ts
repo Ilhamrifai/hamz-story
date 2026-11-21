@@ -3,7 +3,9 @@
 // source. Everything that decides what a clip looks like is here, read by the preview (renderer/pages/project/clipper)
 // and by the FFmpeg render (main/clipper.ts), so the two cannot drift apart.
 import { chunkWords, layoutCaptionLines, POPPINS_CELL, type CaptionChunk } from './captions'
-import type { WordTiming } from './types'
+import { isClipperFileKey } from './clipperSoundLibrary'
+import type { Asset, WordTiming } from './types'
+import { momentCategories, momentSearchOptions, type MomentCategory, type MomentSearchOptions, type MomentSearchReport } from './clipperSearch'
 
 export interface Size {
   w: number
@@ -24,6 +26,7 @@ export const CLIPPER_FPS = 30
 /** What the AI is asked for: 15 to 60 second moments, as the short-video feeds favour. */
 export const CLIPPER_MIN_SEC = 15
 export const CLIPPER_MAX_SEC = 60
+export const CLIPPER_SPEECH_PAUSE = 0.7
 /** A moment set by hand may be shorter or longer than the AI's range (three minutes is the platforms' own limit). */
 export const CLIPPER_HARD_MIN_SEC = 3
 export const CLIPPER_HARD_MAX_SEC = 180
@@ -65,14 +68,29 @@ export interface PanelCrop {
 
 /** A fitted picture: its background, its centre as a fraction of the picture area, and its size (1 = as wide as the frame). */
 export interface FitBox {
-  bg: 'blur' | 'black'
+  bg: 'blur' | 'black' | 'white'
   x: number
   y: number
   zoom: number
+  shape?: 'rectangle'
+  /** Corner radius in 1080p output pixels; only used by the rectangle style. */
+  radius?: number
 }
 
 export const FIT_MIN_ZOOM = 0.5
 export const FIT_MAX_ZOOM = 3
+export const RECTANGLE_MAX_RADIUS = 120
+export const RECTANGLE_FIT = { bg: 'white', x: 0.5, y: 0.38, zoom: 0.9, shape: 'rectangle', radius: 36 } satisfies FitBox
+
+export type FitStyle = 'fit' | 'fit-black' | 'rectangle'
+
+/** Entering a style gives it useful defaults; selecting the current rectangle keeps manual adjustments. */
+export function withFitStyle(layout: ClipperLayout, style: FitStyle): ClipperLayout {
+  const fit = fitOf(layout)
+  if (style === 'rectangle') return { ...layout, kind: 'fit', fit: fit.shape === 'rectangle' ? fit : { ...RECTANGLE_FIT } }
+  const { shape: _shape, radius: _radius, ...plain } = fit
+  return { ...layout, kind: 'fit', fit: { ...plain, bg: style === 'fit' ? 'blur' : 'black' } }
+}
 
 export interface ClipperLayout {
   /**
@@ -138,10 +156,12 @@ export interface ClipperTrack {
  * light, dark, yellow: rounded boxes over the picture. bar: a white band across the top with the text in it, and the
  * picture laid out in the room below (clipArea), as "question on top, clip underneath" shorts are built.
  */
-export type HookLook = 'light' | 'dark' | 'yellow' | 'bar'
+export type HookLook = 'light' | 'dark' | 'yellow' | 'bar' | 'quote'
 
 export interface ClipperHook {
   show: boolean
+  /** Horizontal centre of the whole block; absent keeps the style's default alignment. */
+  x?: number
   /**
    * Centre of the text block, as a fraction of the frame height. Null follows each clip's own screens (hookY): under
    * the seam of two screens, otherwise near the top.
@@ -202,6 +222,7 @@ export interface ClipperMoment {
   reason: string
   /** The AI's guess at how well it will do, 0 to 100. */
   score: number
+  categories?: MomentCategory[]
   /** This clip's own screens; unset follows the project's layout. */
   layout?: ClipperLayout
   /** The spoken words in another language; `key` is translationKey of what it was made from. */
@@ -214,6 +235,31 @@ export interface ClipperMoment {
   sounds?: ClipperSoundCue[]
   /** Clip second at which the background music enters (after the hook); unset or 0 plays it from the start. */
   musicStart?: number
+  /** Which local voice enhancement to use; the original source is never replaced. */
+  voiceFocus?: { strength: VoiceFocusStrength; enabled: boolean }
+}
+
+export const VOICE_FOCUS_VERSION = 1
+/** FFmpeg's RNNoise filter delays both the wet and dry signal by one 10 ms frame at 48 kHz. */
+export const VOICE_FOCUS_DELAY_SAMPLES = 480
+export const VOICE_FOCUS_STRENGTHS = [
+  { id: 'light', label: 'Ringan', mix: 0.45 },
+  { id: 'medium', label: 'Sedang', mix: 0.75 },
+  { id: 'strong', label: 'Kuat', mix: 1 }
+] as const
+export type VoiceFocusStrength = (typeof VOICE_FOCUS_STRENGTHS)[number]['id']
+export const voiceFocusStrength = (value: unknown): VoiceFocusStrength => value === 'light' || value === 'strong' ? value : 'medium'
+
+/** Source paths survive project duplication and change on every import, unlike asset ids or video titles. */
+export function voiceFocusKey(sourcePath: string, moment: Pick<ClipperMoment, 'startMs' | 'endMs'>, strength: VoiceFocusStrength): string {
+  return JSON.stringify([VOICE_FOCUS_VERSION, sourcePath, moment.startMs, moment.endMs, voiceFocusStrength(strength)])
+}
+
+export function voiceFocusAsset(assets: readonly Asset[], sourcePath: string, moment: ClipperMoment): Asset | null {
+  const key = voiceFocusKey(sourcePath, moment, moment.voiceFocus?.strength ?? 'medium')
+  let best: Asset | null = null
+  for (const asset of assets) if (asset.kind === 'audio' && asset.meta.clipperVoiceFocusKey === key && (!best || asset.createdAt > best.createdAt)) best = asset
+  return best
 }
 
 /** A jump cut closer: from `at`, for `len` seconds. */
@@ -245,6 +291,8 @@ export const CLIPPER_SOUNDS = [
 export type ClipperSoundKind = (typeof CLIPPER_SOUNDS)[number]['id']
 
 export interface ClipperSoundCue {
+  /** Exact imported sound; the generic kind still controls its mix level. */
+  fileKey?: string
   id: string
   kind: ClipperSoundKind
   /** Clip second at which the sound starts (for "silence": the word the quiet is for). */
@@ -253,11 +301,15 @@ export interface ClipperSoundCue {
   why: string
 }
 
+export const clipperSoundKey = (cue: ClipperSoundCue): string => cue.kind !== 'silence' && isClipperFileKey(cue.fileKey) ? cue.fileKey : cue.kind
+
 export interface ClipperSettings {
   /** The link the source was downloaded from. */
   url?: string
   layout: ClipperLayout
   moments: ClipperMoment[]
+  momentSearch: MomentSearchOptions
+  momentSearchReport?: MomentSearchReport
   hook: ClipperHook
   subtitles: ClipperSubtitles
   banner?: ClipperBanner | null
@@ -321,7 +373,11 @@ export function toClipperLayout(value: unknown): ClipperLayout {
 
 function toFit(value: unknown): FitBox {
   const v = (value ?? {}) as Partial<FitBox>
-  return { bg: v.bg === 'black' ? 'black' : 'blur', x: clamp(num(v.x, 0.5), 0, 1), y: clamp(num(v.y, 0.5), 0, 1), zoom: clamp(num(v.zoom, 1), FIT_MIN_ZOOM, FIT_MAX_ZOOM) }
+  return {
+    bg: v.bg === 'black' || v.bg === 'white' ? v.bg : 'blur',
+    x: clamp(num(v.x, 0.5), 0, 1), y: clamp(num(v.y, 0.5), 0, 1), zoom: clamp(num(v.zoom, 1), FIT_MIN_ZOOM, FIT_MAX_ZOOM),
+    ...(v.shape === 'rectangle' ? { shape: 'rectangle', radius: clamp(num(v.radius, RECTANGLE_FIT.radius), 0, RECTANGLE_MAX_RADIUS) } : {})
+  }
 }
 
 /** How a layout's fitted picture is shown: as set, or centred over a blurred copy. */
@@ -348,7 +404,7 @@ function toZooms(value: unknown, lengthSec: number): ClipperZoomSpan[] {
 
 function toSounds(value: unknown, lengthSec: number): ClipperSoundCue[] {
   return (Array.isArray(value) ? (value as Partial<ClipperSoundCue>[]) : [])
-    .flatMap((c) => (c && typeof c.id === 'string' && SOUND_KINDS.includes(c.kind as string) && Number.isFinite(c.at) && c.at! < lengthSec ? [{ id: c.id, kind: c.kind!, at: ms(Math.max(0, c.at!)), why: text(c.why, 200) }] : []))
+    .flatMap((c) => (c && typeof c.id === 'string' && SOUND_KINDS.includes(c.kind as string) && Number.isFinite(c.at) && c.at! < lengthSec ? [{ id: c.id, kind: c.kind!, ...(c.kind !== 'silence' && isClipperFileKey(c.fileKey) ? { fileKey: c.fileKey } : {}), at: ms(Math.max(0, c.at!)), why: text(c.why, 200) }] : []))
     .sort((a, b) => a.at - b.at)
     .slice(0, 40)
 }
@@ -397,12 +453,14 @@ function toMoment(value: unknown): ClipperMoment | null {
     description: text(v.description, 2200),
     reason: text(v.reason, 400),
     score: clamp(Math.round(num(v.score, 0)), 0, 100),
+    ...(momentCategories(v.categories).length ? { categories: momentCategories(v.categories) } : {}),
     ...(v.layout ? { layout: toClipperLayout(v.layout) } : {}),
     ...(t && typeof t.lang === 'string' && typeof t.key === 'string' && lines.length ? { translation: { lang: t.lang, key: t.key, lines } } : {}),
     ...(track ? { track } : {}),
     ...(zooms.length ? { zooms } : {}),
     ...(sounds.length ? { sounds } : {}),
-    ...(musicStart > 0 ? { musicStart } : {})
+    ...(musicStart > 0 ? { musicStart } : {}),
+    ...(v.voiceFocus && typeof v.voiceFocus === 'object' ? { voiceFocus: { strength: voiceFocusStrength(v.voiceFocus.strength), enabled: v.voiceFocus.enabled === true } } : {})
   }
 }
 
@@ -419,11 +477,20 @@ export function clipperSettings(editor: { clipper?: unknown }): ClipperSettings 
     ...(typeof v.url === 'string' && v.url ? { url: v.url.slice(0, 2000) } : {}),
     layout,
     moments: (Array.isArray(v.moments) ? v.moments : []).flatMap((m) => toMoment(m) ?? []),
+    momentSearch: momentSearchOptions(v.momentSearch),
+    ...(v.momentSearchReport && typeof v.momentSearchReport === 'object' ? { momentSearchReport: {
+      requested: clamp(Math.round(num(v.momentSearchReport.requested, CLIPPER_DEFAULT_COUNT)), 1, 15),
+      found: clamp(Math.round(num(v.momentSearchReport.found, 0)), 0, 15),
+      summary: text(v.momentSearchReport.summary, 600),
+      ...momentSearchOptions(v.momentSearchReport),
+      sourceId: text(v.momentSearchReport.sourceId, 100)
+    } } : {}),
     hook: {
       show: hook.show !== false,
+      ...(typeof hook.x === 'number' && Number.isFinite(hook.x) ? { x: clamp(hook.x, 0, 1) } : {}),
       y: typeof hook.y === 'number' && Number.isFinite(hook.y) ? clamp(hook.y, 0.04, 0.96) : null,
       scale: clamp(num(hook.scale, 1), 0.6, 1.6),
-      look: hook.look === 'dark' || hook.look === 'yellow' || hook.look === 'bar' ? hook.look : 'light',
+      look: hook.look === 'dark' || hook.look === 'yellow' || hook.look === 'bar' || hook.look === 'quote' ? hook.look : 'light',
       sec: clamp(num(hook.sec, 0), 0, CLIPPER_HARD_MAX_SEC)
     },
     subtitles: {
@@ -455,7 +522,113 @@ export function clipArea(settings: ClipperSettings, moment: Pick<ClipperMoment, 
 }
 
 /** Where the hook sits in a clip with these screens: where the user put it, or the place that suits the screens. */
-export const hookY = (settings: ClipperSettings, layout: ClipperLayout): number => settings.hook.y ?? defaultHookY(layout, !!settings.banner)
+export const hookY = (settings: ClipperSettings, layout: ClipperLayout): number => settings.hook.y ?? (settings.hook.look === 'quote' && layout.kind !== 'split' ? 0.58 : defaultHookY(layout, !!settings.banner))
+
+export const QUOTE_HOOK = { font: 'Poppins', weight: 800, paper: '#FFFFFF', ink: '#151515', accent: '#26A893' } as const
+
+export const hookFont = (px: number, look: HookLook): string => look === 'quote'
+  ? `${QUOTE_HOOK.weight} ${px}px '${QUOTE_HOOK.font}', sans-serif`
+  : `700 ${px}px 'Poppins', 'Segoe UI Emoji', 'Apple Color Emoji', 'Noto Color Emoji', sans-serif`
+
+interface HookBlock {
+  px: number
+  bounds: Rect
+  rows: { text: string; box: Rect }[]
+}
+
+function hookBlockBounds(w: number, h: number, x: number, y: number, margin: number): Rect {
+  return { x: clamp(x * CLIPPER_FRAME.w - w / 2, margin, CLIPPER_FRAME.w - w - margin), y: clamp(y * CLIPPER_FRAME.h - h / 2, margin, CLIPPER_FRAME.h - h - margin), w, h }
+}
+
+/** Return a persisted centre from a pointer/keyboard move, using the drawing's own edge constraints. */
+export function moveHookBlock(bounds: Rect, x: number, y: number, look: HookLook): { x: number; y: number } {
+  const placed = hookBlockBounds(bounds.w, bounds.h, x, clamp(y, 0.04, 0.96), look === 'quote' ? 24 : 12)
+  return { x: (placed.x + placed.w / 2) / CLIPPER_FRAME.w, y: (placed.y + placed.h / 2) / CLIPPER_FRAME.h }
+}
+
+/** The same fitted rows and badge feed the preview canvas and the PNG used for export. Newlines are editorial cuts. */
+export function quoteHookLayout(text: string, scale: number, y: number, measure: (text: string, px: number) => number, x?: number): HookBlock & { badge: Rect } {
+  const defaultLeft = CLIPPER_FRAME.w * 0.07
+  const maxWidth = CLIPPER_FRAME.w - defaultLeft * 2
+  let px = CLIPPER_FRAME.w * 0.055 * clamp(num(scale, 1), 0.6, 1.6)
+  let lines: string[] = []
+  for (let attempt = 0; attempt < 60; attempt++) {
+    lines = []
+    const width = maxWidth - px * 0.32
+    for (const paragraph of text.trim().toUpperCase().split(/\r?\n/).filter((line) => line.trim())) {
+      let line = ''
+      for (const word of paragraph.trim().split(/\s+/)) {
+        const next = line ? `${line} ${word}` : word
+        if (measure(next, px) <= width) { line = next; continue }
+        if (line) lines.push(line)
+        line = ''
+        // URLs and long unspaced words still need to stay inside the vertical canvas.
+        for (const char of Array.from(word)) {
+          if (line && measure(line + char, px) > width) { lines.push(line); line = '' }
+          line += char
+        }
+      }
+      if (line) lines.push(line)
+    }
+    if ((lines.length * 1.18 + 1.75) * px <= CLIPPER_FRAME.h * 0.7) break
+    px *= 0.9
+  }
+  const rowH = px * 1.08
+  const step = px * 1.18
+  const badgeH = px * 1.35
+  const gap = px * 0.4
+  const height = badgeH + gap + Math.max(0, lines.length - 1) * step + rowH
+  const width = Math.max(px * 2.05, ...lines.map((line) => Math.min(maxWidth, measure(line, px) + px * 0.32)))
+  const bounds = hookBlockBounds(width, height, x ?? (defaultLeft + width / 2) / CLIPPER_FRAME.w, num(y, 0.58), 24)
+  const { x: left, y: top } = bounds
+  return {
+    px,
+    bounds,
+    badge: { x: left, y: top, w: px * 2.05, h: badgeH },
+    rows: lines.map((text, i) => ({ text, box: { x: left, y: top + badgeH + gap + i * step, w: Math.min(maxWidth, measure(text, px) + px * 0.32), h: rowH } }))
+  }
+}
+
+/** The hit target and the drawn boxes share their geometry, including clamping at the frame's edges. */
+export function floatingHookLayout(text: string, hook: ClipperHook, y: number, measure: (text: string, px: number) => number): HookBlock {
+  if (hook.look === 'quote') return quoteHookLayout(text, hook.scale, y, measure, hook.x)
+  const px = CLIPPER_FRAME.h * 0.023 * hook.scale
+  const padX = px * 0.6
+  const padY = px * 0.26
+  const lineH = px * 1.36
+  const max = CLIPPER_FRAME.w * 0.86 - padX * 2
+  const words = text.trim().split(/\s+/).filter(Boolean)
+  const wrap = (width: number): string[] => {
+    const lines: string[] = []
+    let line = ''
+    for (const word of words) {
+      const next = line ? `${line} ${word}` : word
+      if (line && measure(next, px) > width) { lines.push(line); line = word }
+      else line = next
+    }
+    if (line) lines.push(line)
+    return lines
+  }
+  let lines = wrap(max)
+  for (let width = max * 0.96; width > max * 0.4; width -= max * 0.04) {
+    const next = wrap(width)
+    if (next.length > lines.length) break
+    lines = next
+  }
+  const total = lines.length * lineH
+  const width = Math.max(0, ...lines.map((line) => measure(line, px) + padX * 2))
+  const bounds = hookBlockBounds(width, total + padY * 2, hook.x ?? 0.5, y, 12)
+  const centre = bounds.x + width / 2
+  const top = bounds.y + padY
+  return {
+    px,
+    bounds,
+    rows: lines.map((text, i) => {
+      const w = measure(text, px) + padX * 2
+      return { text, box: { x: centre - w / 2, y: top + i * lineH - padY, w, h: lineH + padY * 2 } }
+    })
+  }
+}
 
 /** Where the banner sits in a clip with these screens: where the user put it, or on the seam inside the picture area. */
 export function bannerY(settings: ClipperSettings, layout: ClipperLayout, area: { top: number; size: Size } = { top: 0, size: CLIPPER_FRAME }): number {
@@ -800,18 +973,29 @@ export function fitRect(src: Size, frame: Size = CLIPPER_FRAME, fit: FitBox = to
 }
 
 /**
- * "fit": the whole picture over a copy that fills the frame (`back`), or over black (`back` null). `front` is the
+ * "fit": the whole picture over a copy that fills the frame (`back`), or over a solid colour (`back` null). `front` is the
  * part of the picture inside the picture area and the piece of the source it shows.
  */
-export function fitViews(src: Size, frame: Size = CLIPPER_FRAME, fit: FitBox = toFit(null)): { back: PanelView | null; front: PanelView } {
+export function fitViews(src: Size, frame: Size = CLIPPER_FRAME, fit: FitBox = toFit(null)): { back: PanelView | null; front: PanelView; round?: { rect: Rect; radius: number } } {
   const whole = fitRect(src, frame, fit)
   const x = Math.max(0, whole.x)
   const y = Math.max(0, whole.y)
   const dst = { x, y, w: Math.min(frame.w, whole.x + whole.w) - x, h: Math.min(frame.h, whole.y + whole.h) - y }
   return {
-    back: fit.bg === 'black' ? null : { dst: { x: 0, y: 0, w: frame.w, h: frame.h }, src: cropRect(centre(), frame.w / frame.h, src) },
-    front: { dst, src: { x: ((x - whole.x) / whole.w) * src.w, y: ((y - whole.y) / whole.h) * src.h, w: (dst.w / whole.w) * src.w, h: (dst.h / whole.h) * src.h } }
+    back: fit.bg === 'blur' ? { dst: { x: 0, y: 0, w: frame.w, h: frame.h }, src: cropRect(centre(), frame.w / frame.h, src) } : null,
+    front: { dst, src: { x: ((x - whole.x) / whole.w) * src.w, y: ((y - whole.y) / whole.h) * src.h, w: (dst.w / whole.w) * src.w, h: (dst.h / whole.h) * src.h } },
+    // Round the original picture, not its visible crop, so zooming beyond the frame cannot introduce false corners.
+    ...(fit.shape === 'rectangle' ? { round: { rect: whole, radius: Math.min(whole.w / 2, whole.h / 2, clamp(num(fit.radius, RECTANGLE_FIT.radius), 0, RECTANGLE_MAX_RADIUS) * frame.w / CLIPPER_FRAME.w) } } : {})
   }
+}
+
+/** Antialiased coverage at an output pixel's centre, for the export's static rounded-picture mask. */
+export function rectangleAlpha(x: number, y: number, round: { rect: Rect; radius: number }): number {
+  const { rect, radius } = round
+  const dx = Math.abs(x - rect.x - rect.w / 2) - (rect.w / 2 - radius)
+  const dy = Math.abs(y - rect.y - rect.h / 2) - (rect.h / 2 - radius)
+  const distance = Math.hypot(Math.max(dx, 0), Math.max(dy, 0)) + Math.min(Math.max(dx, dy), 0) - radius
+  return Math.round(255 * clamp(0.5 - distance, 0, 1))
 }
 
 /** A box the AI found in a frame, as fractions of the source picture. */
@@ -956,7 +1140,6 @@ export interface TranscriptLine {
 
 const LINE_WORDS = 16
 const LINE_CHARS = 100
-const LINE_PAUSE = 0.7
 
 /**
  * The transcript as numbered lines for the model: one sentence or breath each, so a line break is always a natural
@@ -976,7 +1159,7 @@ export function transcriptLines(words: WordTiming[]): TranscriptLine[] {
     cur.push(w)
     chars += w.text.length + 1
     const next = words[i + 1]
-    if (/[.!?…]["')\]]?$/.test(w.text) || !next || next.start - w.end > LINE_PAUSE || cur.length >= LINE_WORDS || chars >= LINE_CHARS) flush()
+    if (/[.!?…]["')\]]?$/.test(w.text) || !next || next.start - w.end > CLIPPER_SPEECH_PAUSE || cur.length >= LINE_WORDS || chars >= LINE_CHARS) flush()
   })
   return lines
 }
@@ -1070,7 +1253,8 @@ export function momentRenderKey(
     // Zooms, sound effects and music appear only on clips that have them, so older clips keep their key.
     ...(moment.zooms?.length ? [moment.zooms, settings.zoom] : []),
     ...(moment.sounds?.length ? [moment.sounds, settings.sfxDb] : []),
-    ...(editor.musicAssetId ? [editor.musicAssetId, editor.musicVolumeDb ?? null, moment.musicStart ?? 0] : [])
+    ...(editor.musicAssetId ? [editor.musicAssetId, editor.musicVolumeDb ?? null, moment.musicStart ?? 0] : []),
+    ...(moment.voiceFocus?.enabled ? [['voice-focus', VOICE_FOCUS_VERSION, moment.voiceFocus.strength]] : [])
   ]))
 }
 
