@@ -149,7 +149,7 @@ export async function recommendAnimationIdeas(clipId: string, shotId: string | n
   }
   const clip = getClip(clipId)
   const project = getProject(clip.projectId)
-  if (!allowsCodeAnimation(project.editor)) throw new Error(CARTOON_ONLY)
+  if (!allowsCodeAnimation(project.editor)) throw new Error(CODE_ANIMATION_ONLY)
   const source = animationContext(clip, project, shotId)
   const language = LANGUAGES.find((l) => l.code === project.language)?.english ?? 'Indonesian'
   const reference = animationReference(project)
@@ -232,7 +232,7 @@ export async function recommendAnimationIdeas(clipId: string, shotId: string | n
 }
 
 /** Hikmah hadis clips use the hadith card kit; a plain code animation requested on such a project does too. */
-const CARTOON_ONLY = 'Proyek Motion kartun 3D hanya memakai Motion kartun 3D supaya semua klipnya satu gaya. Animasi kode tersedia di proyek Motion graphics dan Hikmah.'
+const CODE_ANIMATION_ONLY = 'Gunakan panel motion sesuai format proyek: Buka rekonstruksi untuk OpenMotion, atau Motion kartun 3D untuk proyek kartun. Animasi kode tersedia di proyek Motion graphics dan Hikmah.'
 
 /** A Hikmah project's chosen look replaces the style's single direction; every other style keeps its own. */
 function artDirection(project: Project): string {
@@ -359,7 +359,7 @@ export function generateAnimation(clipId: string, direction: string, shotId: str
   }
   const initial = getClip(clipId)
   const project = getProject(initial.projectId)
-  if (!allowsCodeAnimation(project.editor)) throw new Error(CARTOON_ONLY)
+  if (!allowsCodeAnimation(project.editor)) throw new Error(CODE_ANIMATION_ONLY)
   const source = animationContext(initial, project, shotId)
   const editorial = usesEditorial(project, requestEditorial)
   const { hikmah, hadith } = hikmahOf(project, editorial)

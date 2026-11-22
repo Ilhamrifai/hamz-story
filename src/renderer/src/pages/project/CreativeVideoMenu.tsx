@@ -78,7 +78,7 @@ export function CreativeVideoMenu({ clipId, shotId = null, disabled = false }: {
           </Button>
         )}
       />
-      <span className="text-xs text-muted">Footage menyusun prompt dari gambar. {code ? 'Animasi kode membuat MP4 dari naskah.' : 'Motion kartun 3D membuat adegan kartun dari naskah.'}</span>
+      <span className="text-xs text-muted">Footage menyusun prompt dari gambar. {editor?.openMotion ? 'Untuk OpenMotion, gunakan panel Buka rekonstruksi.' : code ? 'Animasi kode membuat MP4 dari naskah.' : 'Motion kartun 3D membuat adegan kartun dari naskah.'}</span>
       {code && <AnimationMaker key={`${clipId}:${shotId ?? 'primary'}`} clipId={clipId} shotId={shotId} open={animationOpen} onOpenChange={setAnimationOpen} hideTrigger />}
       {code && <AnimationMaker key={`editorial:${clipId}:${shotId ?? 'primary'}`} clipId={clipId} shotId={shotId} open={editorialOpen} onOpenChange={setEditorialOpen} hideTrigger editorial />}
       {cartoon && <CartoonMaker key={`cartoon:${clipId}:${shotId ?? 'primary'}`} clipId={clipId} shotId={shotId} open={cartoonOpen} onClose={() => setCartoonOpen(false)} />}

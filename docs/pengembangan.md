@@ -192,6 +192,14 @@ selama ekspor berjalan.
 
 ## Pengujian video referensi
 
+Mode OpenMotion dan pengujiannya dijelaskan di [openmotion.md](openmotion.md). Setelah build,
+`node scripts/check-openmotion-ui.cjs` menguji alur unggah → analisis → narasi terpisah → pratinjau → render dan
+ekspor melalui dev harness. `node scripts/check-openmotion-render.cjs` memeriksa seek DOM/Three.js/GSAP,
+portrait/landscape 30/60 fps, error, pembatalan dan output FFmpeg. Keduanya memakai data sementara tanpa API berbayar.
+`node scripts/check-video-reference.cjs` juga menguji referensi panjang tanpa cut terdeteksi, batas gambar dan
+ekor kontainer yang lebih panjang daripada video. Argumen tambahan berupa path MP4 menjalankan kasus cakupan
+OpenMotion pada file itu, tetap memakai repo dan jawaban model tiruan tanpa kunci pengguna.
+
 `node scripts/check-explainer.cjs` memeriksa target total vs jumlah adegan, anggaran narasi,
 kompatibilitas naskah lama, pilihan wajib dua/tiga adegan, pengabaian cut cepat, serta cue perkiraan dan waktu kata aktual.
 `node scripts/check-motion-scene.cjs` memeriksa seek deterministik, kesamaan operasi gambar preview/render,

@@ -26,11 +26,15 @@ export function VideoReferencePanel({ disabled = false, onBusyChange }: { disabl
   const elapsed = useElapsed(!!busy)
   const progress = useVisualsProgress(project?.id, busy === 'analyze', 'videoReference')
   const explainer = !!project?.editor.explainer && !project?.editor.affiliate
+  const openMotion = !!project?.editor.openMotion
   const referenceId = (project?.editor.affiliate ?? project?.editor.explainer)?.referenceVideoAssetId
   const source = referenceId ? assets[referenceId] : null
   const raw = source?.meta.referenceAnalysis as VideoReferenceAnalysis | undefined
   const analysis = raw?.version === 1 && Array.isArray(raw.shots) && raw.shots.length ? raw : null
   const stale = !!analysis && !!project && referenceBriefRevision(project) !== analysis.revision
+  const work = source?.meta.referenceWork as { version?: number; revision?: string; evidence?: unknown[]; completed?: unknown[] } | undefined
+  const resumable = work?.version === 1 && !!project && work.revision === referenceBriefRevision(project)
+    && Array.isArray(work.evidence) && work.evidence.length > 0 && Array.isArray(work.completed)
   const used = new Set(Object.values(assets).filter((a) => a.clipId && clips.some((c) => c.id === a.clipId) && a.meta.referenceAnalysisId === analysis?.id).map((a) => a.meta.referenceShotId))
   const guideDirty = explainer && !!analysis && !!edits[analysis.shots[0].id] && (
     JSON.stringify(analysis.shots.filter((s) => selected.includes(s.id)).map((s) => s.id)) !== JSON.stringify(selectedReferenceShots(analysis).map((s) => s.id))
@@ -109,7 +113,7 @@ export function VideoReferencePanel({ disabled = false, onBusyChange }: { disabl
         selectedShotIds: selected, shots: analysis.shots.map((s) => edits[s.id]) })
       if (useProject.getState().project?.id !== project.id) return
       useProject.getState().addAsset(saved)
-      toast('success', 'Arahan referensi tersimpan. Buka Storyboard → Animasi kode untuk menyusun layer.')
+      toast('success', openMotion ? 'Arahan tersimpan. Tulis narasi kamu, lalu buka Storyboard → Buka rekonstruksi.' : 'Arahan referensi tersimpan. Buka Storyboard → Animasi kode untuk menyusun layer.')
       if (closeAfter) setOpen(false)
     } catch (e) { setError(errorText(e)) } finally { finish() }
   }
@@ -131,23 +135,24 @@ export function VideoReferencePanel({ disabled = false, onBusyChange }: { disabl
       <div className="flex items-center gap-2 text-sm font-semibold"><Film className="size-4" />Video referensi <span className="font-normal text-muted">(opsional)</span></div>
       <Button size="sm" icon={<Upload className="size-4" />} disabled={disabled || !!busy} onClick={() => void pick()}>{busy === 'pick' ? `Menyalin · ${elapsed || '0:00'}` : source ? 'Ganti video referensi' : 'Upload video referensi'}</Button>
     </div>
-    <p className="text-xs leading-relaxed text-ink-2">{explainer ? 'Pelajari gaya ilustrasi, penampang dan gerakan contoh. Jumlah adegan utama tetap mengikuti pilihan kamu.' : 'Buat versi dengan produk kamu mengikuti urutan adegan, pembuka, dan gerakan video contoh.'} MP4 · hingga {referenceLimits(project).seconds} detik · 200 MB.</p>
+    <p className="text-xs leading-relaxed text-ink-2">{openMotion ? 'Pelajari bentuk adegan, aksi objek, kamera dan transisi contoh untuk dibangun ulang dengan cerita kamu.' : explainer ? 'Pelajari gaya ilustrasi, penampang dan gerakan contoh. Jumlah adegan utama tetap mengikuti pilihan kamu.' : 'Buat versi dengan produk kamu mengikuti urutan adegan, pembuka, dan gerakan video contoh.'} MP4 · hingga {referenceLimits(project).seconds} detik · 200 MB.</p>
     {source && <>
       <video aria-label="Pratinjau video referensi" controls preload="metadata" src={source.url} className="max-h-44 w-full rounded-lg bg-ink" />
       <div className="flex flex-wrap items-center gap-2">
         <span className="mr-auto text-xs text-muted">{referenceTime(source.durationMs ?? 0)}</span>
         <IconButton label="Lepas video referensi" disabled={disabled || !!busy} onClick={() => { const editor = useProject.getState().project!.editor; useProject.getState().updateEditor(explainer ? { explainer: { ...editor.explainer!, referenceVideoAssetId: undefined } } : { affiliate: { ...editor.affiliate!, referenceVideoAssetId: undefined } }) }}><X className="size-4" /></IconButton>
         {analysis && <Button size="sm" disabled={disabled || !!busy} onClick={() => setOpen(true)}>Periksa {analysis.shots.length} adegan</Button>}
-        <Button size="sm" icon={<Sparkles className="size-4" />} loading={busy === 'analyze'} disabled={disabled || !!busy} onClick={() => void analyze()}>{busy === 'analyze' ? `Menganalisis · ${elapsed || '0:00'}` : analysis ? 'Analisis ulang' : 'Analisis adegan'}</Button>
+        <Button size="sm" icon={<Sparkles className="size-4" />} loading={busy === 'analyze'} disabled={disabled || !!busy} onClick={() => void analyze()}>{busy === 'analyze' ? `Menganalisis · ${elapsed || '0:00'}` : resumable ? 'Lanjutkan analisis' : analysis ? 'Analisis ulang' : 'Analisis adegan'}</Button>
       </div>
+      {resumable && !busy && <p role="status" className="text-xs text-ink-2">{work.completed!.length}/{work.evidence!.length} bagian tersimpan. Lanjutkan untuk menyelesaikan bagian yang tersisa.</p>}
     </>}
     {busy === 'analyze' && <div role="status" className="flex items-center justify-between gap-2 text-xs text-ink-2"><span>{progress?.message ?? 'Menyiapkan video referensi'} · {elapsed || '0:00'}</span><Button size="sm" icon={<Square className="size-3" />} onClick={() => void window.api.affiliate.cancelReference(project.id).catch((e) => setError(errorText(e)))}>Batalkan</Button></div>}
     {stale && <p role="alert" className="text-xs text-sun-ink">Brief atau format berubah. Analisis ulang untuk memakai produk dan arahan terbaru.</p>}
-    <p className="text-xs leading-relaxed text-muted">Analisis mengirim frame ke model penyusun cerita yang kamu pilih dan memakai kuotanya. Model harus bisa membaca gambar. {explainer ? "Suara tidak dianalisis. Hasil analisis otomatis memandu naskah dan rencana layer; layer dan keyframe asli tidak dipulihkan dari MP4." : "Suara video tidak dianalisis; narasi baru mengikuti brief produk."} Hasil tidak dijamin identik.</p>
+    <p className="text-xs leading-relaxed text-muted">Analisis mengirim frame ke model penyusun cerita yang kamu pilih dan memakai kuotanya. Model harus bisa membaca gambar. {openMotion ? 'Suara referensi tidak disalin. Narasi kamu dibuat terpisah; bentuk, gerak dan kamera diadaptasi ke durasi baru. Model 3D dan rig asli tidak dipulihkan dari MP4.' : explainer ? "Suara tidak dianalisis. Hasil analisis otomatis memandu naskah dan rencana layer; layer dan keyframe asli tidak dipulihkan dari MP4." : "Suara video tidak dianalisis; narasi baru mengikuti brief produk."} Hasil tidak dijamin identik.</p>
     {error && <p role="alert" className="text-xs text-bad-ink">{error}</p>}
     <Modal open={open} onClose={close} title="Periksa adegan referensi" subtitle={explainer ? "Pilih acuan dan edit arahannya. Contoh frame serta prompt tersimpan dipakai saat AI menyusun ide dan animasi." : "Pilih adegan, periksa pembukanya, lalu edit prompt untuk produk kamu. Adegan ditambahkan ke Storyboard."} width={980}>
       <div className="scroll-thin flex min-h-0 flex-col gap-4 overflow-y-auto pr-1">
-        <p className="text-xs text-ink-2">Batas adegan berasal dari kandidat cut otomatis. Periksa terutama potongan singkat, gerakan cepat, dan transisi halus. Narasi baru dapat mengubah durasi setelah dibuat suara.</p>
+        <p className="text-xs text-ink-2">{openMotion ? 'Bagian pengamatan dibatasi hingga 8 detik agar pergantian lewat pudar tetap terbaca. Satu bagian bisa memuat beberapa shot; ini bukan pemulihan batas shot asli.' : 'Batas adegan berasal dari kandidat cut otomatis.'} Periksa terutama potongan singkat, gerakan cepat, dan transisi halus. Narasi baru dapat mengubah durasi setelah dibuat suara.</p>
         {analysis?.shots.map((shot, i) => {
           const edit = edits[shot.id]
           if (!edit) return null

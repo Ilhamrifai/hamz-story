@@ -116,6 +116,7 @@ import { analyzeProjectVideoSounds } from './videoSounds'
 import { generateAnimation, recommendAnimationIdeas, planAnimationScene, getAnimationDraft, saveAnimationDraft, adaptAnimationDraft } from './animation'
 import { importProductPhotos, rememberProductPhotos, validateProductPhotoIds } from './affiliatePhotos'
 import { analyzeReferenceVideo, applyReferenceShots, cancelReferenceAnalysis, importReferenceVideo, saveReferenceGuide } from './videoReference'
+import { generateOpenMotion, getOpenMotionDraft, planOpenMotion, saveOpenMotionDraft } from './openMotion'
 
 
 type Handler = (...args: any[]) => unknown
@@ -130,7 +131,7 @@ function ownerWindow(): BrowserWindow {
 
 function handle(channel: string, fn: Handler): void {
   ipcMain.handle(channel, async (_e, ...args) => {
-    if (isIsolatedRenderer(_e.sender)) throw new Error('Halaman animasi tidak memiliki akses ke aplikasi.')
+    if (isIsolatedRenderer(_e.sender) || _e.senderFrame !== _e.sender.mainFrame) throw new Error('Halaman animasi tidak memiliki akses ke aplikasi.')
     try {
       return await fn(...args)
     } catch (e) {
@@ -320,6 +321,10 @@ export function registerIpc(): void {
   handle('story:recommendVideos', recommendVideoClips)
   handle('story:animationIdeas', recommendAnimationIdeas)
   handle('story:animationPlan', planAnimationScene)
+  handle('openMotion:draft', getOpenMotionDraft)
+  handle('openMotion:plan', planOpenMotion)
+  handle('openMotion:save', saveOpenMotionDraft)
+  handle('openMotion:render', generateOpenMotion)
   handle('story:cartoonPlan', (clipId: string, direction: string, shotId?: string | null) => planCartoon(clipId, direction, shotId ?? null))
   handle('story:editCartoon', (clipId: string, shotId: string | null, instruction: string) => editCartoon(clipId, shotId ?? null, instruction))
   handle('story:undoCartoonEdit', (clipId: string, shotId: string | null) => undoCartoonEdit(clipId, shotId ?? null))

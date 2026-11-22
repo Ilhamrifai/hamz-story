@@ -15,6 +15,12 @@ const listen =
   }
 
 const api: StudioApi = {
+  openMotion: {
+    draft: call('openMotion:draft'),
+    plan: call('openMotion:plan'),
+    save: call('openMotion:save'),
+    render: call('openMotion:render')
+  },
   affiliate: {
     pickPhotos: call('affiliate:pickPhotos'),
     importPhotos: call('affiliate:importPhotos'),
@@ -253,4 +259,4 @@ const api: StudioApi = {
   }
 }
 
-contextBridge.exposeInMainWorld('api', api)
+if (process.isMainFrame) contextBridge.exposeInMainWorld('api', api)

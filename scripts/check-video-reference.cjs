@@ -21,6 +21,27 @@ async function main() {
     assert.throws(()=>shared.referenceRanges(91000, []), /90/)
     assert.throws(()=>shared.referenceRanges(20000, Array.from({length:12},(_,i)=>(i+1)*1000)), /12/)
   })
+  await check('OpenMotion observes long dissolving sequences without inventing original cut boundaries', () => {
+    const project = {editor:{openMotion:{},explainer:{style:'cutout'}},language:'id',aspectRatio:'9:16'}
+    const limits = shared.referenceLimits(project)
+    const ranges = shared.referenceRanges(78600, [], limits)
+    assert.equal(ranges.length,10);assert.equal(ranges[0].startMs,0);assert.equal(ranges.at(-1).endMs,78600)
+    assert(ranges.every((r,i)=>r.endMs>r.startMs&&r.endMs-r.startMs<=8000&&(!i||r.startMs===ranges[i-1].endMs)))
+    const cuts = shared.referenceRanges(78600,[12000,56000],limits)
+    assert(cuts.some(r=>r.endMs===12000));assert(cuts.some(r=>r.startMs===56000))
+    assert.throws(()=>shared.referenceRanges(180000,Array.from({length:20},(_,i)=>(i+1)*1000),limits),/bagian pengamatan/)
+    assert.equal(shared.referenceRanges(78600,[],{seconds:180,shots:24}).length,1)
+    const revision=shared.referenceBriefRevision(project);project.synopsis='Independent new story'
+    assert.equal(shared.referenceBriefRevision(project),revision)
+  })
+  await check('OpenMotion visual coverage includes intermediate mechanisms and stays within the image budget', () => {
+    const analysis={shots:Array.from({length:24},(_,i)=>({id:'S'+i,frames:[0,1,2,3,4].map(n=>({atMs:i*8000+n*1900,path:`${i}-${n}.jpg`}))}))}
+    const samples=shared.referenceFrameSamples(analysis,12)
+    assert.equal(samples.length,12);assert.equal(samples.reduce((n,s)=>n+s.frames.length,0),36)
+    assert.equal(samples[0].shot.id,'S0');assert.equal(samples.at(-1).shot.id,'S23')
+    const chosen=shared.referenceFrameSamples({...analysis,selectedShotIds:['S7','S8','S15']},12)
+    assert.deepEqual(chosen.map(s=>s.shot.id),['S7','S8','S15']);assert(chosen.every(s=>s.frames.length===3))
+  })
   const video = path.join(work, 'input.mp4')
   const run = spawnSync(require('ffmpeg-static'), ['-y','-f','lavfi','-i','color=red:s=240x320:r=20:d=0.5','-f','lavfi','-i','color=blue:s=240x320:r=20:d=1.5','-f','lavfi','-i','color=green:s=240x320:r=20:d=1','-filter_complex','[0:v][1:v][2:v]concat=n=3:v=1:a=0[v]','-map','[v]','-c:v','libx264','-pix_fmt','yuv420p',video],{encoding:'utf8',windowsHide:true})
   assert.equal(run.status,0,run.stderr)
@@ -32,7 +53,7 @@ async function main() {
     'src/main/paths.ts':`export const binPath=p=>p;export const assetAbsPath=(id,p)=>${JSON.stringify(work)}+'/'+p;`,
     'src/main/events.ts':'export const emit={asset:()=>{},progress:()=>{}};',
     'src/main/services/audio.ts':'export const probeDurationMs=async()=>globalThis.__ref.durationMs??3000;export const probeSize=async()=>({width:240,height:320});',
-    'src/main/services/llm.ts':`export const activeLlm=()=>({provider:'fixture',model:'vision'});export const generateJson=async req=>{globalThis.__ref.calls.push(req);if(globalThis.__ref.hold)await globalThis.__ref.hold(req.signal);return {shots:JSON.parse(req.prompt).shots.map(s=>({id:s.id,title:s.id,description:'Produk di meja',imagePrompt:'Replace with actual tumbler',videoPrompt:'Slow push-in',narration:'',uncertainty:'Audio tidak dianalisis'}))}};`
+    'src/main/services/llm.ts':`export const activeLlm=()=>({provider:'fixture',model:globalThis.__ref.model??'vision'});export const generateJson=async req=>{globalThis.__ref.calls.push(req);if(globalThis.__ref.hold)await globalThis.__ref.hold(req.signal);const result={shots:JSON.parse(req.prompt).shots.map(s=>({id:s.id,title:s.id,description:'Produk di meja',imagePrompt:'Replace with actual tumbler',videoPrompt:'Slow push-in',narration:'',uncertainty:'Audio tidak dianalisis'}))};return globalThis.__ref.reply?globalThis.__ref.reply(result,req):result};`
   })
   await check('native import copies video locally and creates no AI request', async () => {
     await assert.rejects(service.importReferenceVideo('p', path.join(work,'input.txt')))
@@ -57,6 +78,27 @@ async function main() {
     assert.equal(value[0].startMs,0);assert.deepEqual(value[0].frames,shot.frames)
     assert.throws(()=>service.readReferencePlan({shots:[{...shot,id:'wrong'}]},[shot]))
     assert.throws(()=>service.readReferencePlan({shots:[{...shot,imagePrompt:''}]},[shot]))
+  })
+  await check('router-sized descriptions remain intact; schema and parser share limits and strict ID matching', () => {
+    const shot=analysis.shots[0], description='D'.repeat(1364)
+    const parsed=service.readReferencePlan({shots:[{...shot,id:' s1 ',description,narration:null,uncertainty:null}]},[shot])
+    assert.equal(parsed[0].description,description);assert.equal(parsed[0].narration,'');assert.equal(parsed[0].uncertainty,'')
+    const schema=global.__ref.calls[0].schema.properties.shots
+    assert.equal(schema.minItems,3);assert.equal(schema.maxItems,3)
+    assert.deepEqual(schema.items.properties.id.enum,['S1','S2','S3'])
+    for(const [key,field]of Object.entries(schema.items.properties)){
+      if(key==='id')continue
+      assert.doesNotThrow(()=>service.readReferencePlan({shots:[{...shot,[key]:'A'.repeat(field.maxLength)}]},[shot]))
+      assert.throws(()=>service.readReferencePlan({shots:[{...shot,[key]:'A'.repeat(field.maxLength+1)}]},[shot]),/melewati/)
+    }
+    assert.throws(()=>service.readReferencePlan({shots:[shot,shot]},[shot]),/lebih dari sekali/)
+    const captured=path.join(root,'tmp/reference-validation-diagnostic/reply.json')
+    if(fs.existsSync(captured)){
+      const reply=JSON.parse(fs.readFileSync(captured,'utf8')), evidence=analysis.shots.slice(0,2)
+      const accepted=service.readReferencePlan(reply,evidence)
+      assert.deepEqual(accepted.map(s=>s.description),reply.shots.map(s=>s.description.trim()))
+      console.log('CAPTURED_ROUTER_REPLY accepted descriptions '+accepted.map(s=>s.description.length).join(', '))
+    }
   })
   await check('apply chronologically appends selected shots and ignores forged paths or timing', () => {
     const edits=[analysis.shots[2],analysis.shots[0]].map(s=>({...s,startMs:99,endMs:100,frames:[{path:'evil'}],title:'Edited '+s.id}))
@@ -158,6 +200,75 @@ async function main() {
     }
     asset.meta.referenceAnalysis=a;p.synopsis='Changed';assert.throws(()=>reference.animationReference(p),/belum dianalisis/);p.synopsis=''
     delete p.editor.explainer.referenceVideoAssetId;assert.deepEqual(reference.animationReference(p),{context:''});p.editor.explainer.referenceVideoAssetId=asset.id
+  })
+  await check('real no-cut MP4 yields dense OpenMotion evidence in bounded model batches', async()=>{
+    let input=process.argv[2],durationMs=78600
+    if(input){
+      input=path.resolve(input)
+      const probe=spawnSync(require('ffmpeg-static'),['-hide_banner','-i',input],{encoding:'utf8',windowsHide:true})
+      const time=probe.stderr.match(/Duration: (\d+):(\d+):(\d+\.\d+)/);assert(time,'Reference duration missing')
+      durationMs=Math.round((Number(time[1])*3600+Number(time[2])*60+Number(time[3]))*1000)
+    }else{
+      input=path.join(work,'openmotion-long.mp4')
+      const made=spawnSync(require('ffmpeg-static'),['-v','error','-y','-f','lavfi','-i','color=c=0x447799:s=120x200:r=5:d=78.6','-c:v','libx264','-pix_fmt','yuv420p',input],{encoding:'utf8',windowsHide:true});assert.equal(made.status,0,made.stderr)
+    }
+    const p=global.__ref.project;p.editor={openMotion:{},explainer:{style:'cutout'}};global.__ref.durationMs=durationMs;delete global.__ref.hold
+    const asset=await service.importReferenceVideo('p',input);p.editor.explainer.referenceVideoAssetId=asset.id
+    const before=global.__ref.calls.length
+    const analyzed=await service.analyzeReferenceVideo('p'),windows=analyzed.meta.referenceAnalysis.shots,calls=global.__ref.calls.slice(before)
+    assert(windows.length>=Math.ceil(durationMs/8000));assert(windows.every(s=>s.endMs-s.startMs<=8000&&s.frames.length===5))
+    assert(calls.every(r=>r.images.length<=10&&r.system.includes('observation windows')))
+    assert.equal(calls.reduce((n,r)=>n+r.images.length,0),windows.length*5)
+    const final=windows.at(-1).frames.at(-1)
+    assert(final.atMs>=windows.at(-1).startMs&&final.atMs<=durationMs-50)
+    assert(calls.at(-1).images.at(-1).label.includes(`source time ${final.atMs} ms`))
+    if(!process.argv[2])assert(final.atMs<durationMs-50,'The synthetic audio/container tail should exercise fallback sampling')
+    const guide=reference.animationReference(p);assert(guide.images.length<=36);assert(guide.images.length>9)
+    console.log('OPENMOTION_COVERAGE '+JSON.stringify({durationMs,windows:windows.length,analysisFrames:windows.length*5,plannerFrames:guide.images.length,batchImages:calls.map(r=>r.images.length)}))
+  })
+  await check('partial valid rows survive failures; retry and resume request only unfinished IDs',async()=>{
+    const p=global.__ref.project,asset=global.__ref.assets.find(a=>a.id===p.editor.explainer.referenceVideoAssetId)
+    const previous=asset.meta.referenceAnalysis, before=global.__ref.calls.length
+    global.__ref.reply=result=>({shots:result.shots.map(s=>s.id==='S2'?{...s,imagePrompt:''}:s)})
+    await assert.rejects(service.analyzeReferenceVideo('p'),/1\/10 bagian tersimpan/)
+    assert.equal(asset.meta.referenceAnalysis.id,previous.id)
+    assert.deepEqual(asset.meta.referenceWork.completed.map(s=>s.id),['S1'])
+    assert.deepEqual(global.__ref.calls.slice(before).map(r=>JSON.parse(r.prompt).shots.map(s=>s.id)),[['S1','S2'],['S2']])
+    const checkpoint=structuredClone(asset.meta.referenceWork), start=global.__ref.calls.length
+    delete global.__ref.reply
+    const result=await service.analyzeReferenceVideo('p')
+    assert.equal(result.meta.referenceAnalysis.id,checkpoint.id)
+    assert.deepEqual(result.meta.referenceAnalysis.shots.map(s=>s.frames),checkpoint.evidence.map(s=>s.frames))
+    assert(!global.__ref.calls.slice(start).some(r=>JSON.parse(r.prompt).shots.some(s=>s.id==='S1')))
+    assert.equal(asset.meta.referenceWork,undefined)
+    global.__ref.checkpoint=checkpoint
+  })
+  await check('checkpoint validates source, brief, model and frame integrity before reuse',async()=>{
+    const p=global.__ref.project,asset=global.__ref.assets.find(a=>a.id===p.editor.explainer.referenceVideoAssetId)
+    const saved=structuredClone(global.__ref.checkpoint), good=asset.meta.referenceAnalysis
+    const fail=async modify=>{
+      asset.meta.referenceWork=structuredClone(saved);modify?.(asset.meta.referenceWork)
+      global.__ref.hold=async()=>{throw Error('Provider unavailable')}
+      await assert.rejects(service.analyzeReferenceVideo('p'),/Provider unavailable/)
+      delete global.__ref.hold
+      assert.equal(asset.meta.referenceAnalysis.id,good.id)
+      return structuredClone(asset.meta.referenceWork)
+    }
+    const same=await fail();assert.equal(same.id,saved.id);assert.equal(same.completed.length,1)
+    global.__ref.model='changed-model'
+    const changed=await fail();assert.equal(changed.id,saved.id);assert.equal(changed.completed.length,0);assert.equal(changed.model,'changed-model')
+    delete global.__ref.model
+    for(const modify of [w=>{w.fingerprint='stale'},w=>{w.revision='stale'},w=>{w.evidence[0].frames[0].path='../outside.jpg'},w=>{w.evidence[0].frames[0].path=w.evidence[1].frames[0].path}]){
+      const fresh=await fail(modify);assert.notEqual(fresh.id,saved.id);assert.equal(fresh.completed.length,0)
+    }
+    const bytes=path.join(work,saved.evidence[0].frames[0].path),original=fs.readFileSync(bytes)
+    fs.writeFileSync(bytes,'invalid JPEG')
+    try{const fresh=await fail();assert.notEqual(fresh.id,saved.id)}finally{fs.writeFileSync(bytes,original)}
+    asset.meta.referenceWork=structuredClone(saved)
+    global.__ref.hold=async()=>{global.__ref.model='switched-mid-request'}
+    await assert.rejects(service.analyzeReferenceVideo('p'),/Model penyusun berubah/)
+    assert.equal(asset.meta.referenceAnalysis.id,good.id)
+    delete global.__ref.hold;delete global.__ref.model;delete global.__ref.checkpoint
   })
   console.log(`${checks} reference checks passed; ${work}`)
 }

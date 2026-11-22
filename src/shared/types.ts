@@ -137,6 +137,8 @@ export interface MotionSoundEdit {
 }
 
 export interface EditorSettings {
+  /** Reconstruct reference motion with editable Three.js code; reference storage and script pacing use explainer. */
+  openMotion?: Record<string, never>
   /** Optional object-explainer planning and motion art direction; old projects keep their existing pacing. */
   explainer?: ExplainerSettings
   /** Present only for affiliate projects; stored with the other project settings in editor_json. */
@@ -661,6 +663,7 @@ export interface NewProjectInput {
   affiliate?: AffiliateBrief
   /** Start a Motion kartun 3D project. */
   cartoon?: boolean
+  openMotion?: boolean
   /** Start a Masak Anime project. */
   cooking?: boolean
   /** Start a Peta geografi project. */
@@ -840,7 +843,7 @@ export interface WhisperStatus {
 export interface TaskProgress {
   projectId: string
   /** Batched script/visual plans and local thumbnail cutout progress. */
-  task: 'script' | 'visuals' | 'pictures' | 'thumbnailCutout' | 'research' | 'videoReference' | 'animationPlan' | 'cartoonRefine' | 'clipper'
+  task: 'script' | 'visuals' | 'pictures' | 'thumbnailCutout' | 'research' | 'videoReference' | 'animationPlan' | 'openMotionPlan' | 'cartoonRefine' | 'clipper'
   clipId?: string
   shotId?: string | null
   message?: string

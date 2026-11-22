@@ -323,6 +323,7 @@ export async function generateScript(projectId: string): Promise<ProjectBundle> 
   // Same routing as the format rules below, so a project always gets the track that matches them.
   const track: ScriptTrack = affiliate ? 'affiliate' : hadith ? 'hikmah' : explainer?.style === 'editorial' ? 'editorial' : explainer ? 'explainer' : cartoon ? 'cartoon' : 'story'
   const system = [
+    project.editor.openMotion ? 'Write an independent narrated video from the user idea. The video reference is ONLY a guide to visual staging, camera, style and motion, never the source of speech, events, facts or claims. Narration can differ completely from the reference; organize a coherent story and adapt visual beats to it. Do not describe camera instructions in the spoken narration.' : '',
     affiliate ? 'You are a scriptwriter for affiliate product videos.' : 'You are a scriptwriter for faceless YouTube storytelling and explainer videos.',
     explainer ? 'You turn an idea into a few continuous long scenes, each with a flowing paragraph of voice-over and multiple internal visual beats.' : 'You turn an idea into a sequence of short scenes. Each scene has one line of voice-over.',
     affiliate ? AFFILIATE_SCRIPT_RULES : hadith ? HIKMAH_SCRIPT_RULES : explainer?.style === 'editorial' ? EDITORIAL_SCRIPT_RULES : explainer ? EXPLAINER_SCRIPT_RULES : cartoon ? CARTOON_SCRIPT_RULES : 'The first scene is a strong hook. The story has a clear beginning, rising tension and a satisfying ending.',

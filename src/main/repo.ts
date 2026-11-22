@@ -194,6 +194,12 @@ export interface ProjectExtras {
 }
 
 export function createProject(input: NewProjectInput, extras: ProjectExtras = {}): Project {
+  if (input.openMotion) {
+    if (input.cartoon || input.cooking || input.geo || input.gameplay || input.clipper || input.hikmah || input.affiliate)
+      throw new Error('Pilih satu format proyek saat memakai OpenMotion.')
+    extras = { ...extras, editor: { ...extras.editor, openMotion: {}, explainer: { style: 'cutout', scenes: 'auto' },
+      cartoon: undefined, cooking: undefined, geo: undefined, gameplay: undefined, clipper: undefined, hikmah: undefined, affiliate: undefined } }
+  }
   const affiliate = normalizeAffiliateBrief(input.affiliate)
   if (affiliate) {
     affiliate.productAssetIds = []

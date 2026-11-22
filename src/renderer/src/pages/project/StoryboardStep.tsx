@@ -66,6 +66,7 @@ import { ClipShots, CopyVideoPrompt, flushShots, pictureSpans, plannedSpans, sav
 import { DownloadMenu } from './DownloadMenu'
 import { CreativeVideoMenu } from './CreativeVideoMenu'
 import { CartoonPanel } from './CartoonMaker'
+import { OpenMotionPanel } from './OpenMotionMaker'
 import { CookingPanel } from './CookingPanel'
 import { GameplayPanel } from './GameplayPanel'
 import { AnimationMaker } from './AnimationMaker'
@@ -1110,9 +1111,10 @@ export function StoryboardStep() {
           </div>
           <StoryboardReviewDialog open={reviewOpen} onClose={() => setReviewOpen(false)} />
           {project.editor.cartoon && !project.editor.affiliate && <CartoonPanel selected={sel ?? null} />}
+          {project.editor.openMotion && <OpenMotionPanel selected={sel ?? null} />}
           {(project.editor.cooking || project.editor.geo) && !project.editor.affiliate && <CookingPanel />}
           {project.editor.gameplay && <GameplayPanel />}
-          {stale > 0 && !project.editor.cartoon && !project.editor.geo && (
+          {stale > 0 && !project.editor.cartoon && !project.editor.geo && !project.editor.openMotion && (
             <div className="flex items-center gap-3 rounded-2xl border border-sun bg-sun-soft px-4 py-3 text-sm text-sun-ink">
               <Sparkles className="size-[18px] shrink-0" />
               <span className="flex-1">
@@ -1123,7 +1125,7 @@ export function StoryboardStep() {
               </Button>
             </div>
           )}
-          {project.editor.explainer && !project.editor.affiliate && <div aria-label="Panduan footage penjelasan" className="rounded-xl border border-line bg-sun-soft px-4 py-3 text-xs leading-relaxed text-ink-2">
+          {project.editor.explainer && !project.editor.affiliate && !project.editor.openMotion && <div aria-label="Panduan footage penjelasan" className="rounded-xl border border-line bg-sun-soft px-4 py-3 text-xs leading-relaxed text-ink-2">
             <p className="font-semibold text-ink">Footage penjelasan objek · target {project.durationSec.toLocaleString('id-ID')} detik untuk seluruh video</p>
             <p className="mt-1">Buat suara narasi dulu agar durasi tiap adegan mengikuti ucapan. Pilih klip, lalu <strong>Video kreatif → Animasi kode → Rekomendasi AI</strong>. Animasi kode tidak memerlukan gambar awal; cocok untuk diagram, bagian objek dan penjelasan bertahap. Footage sinematik/Flow bisa dipakai sebagai sisipan setelah kamu menyiapkan gambarnya.</p>
           </div>}

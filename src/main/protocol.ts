@@ -26,8 +26,25 @@ export function registerSchemes(): void {
 
 /** Serves project assets and caption fonts to the renderer, with Range support so audio and video can seek. */
 export function handleStudioProtocol(): void {
-  protocol.handle('studio', (req) => {
+  protocol.handle('studio', async (req) => {
     const url = new URL(req.url)
+    // Opaque sandbox frames cannot load file:// ES modules. Serve only public renderer code over the app scheme.
+    if (url.hostname === 'openmotion') {
+      if (!/\.(html|js|ts)$/.test(url.pathname) && !url.pathname.startsWith('/@')) return new Response('Not found', { status: 404 })
+      const dev = process.env.ELECTRON_RENDERER_URL
+      if (dev) {
+        const result = await fetch(new URL(url.pathname + url.search, dev))
+        return new Response(result.body, { status: result.status, headers: { 'Content-Type': result.headers.get('Content-Type') ?? 'text/javascript', 'Access-Control-Allow-Origin': '*', 'Cache-Control': 'no-store' } })
+      }
+      const root = normalize(join(__dirname, '../renderer'))
+      const abs = normalize(join(root, decodeURIComponent(url.pathname)))
+      if (!abs.startsWith(root + sep) || (extname(abs) !== '.js' && abs !== join(root, 'openmotion.html'))) return new Response('Forbidden', { status: 403 })
+      try {
+        statSync(abs)
+        const body = Readable.toWeb(createReadStream(abs)) as ReadableStream
+        return new Response(body, { headers: { 'Content-Type': extname(abs) === '.html' ? 'text/html' : 'text/javascript', 'Access-Control-Allow-Origin': '*', 'Cache-Control': 'no-store' } })
+      } catch { return new Response('Not found', { status: 404 }) }
+    }
     const root = url.hostname === 'fonts' ? fontsDir() : url.hostname === 'asset' ? projectsRoot() : null
     if (!root) return new Response('Not found', { status: 404 })
     const rel = decodeURIComponent(url.pathname).replace(/^\/+/, '')

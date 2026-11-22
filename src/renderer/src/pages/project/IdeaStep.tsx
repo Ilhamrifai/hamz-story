@@ -24,6 +24,7 @@ import { ModelSection } from './ModelSection'
 import { ResearchPanel } from './ResearchPanel'
 import { VideoReferencePanel } from './VideoReferencePanel'
 import { ExplainerOptions } from './ExplainerOptions'
+import { OpenMotionOptions } from './OpenMotionMaker'
 import { HikmahOptions } from './HikmahOptions'
 import { CartoonRosterPanel } from './CartoonRosterPanel'
 import { IdeaSuggestions } from '../../components/IdeaSuggestions'
@@ -372,6 +373,7 @@ export function IdeaStep() {
                   <p className="text-xs text-muted">{hadithReference(hadith)} · diriwayatkan oleh {hadith.narrator}. Terjemahan ditulis dari teks Arabnya; tanda … berarti bagian hadis yang tidak dikutip.</p>
                 </div> : <p role="alert" className="text-xs text-bad-ink">Hadis proyek ini tidak ditemukan. Pilih hadis lain.</p>}
               </div>
+              : project.editor.openMotion ? <OpenMotionOptions disabled={busy} onReferenceBusy={setReferenceBusy} />
               : <ExplainerOptions disabled={busy} onReferenceBusy={setReferenceBusy} />}
 
             {track && <div className="flex flex-col gap-3 rounded-2xl border border-line bg-surface p-4 text-sm leading-relaxed text-ink-2">

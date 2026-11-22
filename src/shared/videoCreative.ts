@@ -2,9 +2,10 @@ import type { Clip, EditorSettings } from './types'
 
 /**
  * A project keeps one animation family so its clips look like one video: a Motion kartun 3D project never gets flat
- * code animations, and a motion graphics or Hikmah project never gets 3D cartoon clips. Plain story projects may use both.
+ * code animations, and a motion graphics or Hikmah project never gets 3D cartoon clips. OpenMotion has its own code
+ * editor and renderer. Plain story projects may use both older families.
  */
-export const allowsCodeAnimation = (editor: Pick<EditorSettings, 'cartoon'> | undefined): boolean => !editor?.cartoon
+export const allowsCodeAnimation = (editor: Pick<EditorSettings, 'cartoon' | 'openMotion'> | undefined): boolean => !editor?.cartoon && !editor?.openMotion
 export const allowsCartoon = (editor: Pick<EditorSettings, 'explainer'> | undefined): boolean => !editor?.explainer
 
 export const VIDEO_CREATIVE_MODES = [

@@ -18,7 +18,7 @@ export default defineConfig({
       alias: { ...shared, '@renderer': resolve('src/renderer/src') }
     },
     // cartoon.html is the hidden window that renders Motion kartun 3D frames.
-    build: { rollupOptions: { input: { index: resolve('src/renderer/index.html'), cartoon: resolve('src/renderer/cartoon.html') } } },
+    build: { rollupOptions: { input: { index: resolve('src/renderer/index.html'), cartoon: resolve('src/renderer/cartoon.html'), openmotion: resolve('src/renderer/openmotion.html') } } },
     plugins: [react(), tailwindcss()]
   }
 })

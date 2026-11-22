@@ -6,6 +6,7 @@ import type { GeoIdea } from './geo'
 import type { IdeaRequest, IdeaSuggestion } from './ideas'
 import type { MusicMood } from './musicMoods'
 import type { MotionDraft } from './motionScene'
+import type { OpenMotionDraft, OpenMotionSource } from './openMotion'
 import type { AnimationIdeaOptions } from './animationIdeas'
 import type { CartoonDraft, CartoonRoster, CartoonShotCamera } from './cartoon'
 import type { Critique } from './critic'
@@ -79,6 +80,12 @@ import type {
 export type SoundLibraryStatus = { dir: string; entries: (SoundLibraryEntry & { files: string[] })[] }
 
 export interface StudioApi {
+  openMotion: {
+    draft(clipId: string): Promise<OpenMotionDraft | null>
+    plan(clipId: string, direction: string): Promise<OpenMotionDraft>
+    save(clipId: string, source: OpenMotionSource, expectedRevision: string, expectedSourceRevision: string): Promise<OpenMotionDraft>
+    render(clipId: string): Promise<Job>
+  }
   affiliate: {
     pickPhotos(): Promise<PickedProductPhoto[]>
     importPhotos(projectId: string, ids: string[]): Promise<Asset[]>

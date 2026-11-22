@@ -3,7 +3,8 @@ import type { Asset, Project } from './types'
 
 export const REFERENCE_MAX_SECONDS = 90
 export const REFERENCE_MAX_SHOTS = 12
-export function referenceLimits(project: Project): { seconds: number; shots: number } {
+export function referenceLimits(project: Project): { seconds: number; shots: number; windowMs?: number } {
+  if (project.editor.openMotion && !project.editor.affiliate) return { seconds: 180, shots: 24, windowMs: 8000 }
   return project.editor.explainer && !project.editor.affiliate ? { seconds: 180, shots: 24 } : { seconds: REFERENCE_MAX_SECONDS, shots: REFERENCE_MAX_SHOTS }
 }
 
@@ -40,10 +41,11 @@ export function selectedReferenceShots(analysis: VideoReferenceAnalysis): Refere
 }
 
 /** Spread a bounded visual sample across the chosen guide instead of always sending its opening shots. */
-export function referenceFrameSamples(analysis: VideoReferenceAnalysis): { shot: ReferenceShot; frames: ReferenceShot['frames'] }[] {
+export function referenceFrameSamples(analysis: VideoReferenceAnalysis, maxShots = 3): { shot: ReferenceShot; frames: ReferenceShot['frames'] }[] {
   const shots = selectedReferenceShots(analysis)
   if (!shots.length) return []
-  const indices = [...new Set([0, Math.floor((shots.length - 1) / 2), shots.length - 1])].filter((i) => i >= 0)
+  const count = Math.min(shots.length, Math.max(1, Math.min(12, Math.floor(Number.isFinite(maxShots) ? maxShots : 3))))
+  const indices = Array.from({ length: count }, (_, i) => count === 1 ? 0 : Math.floor(i * (shots.length - 1) / (count - 1)))
   return indices.map((i) => {
     const shot = shots[i], frames = shot.frames
     return { shot, frames: frames.length ? [...new Set([0, Math.floor((frames.length - 1) / 2), frames.length - 1])].filter((j) => j >= 0).map((j) => frames[j]) : [] }
@@ -52,6 +54,8 @@ export function referenceFrameSamples(analysis: VideoReferenceAnalysis): { shot:
 
 /** Media IDs are project-local; semantic context stays stable when the project is duplicated. */
 export function referenceBriefRevision(project: Project): string {
+  // Reference motion survives a new story: upload/analysis can precede writing the independent narration.
+  if (project.editor.openMotion) return JSON.stringify(['openmotion-v2', project.language, project.aspectRatio])
   return JSON.stringify([affiliateContext(project.editor.affiliate), project.synopsis, project.language, project.aspectRatio,
     ...(project.editor.explainer && !project.editor.affiliate ? [project.editor.explainer.style] : [])])
 }
@@ -78,10 +82,17 @@ export function referenceTime(ms: number): string {
 }
 
 /** Keep sub-second shots; uncertain cuts are reviewable evidence, never silently merged into a longer beat. */
-export function referenceRanges(durationMs: number, candidatesMs: number[], limits = { seconds: REFERENCE_MAX_SECONDS, shots: REFERENCE_MAX_SHOTS }): { startMs: number; endMs: number }[] {
+export function referenceRanges(durationMs: number, candidatesMs: number[], limits: { seconds: number; shots: number; windowMs?: number } = { seconds: REFERENCE_MAX_SECONDS, shots: REFERENCE_MAX_SHOTS }): { startMs: number; endMs: number }[] {
   if (!Number.isFinite(durationMs) || durationMs < 200 || durationMs > limits.seconds * 1000) throw new Error(`Pakai video referensi berdurasi 0,2–${limits.seconds} detik.`)
   const cuts = [...new Set(candidatesMs.filter(Number.isFinite).map(Math.round).filter((n) => n > 0 && n < Math.round(durationMs)))].sort((a, b) => a - b)
   const points = [0, ...cuts, Math.round(durationMs)]
   if (points.length - 1 > limits.shots) throw new Error(`Terdeteksi lebih dari ${limits.shots} adegan. Potong video referensi menjadi bagian lebih pendek, lalu unggah lagi.`)
-  return points.slice(0, -1).map((startMs, i) => ({ startMs, endMs: points[i + 1] }))
+  // Dissolves can evade scene scores completely; short observation windows still expose the changing story.
+  const windowMs = limits.windowMs && Number.isFinite(limits.windowMs) ? Math.max(1000, limits.windowMs) : Infinity
+  const ranges = points.slice(0, -1).flatMap((startMs, i) => {
+    const span = points[i + 1] - startMs, count = Math.ceil(span / windowMs) || 1
+    return Array.from({ length: count }, (_, j) => ({ startMs: startMs + Math.round(span * j / count), endMs: startMs + Math.round(span * (j + 1) / count) }))
+  })
+  if (ranges.length > limits.shots) throw new Error(`Video membutuhkan lebih dari ${limits.shots} bagian pengamatan. Potong referensi menjadi bagian lebih pendek, lalu unggah lagi.`)
+  return ranges
 }

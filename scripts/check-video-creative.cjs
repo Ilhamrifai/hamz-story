@@ -32,6 +32,12 @@ const fixture = () => ({
 })
 async function main() {
   const shared = await bundle('src/shared/videoCreative.ts', 'shared')
+  await check('OpenMotion uses its own composer while existing animation families keep their routes', () => {
+    assert.equal(shared.allowsCodeAnimation({ openMotion: {} }), false)
+    assert.equal(shared.allowsCartoon({ explainer: { style: 'cutout' } }), false)
+    assert.equal(shared.allowsCodeAnimation({ cartoon: {} }), false)
+    assert.equal(shared.allowsCodeAnimation({}), true)
+  })
   global.__videoClip = fixture()
   global.__videoProject = { id: 'project-1', styleId: 'comic', aspectRatio: '16:9' }
   global.__videoResponse = { videoPrompt: '  A gentle push in. Keep the map labels readable.  ' }
@@ -86,7 +92,7 @@ async function main() {
   const ui = await bundle('src/renderer/src/pages/project/CreativeVideoMenu.tsx', 'menu', {
     'src/renderer/src/pages/project/AnimationMaker.tsx': 'export const AnimationMaker = () => null;',
     'src/renderer/src/pages/project/CartoonMaker.tsx': 'export const CartoonMaker = () => null;',
-    'src/renderer/src/store/project.ts': 'export const useProject = {getState: () => globalThis.__videoState};',
+    'src/renderer/src/store/project.ts': 'export const useProject = Object.assign(select => select(globalThis.__videoState), {getState: () => globalThis.__videoState});',
     'src/renderer/src/store/app.ts': 'export const useApp = select => select({toast: (...args) => globalThis.__videoToasts.push(args)});',
     'src/renderer/src/pages/project/ClipShots.tsx': 'export const flushShots = async () => {globalThis.__videoEvents.push("flushShots");return globalThis.__videoShotFlush}; export const saveShots = async (id, shots) => {globalThis.__videoEvents.push("saveShots");globalThis.__videoState.clips[0].shots = shots;return globalThis.__videoShotSave};',
     'src/renderer/src/lib/progress.ts': 'export const useElapsed = () => null;',

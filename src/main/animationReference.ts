@@ -21,7 +21,7 @@ export function animationReference(project: Project): { context: string; images?
   const context = explainerReferenceContext(project, source)
   if (!context || !source) throw new Error('Referensi belum dianalisis atau brief berubah. Buka Ide → Video referensi, lalu Analisis adegan sebelum membuat animasi.')
   const analysis = source.meta.referenceAnalysis as VideoReferenceAnalysis
-  const samples = referenceFrameSamples(analysis)
+  const samples = referenceFrameSamples(analysis, project.editor.openMotion ? 12 : 3)
   if (!samples.length || samples.some((s) => !s.frames.length)) throw new Error('Pilih adegan referensi yang memiliki bukti frame, lalu Simpan arahan animasi.')
   const images: VisionImage[] = [], detailImages: VisionImage[] = []
   try {

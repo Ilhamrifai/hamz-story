@@ -1989,3 +1989,68 @@ Rekomendasi kategori berasal dari nama, bisa dikoreksi pengguna; belum analisis 
 katalog file yang siap dan memilih kunci persis; kategori Perlu ditinjau dikecualikan. Kata atau
 kunci yang dikarang dibuang. Dialog meme memerlukan jeda sesudah kata sepanjang audionya supaya
 tidak menumpuk ucapan. Normalisasi/trim hanya sekali melalui pemroses perpustakaan lokal yang sama.
+
+
+## OpenMotion: sumber HTML/Three.js dan waktu absolut di sandbox lokal
+
+Mode OpenMotion memakai panduan rekonstruksi dan helper Canvas dari upstream Apache-2.0, dengan adapter proyek,
+LLM, suara dan ekspor milik Bang Story. Studio/Hyperframes serta penyimpanan kunci upstream tidak dibundel.
+Batas dan asal sumber ada di [openmotion.md](openmotion.md).
+
+- Analisis gerak tidak bergantung pada sinopsis baru. Pengguna boleh mengunggah dan menganalisis referensi dulu,
+  kemudian menulis cerita sendiri. Bahasa atau aspect ratio tetap mengubah revisi analisis. Suara referensi tidak dibaca.
+- Sumber terdiri dari HTML, CSS, setup JavaScript dan fungsi `render(t)`. Pratinjau serta render menjalankan runner
+  yang sama; GSAP selalu paused/seek dan transformasi berasal dari waktu absolut. Jangan memakai delta frame,
+  timer atau ticker otonom karena seek mundur dan render offline akan berbeda.
+- Render mengambil piksel BrowserWindow setelah dua paint, termasuk DOM dan WebGL. Mengambil hanya canvas
+  akan membuang judul HTML dan elemen CSS dari hasil akhir.
+- Iframe pratinjau tidak mendapat same-origin. Modul file lokal terblokir pada iframe opaque; solusinya endpoint
+  khusus `studio://openmotion/` dengan CORS untuk kode renderer publik, bukan menambah `allow-same-origin`.
+  CSP melarang jaringan, worker, frame dan formulir dalam runner. Preload hanya dipasang ke main frame, dan IPC
+  menolak subframe maupun WebContents render terisolasi.
+- Revisi konteks tidak memasukkan ID video yang baru dibuat: hasil render tidak boleh membuat drafnya sendiri
+  basi. Narasi, cue suara, durasi, format dan panduan referensi tetap diperiksa. Hash sumber terpisah menolak edit
+  dari versi panel lama, dan byte draf dikunci selama render agar edit di tengah proses tidak memasang hasil lama.
+- Fixture HTML/GSAP/Three.js dengan seek maju-mundur, portrait/landscape 30/60 fps, error menjelang akhir dan
+  pembatalan diuji dengan Chromium dan FFmpeg asli. Alur UI memakai frame MP4 asli tetapi respons AI tiruan;
+  itu tidak membuktikan kemiripan rekonstruksi model sungguhan.
+
+Tambahan dari uji 1080×1920: Windows membatasi tinggi awal BrowserWindow ke monitor (terukur 1032 piksel).
+`capturePage` lalu hanya memberi area itu; memperbesarnya ke 1920 membuat video melar dan membuang bagian bawah.
+Jendela render sekarang memanggil `setContentSize` lagi setelah konstruksi, dan ukuran capture wajib persis sama
+sebelum encoding. Uji footer DOM merah di baris 1900 memastikan bagian bawah benar-benar terekam. Emulasi viewport
+saja tidak memperbesar surface capture; capture lewat debugger pada jendela tersembunyi juga sempat macet, sehingga
+jalur capture tetap memakai API Electron dengan `stayHidden`/`stayAwake`.
+
+### OpenMotion: dissolve tetap mendapat bagian pengamatan dan ekor audio tidak menggagalkan frame
+
+Video petani/kendi 78,6 detik dari pengguna tidak menghasilkan satu pun kandidat cut pada ambang 0,25, meskipun
+jelas memuat banyak sudut dan penampang. Rentang OpenMotion sekarang dibatasi hingga 8 detik, dengan lima frame
+analisis per bagian. Penyusun menerima tiga frame dari maksimal 12 bagian pilihan (hingga 36 gambar), sedangkan
+mode lain mempertahankan batas semula. Model dan panel menyebut bagian pengamatan, bukan mengklaim shot asli.
+Revisi OpenMotion v2 meminta analisis lama diulang agar draf tidak memakai bukti jarang dari versi sebelumnya.
+
+Di file yang sama, frame terakhir berada sekitar 78,467 detik tetapi kontainer berakhir 78,6 detik. Mengambil
+gambar pada 78,55 detik menghasilkan sukses FFmpeg tanpa JPEG. Pembaca mencoba waktu lebih awal di bagian yang
+sama, lalu merekam waktu yang benar-benar dipakai dalam metadata dan label gambar. Tidak boleh mempertahankan
+timestamp semula setelah mengganti frame. Uji FFmpeg asli menghasilkan 10 bagian, 50 frame analisis dalam kelompok
+40+10, dan 30 gambar untuk penyusun; jawaban AI pada uji ini tetap tiruan.
+
+
+### Analisis referensi: batas teks dinyatakan di schema dan hasil parsial bisa dilanjutkan
+
+Model router pilihan pengguna mengirim JSON lengkap dengan pengamatan sepanjang 1.312 dan 1.364 karakter.
+Validator lama menolak pengamatan di atas 1.000 karakter, padahal schema tidak menyebut batas itu. Batas teks
+sekarang berasal dari satu tabel untuk schema dan parser (pengamatan hingga 2.400 karakter). Teks bermakna tidak
+dipotong diam-diam. ID dicocokkan dengan bukti decoder, termasuk normalisasi spasi/huruf; urutan respons tidak
+boleh menggeser waktu atau path frame. Narasi/catatan opsional bernilai null diperlakukan sebagai teks kosong.
+
+Permintaan diagnosis berisi delapan bagian menghasilkan JSON terpotong; dua bagian menghasilkan JSON lengkap.
+Karena itu OpenMotion mengirim maksimal dua bagian/lima frame per bagian dalam satu permintaan. Tidak ada bukti
+bahwa parser SSE umum menjadi penyebab, jadi jalur streaming layanan lain tidak diubah.
+
+Metadata aset `referenceWork` menyimpan frame dan bagian valid setelah ekstraksi serta tiap respons. Bagian rusak
+dicoba sekali lagi tanpa mengulang bagian yang valid. Kegagalan berikutnya menyediakan tombol Lanjutkan analisis.
+Cache harus cocok dengan revisi brief dan ukuran/waktu perubahan file; path/JPEG diperiksa sebelum dipakai.
+Pergantian model mempertahankan frame tetapi membaca ulang hasilnya. Hasil parsial tidak menimpa analisis sukses
+sebelumnya. Daftarkan pembatalan sebelum menjalankan proses karena cache bisa langsung mencapai permintaan AI.
