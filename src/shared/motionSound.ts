@@ -4,7 +4,7 @@ import { actorFootsteps, performanceSegments } from './cartoonPerformance'
 import type { MotionKey, MotionLayer, MotionProperty, MotionScene } from './motionScene'
 import { transitionSecOf } from './motion'
 import { clipCaptionWords, clipShots, usesShots } from './timeline'
-import { resolveOverlayCues } from './overlays'
+import { overlayEnd, resolveOverlayCues, type CueClip } from './overlays'
 import type { Asset, Clip, EditorSettings, ImageOverlay, MotionSoundEdit, SoundEffect, TransitionId } from './types'
 
 // Sounds belong to the video file, not to a timeline position: a rendered motion has fixed events, so its cues follow the
@@ -455,9 +455,57 @@ export function transitionSoundCues(clips: Clip[]): { key: string; kind: MotionS
   })
 }
 
+/** The clips with their caption words on the timeline, for moving sentence-pinned overlays onto their word. */
+function cueClipsOf(clips: Clip[], assets: Record<string, Asset>): CueClip[] {
+  let acc = 0
+  return clips.map((c) => {
+    const start = acc / 1000
+    acc += c.durationMs
+    const audio = c.audioAssetId ? assets[c.audioAssetId] : undefined
+    return { id: c.id, start, words: audio ? clipCaptionWords(c, audio.meta.words ?? [], audio.durationMs ?? 10 * 60 * 1000).words : [] }
+  })
+}
+
+/** An overlay video's own sound sits under the narrator by default; the overlay's volume changes it. */
+export const OVERLAY_VIDEO_DB = -6
+
+/**
+ * The sound of each overlay video, from the video's start when the overlay appears and repeated each time the picture
+ * loops (shared/overlays.ts overlayVideoSec), until the overlay leaves. Short fades keep the loop joint and the cut clean.
+ */
+function overlayVideoSounds(editor: Pick<EditorSettings, 'motionSound'> & Partial<Pick<EditorSettings, 'overlays'>>, clips: Clip[], assets: Record<string, Asset>): SoundEffect[] {
+  const videos = (editor.overlays ?? []).filter((o): o is ImageOverlay => o.kind === 'image' && !o.muted && assets[o.assetId]?.kind === 'video')
+  if (!videos.length) return []
+  const sounds = new Map<string, Asset>()
+  for (const a of Object.values(assets)) if (a.kind === 'audio' && a.durationMs && a.meta.overlayAudio && a.meta.ownAudioOf) sounds.set(a.meta.ownAudioOf, a)
+  if (!sounds.size) return []
+  const totalSec = clips.reduce((n, c) => n + c.durationMs, 0) / 1000
+  const edits = editor.motionSound?.edits ?? NO_EDITS
+  const out: SoundEffect[] = []
+  for (const o of resolveOverlayCues(videos, cueClipsOf(clips, assets))) {
+    const video = assets[o.assetId]
+    const sound = sounds.get(video.localPath ?? '')
+    const key = `overlay-video:${o.id}`
+    const edit = edits[key]
+    if (!sound || edit?.removed) continue
+    const toMs = Math.round(overlayEnd(o, totalSec) * 1000)
+    // The picture loops only when its length is known (overlayVideoSec); the sound follows the same rule.
+    const loopMs = (video.durationMs ?? 0) > 200 ? video.durationMs! : Infinity
+    for (let n = 0, atMs = Math.round(o.start * 1000); atMs < toMs && n < 500; n++, atMs += loopMs) {
+      out.push({
+        id: `auto:${key}${n ? `~${n}` : ''}`, assetId: sound.id, startMs: Math.max(0, atMs + (edit?.shiftMs ?? 0)), inMs: 0,
+        durationMs: Math.min(loopMs, sound.durationMs!, toMs - atMs), volumeDb: edit?.volumeDb ?? o.volumeDb ?? OVERLAY_VIDEO_DB,
+        fadeInMs: 15, fadeOutMs: 40, auto: { key, baseMs: atMs }
+      })
+    }
+  }
+  return out
+}
+
 /** Everything on the effects track, shared by playback, audition and export. */
 export function allSoundEffects(editor: Pick<EditorSettings, 'soundEffects' | 'motionSound'> & Partial<Pick<EditorSettings, 'overlays'>>, clips: Clip[], assets: Record<string, Asset>): SoundEffect[] {
-  const manual = editor.soundEffects ?? []
+  // An overlay video's sound is the video itself, not a motion sound: the motion sound switch leaves it alone.
+  const manual = [...(editor.soundEffects ?? []), ...overlayVideoSounds(editor, clips, assets)]
   if (editor.motionSound?.off) return manual
   const built = new Map<MotionSoundKind, Asset>()
   const provided = new Map<MotionSoundKind, Asset[]>()
@@ -558,15 +606,8 @@ export function allSoundEffects(editor: Pick<EditorSettings, 'soundEffects' | 'm
   // A picture popping into a story gets its own pop the moment it appears; a sentence-pinned one follows its word.
   const pops = (editor.overlays ?? []).filter((o): o is ImageOverlay => o.kind === 'image' && !!o.pop)
   if (pops.length) {
-    let acc = 0
-    const cueClips = clips.map((c) => {
-      const start = acc / 1000
-      acc += c.durationMs
-      const audio = c.audioAssetId ? assets[c.audioAssetId] : undefined
-      return { id: c.id, start, words: audio ? clipCaptionWords(c, audio.meta.words ?? [], audio.durationMs ?? 10 * 60 * 1000).words : [] }
-    })
     const sounds = soundsFor('pop')
-    for (const o of resolveOverlayCues(pops, cueClips)) {
+    for (const o of resolveOverlayCues(pops, cueClipsOf(clips, assets))) {
       const sound = sounds[hashOf(o.id) % (sounds.length || 1)]
       const key = `overlay:${o.id}`
       const edit = edits[key]

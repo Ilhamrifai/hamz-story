@@ -1,12 +1,12 @@
 import type { MomentSearchOptions } from '@shared/clipperSearch'
 import { importCartoonReferences } from './cartoonReferences'
 import { analyzeAudioReference, AUDIO_REFERENCE_EXTENSIONS } from './audioReference'
-import { importGameplay, suggestPunchlines, suggestSentencePictures } from './gameplay'
+import { importGameplay, importOverlayVideo, suggestPunchlines, suggestSentencePictures } from './gameplay'
 import { clipperLoudness, clipperTranscript, ensureClipperSounds, findClipperMoments, focusClipperVoice, suggestClipperSounds, suggestClipperZooms, importClipperFile, importClipperUrl, renderClipperMoment, revealClipperClip, suggestClipperLayout, trackClipperMoments, transcribeClipper, translateClipperMoments, uploadClipperMoment } from './clipper'
 import { installYtdlp, ytdlpStatus } from './services/ytdlp'
 import * as uploadPost from './services/uploadPost'
 import { CLIPPER_EXTENSIONS, type ClipperLayers, type ClipperUploadRequest, type ClipperUrlOptions, type VoiceFocusStrength } from '@shared/clipper'
-import { addMemeFromAsset, addMemes, listMemes, removeMeme, useMeme } from './memes'
+import { addMemeFromAsset, addMemes, listMemes, MEME_EXTENSIONS, removeMeme, useMeme } from './memes'
 import { GAMEPLAY_EXTENSIONS } from '@shared/gameplay'
 import { randomInt, randomUUID } from 'node:crypto'
 import { copyFileSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
@@ -199,7 +199,7 @@ export function registerIpc(): void {
   handle('generate:overlayImage', (projectId: string, prompt: string) => generateOverlayImage(projectId, prompt))
   handle('memes:list', () => listMemes())
   handle('memes:add', async () => {
-    const result = await dialog.showOpenDialog(ownerWindow(), { title: 'Tambah meme ke perpustakaan', filters: [{ name: 'Gambar', extensions: ['png', 'jpg', 'jpeg', 'webp', 'gif'] }], properties: ['openFile', 'multiSelections'] })
+    const result = await dialog.showOpenDialog(ownerWindow(), { title: 'Tambah meme ke perpustakaan', filters: [{ name: 'Gambar atau video', extensions: MEME_EXTENSIONS }], properties: ['openFile', 'multiSelections'] })
     return result.canceled ? listMemes() : addMemes(result.filePaths)
   })
   handle('memes:addAsset', (projectId: string, assetId: string, name: string) => addMemeFromAsset(projectId, assetId, name))
@@ -618,6 +618,12 @@ export function registerIpc(): void {
     const size = await probeSize(abs).catch(() => null)
     if (!size) throw new Error('Gambar di clipboard tidak bisa dibaca. Simpan sebagai PNG lalu pilih filenya.')
     return insertAsset({ projectId, kind: 'overlay', provider: 'local', prompt: 'Gambar tempelan', localPath: rel, width: size.width, height: size.height })
+  })
+  // A short video (a meme clip, a reaction) shown like an overlay picture, with its own sound on the effects track.
+  handle('assets:pickOverlayVideo', async (projectId: string) => {
+    getProject(projectId)
+    const res = await dialog.showOpenDialog(ownerWindow(), { title: 'Pilih video untuk ditampilkan di atas latar', filters: [{ name: 'Video', extensions: GAMEPLAY_EXTENSIONS }], properties: ['openFile'] })
+    return res.canceled || !res.filePaths[0] ? null : importOverlayVideo(projectId, res.filePaths[0])
   })
 
   handle('settings:get', () => getSettings())

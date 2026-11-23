@@ -18,7 +18,7 @@ import {
 import { cameraAt, cameraCss, cropCss, transitionSecOf } from '@shared/motion'
 import { animationPoster } from '@shared/animation'
 import { gameplayBackground, gameplayFocus, gameplaySourceSec } from '@shared/gameplay'
-import { anchorOffset, contrastColor, overlayPop, overlayVisible, sceneLabelOverlays, textEffects } from '@shared/overlays'
+import { anchorOffset, contrastColor, overlayEnd, overlayMotion, overlayVideoSec, overlayVisible, sceneLabelOverlays, textEffects } from '@shared/overlays'
 import type { AspectRatio, Asset, EditorSettings, Overlay } from '@shared/types'
 import { IconButton, cx } from '../../../components/ui'
 import { timecode } from '../../../lib/format'
@@ -336,7 +336,13 @@ const clamp01 = (v: number): number => Math.min(1, Math.max(0, v))
  * One logo or text drawn over the preview at the same spot the export uses. While the Overlay tab is open
  * it can be picked and dragged; otherwise it ignores the mouse so clicks still play and pause.
  */
-function OverlayItem({ o, asset, box, editable, t = 0 }: { o: Overlay; asset: Asset | null; box: { w: number; h: number }; editable: boolean; t?: number }) {
+function OverlayVideo({ url, vt, playing }: { url: string; vt: number; playing: boolean }) {
+  const ref = useRef<HTMLVideoElement>(null)
+  useVideoSync(ref, vt, playing)
+  return <video ref={ref} src={url} muted playsInline preload="auto" draggable={false} className="block w-full" />
+}
+
+function OverlayItem({ o, asset, box, editable, t = 0, end = Infinity, playing = false }: { o: Overlay; asset: Asset | null; box: { w: number; h: number }; editable: boolean; t?: number; end?: number; playing?: boolean }) {
   const selected = useOverlayUi((s) => s.selectedId === o.id)
   const select = useOverlayUi((s) => s.select)
   const drag = useRef<{ px: number; py: number; x: number; y: number } | null>(null)
@@ -375,11 +381,13 @@ function OverlayItem({ o, asset, box, editable, t = 0 }: { o: Overlay; asset: As
 
   if (o.kind === 'image') {
     if (!asset) return null
-    // A popping picture rises into place and fades in, on the curve the export uses (shared/overlays overlayPop).
-    const pop = overlayPop(o, t)
+    // A picture moves into place, fades in and leaves on the curve the export uses (shared/overlays overlayMotion).
+    const m = overlayMotion(o, t, end)
     return (
-      <div {...handlers} className={cx('select-none', ring)} style={{ ...place, top: `calc(${o.y * 100}% + ${pop.dy * box.h}px)`, width: o.width * box.w, opacity: o.opacity * pop.alpha }}>
-        <img src={asset.url} alt="" draggable={false} className="block w-full" />
+      <div {...handlers} className={cx('select-none', ring)} style={{ ...place, left: `calc(${o.x * 100}% + ${m.dx * box.w}px)`, top: `calc(${o.y * 100}% + ${m.dy * box.h}px)`, width: o.width * box.w, opacity: o.opacity * m.alpha }}>
+        {asset.kind === 'video'
+          ? <OverlayVideo url={asset.url} vt={overlayVideoSec(o, asset.durationMs, t)} playing={playing} />
+          : <img src={asset.url} alt="" draggable={false} className="block w-full" />}
       </div>
     )
   }
@@ -535,7 +543,7 @@ export function Player({
         {shown
           .filter((o) => o.kind === 'image')
           .map((o) => (
-            <OverlayItem key={o.id} o={o} asset={o.kind === 'image' ? (assets[o.assetId] ?? null) : null} box={box} editable={editOverlays} t={viewT} />
+            <OverlayItem key={o.id} o={o} asset={o.kind === 'image' ? (assets[o.assetId] ?? null) : null} box={box} editable={editOverlays} t={viewT} end={overlayEnd(o, total)} playing={viewPlaying} />
           ))}
         <Caption chunks={chunks} t={viewT} editor={editor} width={box.w} height={box.h} editable={editCaption && !audition} />
         {editCaption && !audition && (

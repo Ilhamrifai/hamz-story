@@ -1307,10 +1307,30 @@ dipertahankan. Kalau narasi direkam ulang atau temponya berubah, gambar tetap ja
 memakai kata yang sama dengan caption, jadi keduanya selaras. Menggeser atau memotong gambar di timeline melepas `cue`-nya, karena
 pengguna sengaja memilih waktu sendiri.
 
-Animasi muncul berupa naik 4% tinggi layar dan memudar selama 0,3 detik (`overlayPop`). Animasi skala tidak dipakai, karena filter
-overlay FFmpeg tidak menerima ukuran input yang berubah tiap frame. Di ekspor, gambar pop di-loop sebagai stream supaya `fade` alpha bisa
-berjalan, dan posisi y-nya memakai ekspresi dengan kurva yang sama (`overlayPopYExpr`). Gambar dari clipboard dibaca di proses utama lewat
-API clipboard async Electron 44 (`clipboard.read()`), karena renderer tidak bisa membaca gambar dari clipboard.
+Setiap gambar punya efek muncul dan hilang (`fx`: naik, turun, geser dari kiri, geser dari kanan, pudar, atau tanpa efek), masing-masing
+0,3 detik: gambar bergeser ke tempatnya sambil memudar masuk, lalu keluar ke sisi seberangnya sambil memudar. Kurvanya satu, `overlayMotion`
+di `shared/overlays.ts` untuk pratinjau dan `overlayMotionExprs` (ekspresi x/y overlay plus `fade` alpha) untuk ekspor. Gambar baru di panel
+Kalimat mendapat efek bergiliran (`nextOverlayFx`) supaya pergantian gambar tidak selalu sama; gambar `pop` lama tanpa `fx` dianggap "naik".
+Animasi skala tidak dipakai, karena filter overlay FFmpeg tidak menerima ukuran input yang berubah tiap frame. Di ekspor, gambar ber-efek
+di-loop sebagai stream supaya `fade` alpha bisa berjalan.
+
+Overlay juga bisa berupa video (`assets:pickOverlayVideo`, disalin atau dikonversi lewat `adoptVideo`). Tipenya tetap `ImageOverlay`; yang
+membedakan hanya `kind` asetnya. Video mulai dari detik 0 saat overlay muncul dan diulang selama tampil (`overlayVideoSec`); di ekspor itu
+`-stream_loop -1` dengan `setpts` yang digeser ke waktu mulai overlay.
+
+Suara video overlay masuk lewat track efek suara, bukan lewat elemen `<video>` atau input video ekspor. Saat video dipilih
+(`importOverlayVideo` di `main/gameplay.ts`), suaranya diekstrak jadi aset audio WAV ber-`meta.ownAudioOf` (path videonya) dan
+`meta.overlayAudio`. `overlayVideoSounds` di `shared/motionSound.ts` lalu membuat satu efek per putaran video (mulai saat overlay muncul,
+diulang tiap `durationMs` video, dipotong saat overlay hilang, fade 15/40 ms supaya sambungan dan potongannya bersih). Karena daftar efek
+itu dibaca pratinjau dan ekspor, keduanya terdengar sama. Volume bawaannya -6 dB (`OVERLAY_VIDEO_DB`) supaya tetap di bawah narator;
+`volumeDb` dan `muted` di overlay mengubahnya. Sakelar "bunyi gerak" (`motionSound.off`) tidak mematikannya, karena ini suara videonya
+sendiri. Di daftar lisensi audio, suara ini muncul sebagai "Suara video impor" dan perlu catatan sumber.
+
+Perpustakaan meme juga menyimpan video (MP4, WebM, MOV, M4V, hingga 200 MB). Cuplikan frame-nya disimpan di `memes/thumbs/`, folder
+terpisah supaya tidak terbaca sebagai meme. Memakai meme video menjalankan `importOverlayVideo`, jadi suaranya ikut diekstrak.
+
+Gambar dari clipboard dibaca di proses utama lewat API clipboard async Electron 44 (`clipboard.read()`), karena renderer tidak bisa membaca
+gambar dari clipboard.
 
 Caption "Kalimat" (`captionWords: 99`) memotong per kalimat sampai 16 kata atau 90 karakter, lalu `layoutCaptionLines` memecahnya
 jadi beberapa baris. Pratinjau dan ekspor memakai fungsi yang sama.
@@ -1964,6 +1984,17 @@ Dua hal yang ditemukan saat menguji dengan video sungguhan:
   wajah asli 0,8 detik kemudian. Sekarang wajah dipilih dari dua detik ke depan: yang terlihat minimal 60% waktu.
 - `crop` pada 4:2:0 hanya bisa mulai di piksel genap, sehingga pan pelan bergerak bertangga. Layar yang mengikuti wajah
   dikonversi ke 4:4:4 dulu dan memakai `exact=1`, lalu kembali ke 4:2:0 sebelum ditumpuk.
+
+## Clipper: di sumber multi-kamera, kamera melompat di frame pergantian shot
+
+Diuji dengan podcast 854×480 yang sudah diedit dari tiga kamera (dua close-up dan satu shot lebar). Jalur lama hanya
+tahu wajah lima kali per detik: beda posisi wajah antar-close-up yang kecil tidak menggerakkan kamera sama sekali, dan
+saat pindah ke shot lebar kamera baru bergeser 0,3 detik setelah potongan, dengan pan 0,9 detik melintasi gambar baru.
+Sekarang waktu potong sumber dideteksi sendiri (`select='gt(scene,0.25)'` pada laju render; di video uji semua potongan
+bernilai 0,34 sampai 0,51 dan tidak ada nilai lain di atas 0,2), lalu jalur disusun per shot dengan lompatan satu frame.
+Deteksinya dijalankan pada `fps=CLIPPER_FPS` karena render juga memotong setelah filter itu: waktu yang didapat adalah
+waktu frame render pertama dari shot baru, bukan waktu frame sumber. Kilatan memakai sumber warna 16×16 karena `geq`
+menghitung per piksel; pada ukuran penuh ia akan memperlambat seluruh render.
 
 ## Clipper: zoom adalah potongan langsung, dan kotak kecil membesar dari pojoknya
 

@@ -45,6 +45,7 @@ function describe(asset: Asset, role: AudioRole): Pick<AudioUse, 'origin' | 'aut
   const m = asset.meta
   if (m.synthMusic) return { origin: 'Musik dibuat aplikasi', automatic: true, note: 'Disusun dari kode di komputer ini. Bebas dipakai, tanpa kredit.' }
   if (m.motionSound && !m.motionSoundSource) return { origin: 'Efek bawaan aplikasi', automatic: true, note: 'Disintesis dari kode. Bebas dipakai, tanpa kredit.' }
+  if (m.overlayAudio) return { origin: 'Suara video impor', automatic: false, note: 'Video dari komputer kamu. Catat dari mana dan lisensinya.' }
   if (m.ownAudioOf) return { origin: 'Suara asli video AI', automatic: true, note: 'Ikut ketentuan layanan yang membuat videonya.' }
   if (role === 'narration' && asset.provider === 'elevenlabs')
     return { origin: 'Suara AI ElevenLabs', automatic: true, note: 'Pemakaian komersial (monetisasi) butuh paket ElevenLabs berbayar.' }

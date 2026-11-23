@@ -283,7 +283,7 @@ export function OverlayPanel({ total }: { total: number }) {
                 >
                   <button type="button" onClick={() => pick(o)} aria-pressed={on} className="flex min-w-0 flex-1 items-center gap-2.5 text-left">
                     <span className="flex size-9 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-line bg-[repeating-conic-gradient(#EFEAE2_0_25%,#FFFFFF_0_50%)] bg-[length:10px_10px]">
-                      {asset ? <img src={asset.url} alt="" className="max-h-full max-w-full object-contain" /> : <Type className="size-4" />}
+                      {!asset ? <Type className="size-4" /> : asset.kind === 'video' ? <video src={asset.url} muted preload="metadata" className="max-h-full max-w-full object-contain" /> : <img src={asset.url} alt="" className="max-h-full max-w-full object-contain" />}
                     </span>
                     <span className="flex min-w-0 flex-col">
                       <span className="truncate text-[13px] font-semibold">{label(o)}</span>

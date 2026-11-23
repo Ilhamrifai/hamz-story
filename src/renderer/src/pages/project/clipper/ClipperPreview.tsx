@@ -30,7 +30,10 @@ import {
   type ClipperTrack,
   type PanelCrop,
   type Size,
-  type TranslatedLine
+  type TranslatedLine,
+  CUT_FLASH,
+  cutFlashAt,
+  flashCuts
 } from '@shared/clipper'
 import type { EditorSettings } from '@shared/types'
 import { cx } from '../../../components/ui'
@@ -279,6 +282,14 @@ export function ClipperPreview({
       const at = track && follow !== null ? { panel: follow, ...trackAt(track, clipT) } : null
       // Inside a zoom the screens are the zoomed ones: a jump cut, as the render makes it.
       for (const view of panelViews(layout, src, area.size, at, zoomAt(moment?.zooms, clipT) ? settings.zoom : null)) put(view)
+      // The flash at the source's cuts covers the screens only, under the hook and captions, as the render lays it.
+      const flash = cutFlashAt(flashCuts(settings, track), clipT)
+      if (flash > 0) {
+        ctx.globalAlpha = flash
+        ctx.fillStyle = CUT_FLASH.color
+        ctx.fillRect(0, area.top * k, area.size.w * k, area.size.h * k)
+        ctx.globalAlpha = 1
+      }
     }
   })
 

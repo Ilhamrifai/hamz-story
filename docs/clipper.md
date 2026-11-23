@@ -177,8 +177,23 @@ membuatnya basi; pratinjau lalu menampilkan layar di posisi yang ditaruh, dan pe
 Model wajahnya (YuNet, lisensi MIT, 230 KB) diunduh saat pertama dipakai ke `<data>/models/face-yunet.onnx` dan
 SHA-256-nya diperiksa setiap dimuat. Pelacakan berjalan di prosesor, sekitar 4 detik untuk klip 30 detik, tanpa kuota AI.
 
-Batasannya: satu wajah per klip dan tidak tahu siapa yang sedang bicara; pada potongan gambar (cut) di video sumber,
-perpindahan kamera bisa meleset sampai 0,2 detik karena wajah hanya dilihat lima kali per detik.
+### Sumber multi-kamera: lompat tepat di frame pergantian
+
+Podcast yang sudah diedit dari beberapa kamera berganti shot sendiri tiap pembicara berganti. `sourceCuts` (main)
+membaca potongan itu pada laju render (`CLIPPER_FPS`) dan mencatat frame yang gambarnya berubah besar (`scene` di atas
+0,25) sebagai waktu potong. `buildTrack(samples, view, cuts)` lalu menyusun jalur **per shot**: wajah dipilih ulang di
+tiap shot, kamera langsung berdiri di tempat wajah itu menetap, dan di antara dua shot ada satu lompatan sepanjang
+0,001 detik yang jatuh setengah frame sebelum frame pertama shot baru. Gerak halus di dalam shot tidak boleh melewati
+potongan. Waktu potongnya disimpan di `track.cuts`.
+
+`settings.cutFlash` menyalakan kilatan cahaya di tiap `track.cuts`: `cutFlashAt` (pratinjau, `fillRect` di atas
+layar) dan `cutFlashExpr` (render: sumber warna 16×16 yang alfanya dihitung `geq`, direntangkan lalu di-`overlay`
+hanya selama kilatan). Kilatan menutup layar saja, di bawah hook dan subtitle.
+
+Batasannya: satu wajah per shot dan tidak tahu siapa yang sedang bicara, jadi di shot lebar berisi beberapa orang
+pilihannya bisa jatuh ke orang yang diam. Jalur yang dilacak sebelum fitur ini tidak punya `cuts`; *Lacak ulang*
+mengisinya. Tanpa waktu potong (pembacaan gagal), perpindahan kamera bisa meleset sampai 0,2 detik karena wajah hanya
+dilihat lima kali per detik.
 
 ## Zoom
 

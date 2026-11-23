@@ -185,6 +185,7 @@ const api: StudioApi = {
     analyzeVideoSounds: call('assets:analyzeVideoSounds'),
     pickImage: call('assets:pickImage'),
     pasteImage: call('assets:pasteImage'),
+    pickOverlayVideo: call('assets:pickOverlayVideo'),
     pickCartoonReferences: call('assets:pickCartoonReferences'),
     importClip: call('assets:importClip'),
     dataUrl: call('assets:dataUrl'),

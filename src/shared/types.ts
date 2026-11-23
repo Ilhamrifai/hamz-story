@@ -284,15 +284,24 @@ interface OverlayBase {
   end: number | null
 }
 
+/** How an overlay picture arrives and leaves (shared/overlays.ts overlayMotion); "none" cuts in and out. */
+export type OverlayFx = 'rise' | 'drop' | 'left' | 'right' | 'fade' | 'none'
+
 export interface ImageOverlay extends OverlayBase {
   kind: 'image'
+  /** A picture, or a video that plays muted from its start while the overlay shows and loops at its end. */
   assetId: string
+  /** Unset: a popping picture rises, any other one cuts. */
+  fx?: OverlayFx
+  /** An overlay video's own sound (shared/motionSound.ts overlayVideoSounds); unset is OVERLAY_VIDEO_DB. */
+  volumeDb?: number
+  muted?: boolean
   /**
    * Pinned to a spoken word (shared/overlays.ts resolveOverlayCues): `start` follows that word when the narration is
    * re-timed, and the overlay keeps its length. Moving it on the timeline unpins it.
    */
   cue?: { clipId: string; word: number }
-  /** Rises and fades in over OVERLAY_POP_SEC when it appears, as a picture popping into a story. */
+  /** A picture popping into a story: it gets a pop sound (shared/motionSound.ts) and, without `fx`, the rise effect. */
   pop?: boolean
   /** Width as a fraction of the frame width. */
   width: number
@@ -580,6 +589,8 @@ export interface AssetMeta {
   soundKind?: MotionSoundKind
   /** On an audio asset: the file path of the video this was taken from. A path survives a project copy, an asset id does not. */
   ownAudioOf?: string
+  /** That video is an overlay video the user imported (not an AI video), so its sound needs a license note. */
+  overlayAudio?: boolean
   /** On a motion sound: which file of the sound library it was copied from. */
   motionSoundSource?: string
   /** That file has left the library, so this copy no longer takes a turn. Kept in case the file returns. */

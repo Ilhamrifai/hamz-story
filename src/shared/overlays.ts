@@ -1,4 +1,4 @@
-import type { ImageOverlay, Overlay, TextOverlay, TextOverlayStyle } from './types'
+import type { ImageOverlay, Overlay, OverlayFx, TextOverlay, TextOverlayStyle } from './types'
 
 /**
  * Logos, watermarks and text drawn over the video. The editor preview and the FFmpeg export both read
@@ -47,21 +47,78 @@ export function overlayVisible(o: Overlay, t: number, total: number): boolean {
   return t >= o.start && t < overlayEnd(o, total)
 }
 
-/** How long a popping picture takes to rise into place and fade in. */
-export const OVERLAY_POP_SEC = 0.3
-/** How far below its spot a popping picture starts, as a fraction of the frame height. */
-const POP_RISE = 0.04
+/** How long a picture takes to move into place and fade in, and again to leave. */
+export const OVERLAY_FX_SEC = 0.3
 
-/** A popping picture's lift (fraction of frame height, positive is lower) and opacity factor at timeline second `t`. */
-export function overlayPop(o: Pick<ImageOverlay, 'pop' | 'start'>, t: number): { dy: number; alpha: number } {
-  if (!o.pop) return { dy: 0, alpha: 1 }
-  const u = Math.max(0, Math.min(1, (t - o.start) / OVERLAY_POP_SEC))
-  return { dy: POP_RISE * Math.pow(1 - u, 3), alpha: u }
+export const OVERLAY_FX: { id: OverlayFx; label: string }[] = [
+  { id: 'rise', label: 'Naik' },
+  { id: 'drop', label: 'Turun' },
+  { id: 'left', label: 'Geser dari kiri' },
+  { id: 'right', label: 'Geser dari kanan' },
+  { id: 'fade', label: 'Pudar' },
+  { id: 'none', label: 'Tanpa efek' }
+]
+
+/**
+ * Where a picture starts from, as a fraction of the frame width (x) and height (y); it leaves on the far side, so a
+ * picture that came from the left goes out to the right. Only position and opacity move: FFmpeg's overlay filter
+ * cannot take a picture whose size changes per frame.
+ */
+const FX_FROM: Record<Exclude<OverlayFx, 'none'>, { x: number; y: number }> = {
+  rise: { x: 0, y: 0.04 },
+  drop: { x: 0, y: -0.04 },
+  left: { x: -0.12, y: 0 },
+  right: { x: 0.12, y: 0 },
+  fade: { x: 0, y: 0 }
 }
 
-/** The same rise as an FFmpeg overlay y expression, for a picture whose resting top edge is `y` px in a frame `h` px tall. */
-export function overlayPopYExpr(o: Pick<ImageOverlay, 'start'>, y: number, h: number): string {
-  return `${y}+${(POP_RISE * h).toFixed(2)}*pow(1-clip((t-${o.start.toFixed(3)})/${OVERLAY_POP_SEC},0,1),3)`
+/** The effect a picture plays, or null when it cuts in and out. A popping picture saved before effects existed rises. */
+export function overlayFxOf(o: Pick<ImageOverlay, 'fx' | 'pop'>): Exclude<OverlayFx, 'none'> | null {
+  if (o.fx) return o.fx === 'none' ? null : o.fx
+  return o.pop ? 'rise' : null
+}
+
+/** The effect a newly pinned picture gets, so pictures following each other do not all move the same way. */
+export function nextOverlayFx(count: number): OverlayFx {
+  const cycle: OverlayFx[] = ['rise', 'left', 'drop', 'right', 'fade']
+  return cycle[count % cycle.length]
+}
+
+/**
+ * A picture's shift (fractions of the frame width and height) and opacity factor at timeline second `t`, for a
+ * picture leaving at second `end`. The preview reads this; the export builds the same curve with overlayMotionExprs.
+ */
+export function overlayMotion(o: Pick<ImageOverlay, 'fx' | 'pop' | 'start'>, t: number, end: number): { dx: number; dy: number; alpha: number } {
+  const fx = overlayFxOf(o)
+  if (!fx) return { dx: 0, dy: 0, alpha: 1 }
+  const u = Math.max(0, Math.min(1, (t - o.start) / OVERLAY_FX_SEC))
+  const w = Math.max(0, Math.min(1, (end - t) / OVERLAY_FX_SEC))
+  const k = Math.pow(1 - u, 3) - Math.pow(1 - w, 3)
+  return { dx: FX_FROM[fx].x * k, dy: FX_FROM[fx].y * k, alpha: u * w }
+}
+
+/**
+ * The same motion for FFmpeg: overlay x and y expressions for a picture resting at `x`,`y` px in a `w`×`h` frame, and
+ * the alpha fades to put on the picture's own stream.
+ */
+export function overlayMotionExprs(o: Pick<ImageOverlay, 'fx' | 'pop' | 'start'>, end: number, x: number, y: number, w: number, h: number): { x: string; y: string; fade: string } {
+  const fx = overlayFxOf(o)
+  if (!fx) return { x: String(x), y: String(y), fade: '' }
+  const [s, e, d] = [o.start.toFixed(3), end.toFixed(3), OVERLAY_FX_SEC]
+  const k = `(pow(1-clip((t-${s})/${d},0,1),3)-pow(1-clip((${e}-t)/${d},0,1),3))`
+  const axis = (base: number, px: number): string => (px ? `${base}+${px.toFixed(2)}*${k}` : String(base))
+  return {
+    x: axis(x, FX_FROM[fx].x * w),
+    y: axis(y, FX_FROM[fx].y * h),
+    fade: `fade=t=in:st=${s}:d=${d}:alpha=1,fade=t=out:st=${Math.max(0, end - d).toFixed(3)}:d=${d}:alpha=1`
+  }
+}
+
+/** The second of an overlay video shown at timeline second `t`: from its start when the overlay appears, looping. */
+export function overlayVideoSec(o: Pick<ImageOverlay, 'start'>, durationMs: number | null | undefined, t: number): number {
+  const raw = Math.max(0, t - o.start)
+  const dur = (durationMs ?? 0) / 1000
+  return dur > 0.2 ? raw % dur : raw
 }
 
 export interface CueClip {

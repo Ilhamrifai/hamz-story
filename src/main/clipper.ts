@@ -31,6 +31,9 @@ import {
   TRANSLATION_STYLE,
   UPLOAD_PLATFORMS,
   activeTrack,
+  CUT_FLASH,
+  cutFlashExpr,
+  flashCuts,
   activeTranslation,
   buildTrack,
   clipArea,
@@ -481,6 +484,26 @@ async function* trackFrames(file: string, startSec: number, durationSec: number,
   }
 }
 
+/** A change of picture this big between two frames is a cut; a person moving in a steady shot stays far below it. */
+const SCENE_CUT = 0.25
+
+/**
+ * Where the source itself cuts to another shot inside a moment, in clip seconds. The frames are read at the render's
+ * frame rate, so each time is that of the first rendered frame of the new shot and the camera can jump exactly there.
+ * Failing to read them only costs that precision: the path is then built from the faces alone.
+ */
+function sourceCuts(file: string, startSec: number, durationSec: number): Promise<number[]> {
+  return new Promise((resolve) => {
+    execFile(ffmpegPath(), [
+      '-hide_banner', '-nostdin', '-v', 'error', '-ss', startSec.toFixed(3), '-t', durationSec.toFixed(3), '-i', file, '-an',
+      '-vf', `fps=${CLIPPER_FPS},scale=160:-2,select='gt(scene,${SCENE_CUT})',metadata=print:file=-`, '-f', 'null', '-'
+    ], { windowsHide: true, maxBuffer: 16 * 1024 * 1024, timeout: 10 * 60_000 }, (error, stdout) => {
+      if (error) return resolve([])
+      resolve([...String(stdout).matchAll(/pts_time:([0-9.]+)/g)].map((m) => Number(m[1])).filter((t) => Number.isFinite(t) && t > 0))
+    })
+  })
+}
+
 /**
  * The camera paths of these moments' face-following screens: the source is looked at five times a second, the faces
  * found become one path per moment (shared buildTrack). Returned to the renderer, which stores each on its moment;
@@ -506,6 +529,7 @@ export async function trackClipperMoments(projectId: string, momentIds: string[]
     const expected = Math.max(1, Math.round(sec * TRACK_FPS))
     const samples: FaceSample[] = []
     let last = -1
+    const cuts = sourceCuts(file, m.startMs / 1000, sec)
     for await (const frame of trackFrames(file, m.startMs / 1000, sec, content)) {
       samples.push({ t: samples.length / TRACK_FPS, faces: await detectFaces(frame, content) })
       const percent = Math.min(99, Math.round((samples.length / expected) * 100))
@@ -517,7 +541,7 @@ export async function trackClipperMoments(projectId: string, momentIds: string[]
     if (!samples.length) throw new Error('Frame video tidak terbaca saat mencari wajah. Coba masukkan ulang videonya.')
     // The followed screen's shape depends on the room the screens get, which a hook bar makes smaller.
     const area = clipArea(settings, m).size
-    out[m.id] = { key: trackKey(source.id, m, layout, area), ...buildTrack(samples, followView(layout, src, area)!) }
+    out[m.id] = { key: trackKey(source.id, m, layout, area), ...buildTrack(samples, followView(layout, src, area)!, await cuts) }
   }
   emit.progress({ projectId, task: 'clipper', done: moments.length, total: moments.length, message: 'Wajah selesai dilacak' })
   return out
@@ -942,6 +966,15 @@ async function renderMoment(ctx: TaskCtx, projectId: string, momentId: string, l
     }
     graph.unshift(`[0:v]fps=${CLIPPER_FPS},split=${taps.length}${taps.join('')}`)
     let v = '[base]'
+    // The flash at the source's cuts: a few pixels of light whose strength follows the shared curve, stretched over
+    // the screens only while a flash is on.
+    const flashes = flashCuts(settings, track)
+    if (flashes.length) {
+      const on = flashes.map((c) => `between(t,${(c - CUT_FLASH.lead - 0.02).toFixed(3)},${(c + CUT_FLASH.tail).toFixed(3)})`).join('+')
+      graph.push(`color=c=${CUT_FLASH.color.replace('#', '0x')}:s=16x16:r=${CLIPPER_FPS}:d=${sec.toFixed(3)},format=rgba,geq=r='r(X,Y)':g='g(X,Y)':b='b(X,Y)':a='255*${cutFlashExpr(flashes)}',scale=${A.w}:${A.h}:flags=neighbor[flash]`)
+      graph.push(`${v}[flash]overlay=0:${area.top}:enable='${on}'[vf]`)
+      v = '[vf]'
+    }
     const always = layerBytes(layers?.always ?? null)
     if (always) {
       writeFileSync(join(tmp, 'always.png'), always)

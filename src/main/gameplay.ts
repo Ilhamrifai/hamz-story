@@ -11,7 +11,7 @@ import type { Asset } from '@shared/types'
 import { emit } from './events'
 import { getBundle, getProject, insertAsset } from './repo'
 import { generateJson } from './services/llm'
-import { adoptVideo } from './services/videoImport'
+import { adoptVideo, extractSoundtrack } from './services/videoImport'
 
 const MAX_BYTES = 16 * 1024 * 1024 * 1024
 
@@ -25,6 +25,27 @@ export async function importGameplay(projectId: string, path: string): Promise<A
   const video = await adoptVideo(projectId, path, 'backgrounds', 'Video gameplay')
   const asset = insertAsset({ projectId, kind: 'video', provider: 'local', prompt: `Gameplay: ${basename(path)}`, localPath: video.rel, durationMs: video.durationMs, width: video.width, height: video.height, meta: { gameplay: true, hasAudio: video.hasAudio } })
   emit.asset(asset)
+  return asset
+}
+
+const MAX_OVERLAY_VIDEO_BYTES = 2 * 1024 * 1024 * 1024
+
+/**
+ * A short video (a meme clip, a reaction) shown like an overlay picture. Its soundtrack becomes an audio asset of its
+ * own, because the effects track (shared/motionSound.ts allSoundEffects) mixes audio files, in the preview and the export.
+ */
+export async function importOverlayVideo(projectId: string, path: string, name = basename(path)): Promise<Asset> {
+  getProject(projectId)
+  const stat = statSync(path)
+  if (!GAMEPLAY_EXTENSIONS.includes(extname(path).slice(1).toLowerCase()) || !stat.isFile() || stat.size <= 0) throw new Error('Pilih file video (MP4, MKV, MOV, WebM…).')
+  if (stat.size > MAX_OVERLAY_VIDEO_BYTES) throw new Error('Video terlalu besar. Pakai potongan video hingga 2 GB.')
+  const video = await adoptVideo(projectId, path, 'overlays', 'Video')
+  const asset = insertAsset({ projectId, kind: 'video', provider: 'local', prompt: name, localPath: video.rel, durationMs: video.durationMs, width: video.width, height: video.height, meta: { overlay: true, hasAudio: video.hasAudio } })
+  if (video.hasAudio) {
+    const rel = `sound-effects/overlay-${asset.id}.wav`
+    const durationMs = await extractSoundtrack(projectId, video.rel, rel)
+    if (durationMs) emit.asset(insertAsset({ projectId, kind: 'audio', provider: 'local', prompt: `Suara ${name}`, localPath: rel, durationMs, meta: { ownAudioOf: video.rel, overlayAudio: true } }))
+  }
   return asset
 }
 

@@ -33,6 +33,19 @@ function ffmpeg(args: string[], timeout: number, label: string, signal?: AbortSi
   })
 }
 
+/** The soundtrack of a project video as a WAV at `outRel`; its length in ms, or null when it cannot be taken out. */
+export async function extractSoundtrack(projectId: string, videoRel: string, outRel: string): Promise<number | null> {
+  const out = assetAbsPath(projectId, outRel)
+  mkdirSync(dirname(out), { recursive: true })
+  try {
+    await ffmpeg(['-y', '-i', assetAbsPath(projectId, videoRel), '-map', '0:a:0', '-ac', '2', '-ar', '48000', '-c:a', 'pcm_s16le', '-f', 'wav', out], 10 * 60 * 1000, 'Suara video')
+    return (await probeDurationMs(out)) || null
+  } catch {
+    rmSync(out, { force: true })
+    return null
+  }
+}
+
 /**
  * Puts the video at `path` into the project's `folder`: as it is when the preview can play it (moved instead of
  * copied with `move`, for a file the app itself just downloaded), otherwise converted to H.264 MP4 at 1080p or less.

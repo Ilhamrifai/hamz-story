@@ -23,11 +23,12 @@ import type { SentenceIdea } from './gameplay'
 import type { PunchlinePick } from './punchline'
 import type { ClipperLayers, ClipperLayout, ClipperMoment, ClipperSoundCue, ClipperTrack, ClipperTranscript, ClipperUploadRequest, ClipperUrlOptions, ClipperZoomSpan, UploadPostProfile, VoiceFocusStrength, YtdlpStatus } from './clipper'
 
-/** A picture in the user's meme library (main/memes.ts). */
+/** A picture or short video in the user's meme library (main/memes.ts). */
 export interface Meme {
   id: string
   name: string
   thumb: string
+  video: boolean
 }
 import type {
   ApiProvider,
@@ -184,7 +185,7 @@ export interface StudioApi {
     add(): Promise<Meme[]>
     addAsset(projectId: string, assetId: string, name: string): Promise<Meme[]>
     remove(id: string): Promise<Meme[]>
-    /** Copies the meme into the project as an overlay picture. */
+    /** Copies the meme into the project as an overlay picture or overlay video. */
     use(projectId: string, id: string): Promise<Asset>
   }
   /** A reference video's soundtrack heard by Gemini and mapped onto this app's audio settings (shared/audioReference.ts). */
@@ -370,6 +371,8 @@ export interface StudioApi {
     pickImage(projectId: string): Promise<Asset | null>
     /** The image on the clipboard saved as an overlay picture; throws when the clipboard holds no image. */
     pasteImage(projectId: string): Promise<Asset>
+    /** A video shown like an overlay picture (converted to MP4 when the preview cannot play it). */
+    pickOverlayVideo(projectId: string): Promise<Asset | null>
     /** Project-owned visual evidence for Motion kartun planning; does not replace clip media. */
     pickCartoonReferences(projectId: string): Promise<Asset[]>
     /** The user's own image or video file as the clip's visual (or as its further picture `shotId`); null when canceled. */

@@ -31,7 +31,7 @@ import { hikmahExportProblem } from '@shared/hikmahCheck'
 import { gameplayBackground, gameplayFocus, gameplaySourceSec } from '@shared/gameplay'
 import { duckPoints, duckVolumeExpr, musicDuckSpans, soundKindOf } from '@shared/ducking'
 import { SHOT_FADE_SEC, clipCaptionWords, clipShots, musicSpan, usesShots, voiceSpan } from '@shared/timeline'
-import { anchorOffset, contrastColor, overlayEnd, overlayPopYExpr, OVERLAY_POP_SEC, resolveOverlayCues, sceneLabelOverlays, textEffects } from '@shared/overlays'
+import { anchorOffset, contrastColor, overlayEnd, overlayFxOf, overlayMotionExprs, resolveOverlayCues, sceneLabelOverlays, textEffects } from '@shared/overlays'
 import type { Asset, CameraFocus, Clip, ExportOptions, ImageOverlay, Job, ProjectBundle, TextOverlay } from '@shared/types'
 import { emit } from './events'
 import { runJob, type TaskCtx } from './jobs'
@@ -791,16 +791,22 @@ async function renderProject(ctx: TaskCtx, projectId: string, opts: ExportOption
     // Logos and watermarks sit on the picture, under captions and overlay text.
     images.forEach(({ o, asset }, k) => {
       const end = overlayEnd(o, total)
-      // A popping picture fades in over time, so its still image becomes a stream that lasts until it leaves.
-      if (o.pop) args.push('-loop', '1', '-framerate', String(opts.fps), '-t', (end + 0.5).toFixed(3))
+      const video = asset.kind === 'video'
+      const fx = overlayFxOf(o)
+      // A video plays from its own start when the overlay appears and loops while it shows (shared/overlays overlayVideoSec).
+      if (video) args.push('-stream_loop', '-1', '-t', (end - o.start + 0.5).toFixed(3))
+      // A picture with an effect fades over time, so its still image becomes a stream that lasts until it leaves.
+      else if (fx) args.push('-loop', '1', '-framerate', String(opts.fps), '-t', (end + 0.5).toFixed(3))
       args.push('-i', assetAbsPath(projectId, asset.localPath))
       const iw = Math.max(2, Math.round((o.width * size.w) / 2) * 2)
       const ih = Math.max(2, Math.round((iw * (asset.height || iw)) / (asset.width || iw) / 2) * 2)
       const { ax, ay } = anchorOffset(o.anchor)
       const x = Math.round(o.x * size.w - ax * iw)
       const y = Math.round(o.y * size.h - ay * ih)
-      graph.push(`[${videoParts.length + k}:v]format=rgba,scale=${iw}:${ih},colorchannelmixer=aa=${o.opacity.toFixed(2)}${o.pop ? `,fade=t=in:st=${o.start.toFixed(3)}:d=${OVERLAY_POP_SEC}:alpha=1` : ''}[ov${k}]`)
-      graph.push(`${v}[ov${k}]overlay=x=${x}:y=${o.pop ? `'${overlayPopYExpr(o, y, size.h)}'` : y}:enable='between(t,${o.start.toFixed(3)},${end.toFixed(3)})'[vo${k}]`)
+      const move = overlayMotionExprs(o, end, x, y, size.w, size.h)
+      const timed = video ? `fps=${opts.fps},setpts=PTS-STARTPTS+${o.start.toFixed(3)}/TB,` : ''
+      graph.push(`[${videoParts.length + k}:v]${timed}format=rgba,scale=${iw}:${ih},colorchannelmixer=aa=${o.opacity.toFixed(2)}${move.fade ? `,${move.fade}` : ''}[ov${k}]`)
+      graph.push(`${v}[ov${k}]overlay=x='${move.x}':y='${move.y}':enable='between(t,${o.start.toFixed(3)},${end.toFixed(3)})'[vo${k}]`)
       v = `[vo${k}]`
     })
     graph.push(`${v}${useAss ? 'ass=captions.ass:fontsdir=fonts,' : ''}format=yuv420p[vout]`)

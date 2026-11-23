@@ -117,7 +117,7 @@ node_modules\electron\dist\electron.exe .
 | `main: "seed"` | membuat proyek demo 4 klip dari gambar dan suara sintetis (tanpa API) |
 | `main: "speech"` | mengganti suara demo dengan ucapan sungguhan (Windows SAPI) + waktu kata perkiraan |
 | `main: "videos"` | memberi semua klip video uji 6 detik (klip 1 diberi zoom kuat) |
-| `main: "overlays"` | menambah logo dan teks overlay demo |
+| `main: "overlays"` | menambah logo, teks overlay, gambar dengan efek geser (detik 1–3), dan video overlay 2 detik yang diulang (detik 3,5–7) |
 | `main: "import"` + `file`, `kind`, `clip` | mengimpor file gambar/video ke klip demo (indeks mulai 0), seperti tombol Impor |
 | `main: "upscale"` + `scale`, `realistic`, `clip` | menjalankan Real-ESRGAN pada gambar klip demo (seperti Unduh 2×/4×), path hasil masuk `STUDIO_LOG` |
 | `main: "flowExport"` + `exportTo` | *Video manual › Siapkan untuk Flow* tanpa dialog folder: menulis folder gambar + prompt di `exportTo` |

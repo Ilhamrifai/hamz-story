@@ -150,6 +150,8 @@ export interface ClipperTrack {
   /** How many of the looked-at instants showed the face, for the user. */
   found: number
   samples: number
+  /** Clip seconds at which the source itself cuts to another shot: the camera jumps on that very frame. */
+  cuts?: number[]
 }
 
 /**
@@ -317,6 +319,8 @@ export interface ClipperSettings {
   zoom: ClipperZoom
   /** Loudness of every sound effect, in dB on top of each sound's own level. */
   sfxDb: number
+  /** A short flash of light over the screens wherever the followed source cuts to another shot (cutFlashAt). */
+  cutFlash?: boolean
 }
 
 /** The rendered file of one moment: an asset of kind "export" carries this in its meta. */
@@ -413,7 +417,8 @@ function toTrack(value: unknown): ClipperTrack | null {
   const v = (value ?? {}) as Partial<ClipperTrack>
   if (typeof v.key !== 'string' || !Number.isFinite(v.x0) || !Number.isFinite(v.y0) || !Array.isArray(v.ramps)) return null
   const ramps = v.ramps.flatMap((r) => (r && [r.at, r.len, r.dx, r.dy].every((n) => Number.isFinite(n)) && r.len > 0 ? [{ at: Math.max(0, r.at), len: r.len, dx: r.dx, dy: r.dy }] : []))
-  return { key: v.key, x0: clamp(v.x0!, 0, 1), y0: clamp(v.y0!, 0, 1), ramps: ramps.slice(0, TRACK_MAX_RAMPS), found: Math.max(0, Math.round(num(v.found, 0))), samples: Math.max(0, Math.round(num(v.samples, 0))) }
+  const cuts = Array.isArray(v.cuts) ? v.cuts.filter((c) => typeof c === 'number' && Number.isFinite(c) && c > 0).slice(0, TRACK_MAX_RAMPS) : []
+  return { key: v.key, x0: clamp(v.x0!, 0, 1), y0: clamp(v.y0!, 0, 1), ramps: ramps.slice(0, TRACK_MAX_RAMPS), found: Math.max(0, Math.round(num(v.found, 0))), samples: Math.max(0, Math.round(num(v.samples, 0))), ...(cuts.length ? { cuts } : {}) }
 }
 
 /**
@@ -504,7 +509,8 @@ export function clipperSettings(editor: { clipper?: unknown }): ClipperSettings 
       : null,
     watermark: mark && typeof mark.text === 'string' && mark.text.trim() ? { text: mark.text.trim().slice(0, 40), y: clamp(num(mark.y, 0.62), 0.04, 0.96) } : null,
     zoom: { punch: clamp(num(v.zoom?.punch, 1.35), 1.1, 2.5), pip: clamp(num(v.zoom?.pip, 2.1), 1.2, 4) },
-    sfxDb: clamp(num(v.sfxDb, 0), -18, 12)
+    sfxDb: clamp(num(v.sfxDb, 0), -18, 12),
+    ...(v.cutFlash === true ? { cutFlash: true } : {})
   }
 }
 
@@ -770,6 +776,12 @@ const TRACK_CUT_DISTANCE = 1.1
 const TRACK_CUT_MOVE = 0.08
 /** The camera aims a little below the middle of the face, so the chin and shoulders are in the picture. */
 const TRACK_HEADROOM = 0.12
+/** A jump at a cut of the source: over before the next frame, so no frame shows a place in between. */
+const TRACK_STEP = 0.001
+/** A frame this close to a cut may belong to either shot, so it speaks for neither. */
+const TRACK_CUT_BLUR = 0.02
+/** A jump lands half a frame before the first frame of the new shot. */
+const TRACK_HALF_FRAME = 0.5 / CLIPPER_FPS
 
 /** The screen that follows a face in this layout, or null when none does. */
 export function followPanel(layout: ClipperLayout): 0 | 1 | null {
@@ -830,9 +842,45 @@ const round = (v: number, digits: number): number => Math.round(v * 10 ** digits
  * placed (else the largest anywhere), then whichever face is nearest to where it last was, so two people in the
  * picture do not make the camera jump between them. The camera holds still while the face stays near the centre and
  * re-centres with one eased move when it leaves, as a person behind a tripod would.
+ *
+ * `cuts` are the clip seconds at which the source itself changes shot (a podcast edited from several cameras). Each
+ * shot gets its own path, with the face chosen afresh, and the camera jumps between them on the very frame of the cut:
+ * a pan across a cut would show the new shot framed for the old one.
  */
-export function buildTrack(samples: FaceSample[], view: { x: number; y: number; w: number; h: number }): Omit<ClipperTrack, 'key'> {
+export function buildTrack(samples: FaceSample[], view: { x: number; y: number; w: number; h: number }, cuts: number[] = []): Omit<ClipperTrack, 'key'> {
   const sorted = [...samples].sort((a, b) => a.t - b.t)
+  const last = sorted.length ? sorted[sorted.length - 1].t : 0
+  const edges = [...new Set(cuts.filter((c) => Number.isFinite(c) && c > TRACK_CUT_BLUR && c < last).map((c) => round(c, 4)))].sort((a, b) => a - b).slice(0, TRACK_MAX_RAMPS / 2)
+  const ramps: TrackRamp[] = []
+  let start = { x: 0.5, y: 0.5 }
+  let cam = start
+  let found = 0
+  for (let k = 0; k <= edges.length; k++) {
+    const since = k ? edges[k - 1] : -Infinity
+    const until = k < edges.length ? edges[k] : Infinity
+    const shot = sorted.filter((s) => s.t >= since + TRACK_CUT_BLUR && s.t < until - TRACK_CUT_BLUR)
+    // Every cut still to come keeps one move for its jump.
+    const path = shotTrack(shot, view, k ? { cam, since } : null, until, TRACK_MAX_RAMPS - ramps.length - (edges.length - k))
+    if (!k) start = { x: path.x0, y: path.y0 }
+    else {
+      const dx = round(path.x0 - cam.x, 5)
+      const dy = round(path.y0 - cam.y, 5)
+      if (dx || dy) ramps.push({ at: round(since - TRACK_HALF_FRAME, 4), len: TRACK_STEP, dx, dy })
+    }
+    ramps.push(...path.ramps)
+    cam = path.end
+    found += path.found
+  }
+  return { x0: start.x, y0: start.y, ramps, found, samples: sorted.length, ...(edges.length ? { cuts: edges } : {}) }
+}
+
+/**
+ * The camera path through one shot. `after` is set for a shot that follows a cut: where the camera stood and when the
+ * shot began. `until` is when the shot ends, which no move may outlast.
+ */
+function shotTrack(
+  sorted: FaceSample[], view: { x: number; y: number; w: number; h: number }, after: { cam: { x: number; y: number }; since: number } | null, until: number, budget: number
+): { x0: number; y0: number; ramps: TrackRamp[]; found: number; end: { x: number; y: number } } {
   // The crop cannot leave the picture, so neither can a camera position worth moving to.
   const fit = (p: { x: number; y: number }): { x: number; y: number } => ({
     x: view.w >= 1 ? 0.5 : clamp(p.x, view.w / 2, 1 - view.w / 2),
@@ -919,15 +967,24 @@ export function buildTrack(samples: FaceSample[], view: { x: number; y: number; 
 
   // 3. The camera: still while the face is near the centre, one eased move when it has left for a moment.
   const first = targets.findIndex((p) => p)
-  let cam = first >= 0 && sorted[first].t <= 1 ? { ...targets[first]! } : fit(view)
-  const start = { x: round(cam.x, 5), y: round(cam.y, 5) }
+  const settled = (from: number): { x: number; y: number } => {
+    const ahead = targets.filter((q, k) => q && sorted[k].t >= from && sorted[k].t <= from + 0.6) as { x: number; y: number }[]
+    return { x: ahead.reduce((n, q) => n + q.x, 0) / ahead.length, y: ahead.reduce((n, q) => n + q.y, 0) / ahead.length }
+  }
+  // A new shot opens framed on where its face settles, so the jump is the only move the cut needs. Without a face in
+  // its first second the camera stays where the last shot left it.
+  const held = !!after && !(first >= 0 && sorted[first].t <= after.since + 1)
+  let cam = after
+    ? held ? after.cam : settled(sorted[first].t)
+    : first >= 0 && sorted[first].t <= 1 ? { ...targets[first]! } : fit(view)
+  const start = held ? { ...cam } : { x: round(cam.x, 5), y: round(cam.y, 5) }
   cam = { ...start }
   const ramps: TrackRamp[] = []
   let busyUntil = 0
   let outSince: number | null = null
   targets.forEach((p, i) => {
     const t = sorted[i].t
-    if (t < busyUntil || !p || ramps.length >= TRACK_MAX_RAMPS) {
+    if (t < busyUntil || !p || ramps.length >= budget) {
       if (t < busyUntil) outSince = null
       return
     }
@@ -938,20 +995,54 @@ export function buildTrack(samples: FaceSample[], view: { x: number; y: number; 
     outSince ??= t
     if (t - outSince < TRACK_TRIGGER_SEC) return
     // Aim where the face settles over the next moment, not where it is mid-stride.
-    const ahead = targets.filter((q, k) => q && sorted[k].t >= t && sorted[k].t <= t + 0.6) as { x: number; y: number }[]
-    const to = { x: ahead.reduce((n, q) => n + q.x, 0) / ahead.length, y: ahead.reduce((n, q) => n + q.y, 0) / ahead.length }
+    const to = settled(t)
     const dx = round(to.x - cam.x, 5)
     const dy = round(to.y - cam.y, 5)
     const far = Math.max(Math.abs(dx) / view.w, Math.abs(dy) / view.h)
-    const len = far > TRACK_CUT_DISTANCE ? TRACK_CUT_MOVE : round(clamp(far / TRACK_SPEED, TRACK_MIN_MOVE, TRACK_MAX_MOVE), 3)
     // The whole clip is known, so the move starts when the face first left the centre, not when that was confirmed.
     const at = round(outSince, 3)
+    // A move still running at the cut would carry into the next shot; with no room left the cut does the reframing.
+    const room = Math.floor((until - TRACK_HALF_FRAME - at) * 1000) / 1000
+    if (room < TRACK_CUT_MOVE) return
+    const len = Math.min(room, far > TRACK_CUT_DISTANCE ? TRACK_CUT_MOVE : round(clamp(far / TRACK_SPEED, TRACK_MIN_MOVE, TRACK_MAX_MOVE), 3))
     ramps.push({ at, len, dx, dy })
     cam = { x: cam.x + dx, y: cam.y + dy }
     busyUntil = at + len
     outSince = null
   })
-  return { x0: start.x, y0: start.y, ramps, found: seen.filter(Boolean).length, samples: sorted.length }
+  return { x0: start.x, y0: start.y, ramps, found: seen.filter(Boolean).length, end: cam }
+}
+
+/** The flash at a cut: its colour, how long the light rises before the cut and fades after it, and its strongest. */
+export const CUT_FLASH = { color: '#FFE2B8', lead: 0.07, tail: 0.3, peak: 0.85 }
+
+/** The cuts a moment flashes at: those of its current camera path, when the flash is on. */
+export function flashCuts(settings: ClipperSettings, track: ClipperTrack | null): number[] {
+  return settings.cutFlash && track?.cuts?.length ? track.cuts : []
+}
+
+/**
+ * How strongly the flash covers the screens at clip second `t`, 0 to CUT_FLASH.peak: it rises just before the cut, so
+ * the cut itself hides in the light, and fades away over the new shot. cutFlashExpr is this same sum for FFmpeg.
+ */
+export function cutFlashAt(cuts: number[], t: number): number {
+  const { lead, tail, peak } = CUT_FLASH
+  let sum = 0
+  for (const c of cuts) {
+    if (t >= c - lead && t < c) sum += (t - (c - lead)) / lead
+    else if (t >= c && t < c + tail) sum += (1 - (t - c) / tail) ** 2
+  }
+  return peak * Math.min(1, sum)
+}
+
+/** cutFlashAt as an FFmpeg expression of the time variable `T` (geq's name for it), 0 to CUT_FLASH.peak. */
+export function cutFlashExpr(cuts: number[], T = 'T'): string {
+  const { lead, tail, peak } = CUT_FLASH
+  const parts = cuts.map((c) => {
+    const a = round(c - lead, 4)
+    return `gte(${T},${a})*lt(${T},${c})*(${T}-${a})/${lead}+gte(${T},${c})*lt(${T},${round(c + tail, 4)})*pow(1-(${T}-${c})/${tail},2)`
+  })
+  return `${peak}*min(1,${parts.join('+') || '0'})`
 }
 
 /** Blur of the copy behind a fitted picture, as the standard deviation in output pixels (CSS blur() uses the same unit). */
@@ -1253,6 +1344,7 @@ export function momentRenderKey(
     // Zooms, sound effects and music appear only on clips that have them, so older clips keep their key.
     ...(moment.zooms?.length ? [moment.zooms, settings.zoom] : []),
     ...(moment.sounds?.length ? [moment.sounds, settings.sfxDb] : []),
+    ...(flashCuts(settings, activeTrack(settings, moment, sourceId)).length ? ['cut-flash'] : []),
     ...(editor.musicAssetId ? [editor.musicAssetId, editor.musicVolumeDb ?? null, moment.musicStart ?? 0] : []),
     ...(moment.voiceFocus?.enabled ? [['voice-focus', VOICE_FOCUS_VERSION, moment.voiceFocus.strength]] : [])
   ]))

@@ -353,6 +353,9 @@ export function LayoutTab({
                       Wajah jarang terlihat di potongan ini. Saat tidak ada wajah, layar diam di posisi terakhirnya.
                     </p>
                   )}
+                  {track.cuts?.length ? (
+                    <p className="text-[13px] text-ink-2">Video sumbernya berganti kamera {track.cuts.length} kali di klip ini. Layar ikut pindah tepat di frame pergantiannya.</p>
+                  ) : null}
                   <Button size="sm" className="self-start" icon={<RefreshCw className="size-4" />} onClick={onTrack}>Lacak ulang</Button>
                 </>
               ) : (
@@ -362,6 +365,15 @@ export function LayoutTab({
                 </>
               )}
             </>
+          )}
+          {follow !== null && (
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <p className="text-[13px] font-semibold text-ink">Kilatan saat ganti kamera</p>
+                <p className="text-xs text-muted">Kilatan cahaya singkat tiap video sumber pindah ke kamera lain. Berlaku untuk semua klip yang layarnya mengikuti wajah.</p>
+              </div>
+              <Switch on={!!settings.cutFlash} onChange={(on) => onSettings({ cutFlash: on })} label="Kilatan saat ganti kamera" />
+            </div>
           )}
           <p className="text-xs text-muted">
             Aplikasi mencari wajah lima kali per detik di komputermu sendiri (tanpa AI berbayar), lalu menggeser layar saat orangnya pindah. Yang diikuti adalah wajah di dalam kotak yang kamu pilih. Pertama kali dipakai, model wajah 230 KB diunduh sekali.

@@ -335,6 +335,38 @@ const src = { w: 1920, h: 1080 }
   assert.ok(!('follow' in c.toClipperLayout({ kind: 'single', follow: 7 })), 'a layout that follows nothing is stored as before')
   const moment = { id: 'm', startMs: 1000, endMs: 21000, title: '', hook: '', description: '', reason: '', score: 0 }
   const layout = c.toClipperLayout({ kind: 'single', follow: 0 })
+  // A source edited from several cameras: the face sits elsewhere in each shot, and the cut times are known.
+  const shots = every(9, (t) => [face(t < 3 ? 0.3 : t < 6 ? 0.7 : 0.34)])
+  const multi = c.buildTrack(shots, view, [3, 6])
+  assert.deepStrictEqual(multi.cuts, [3, 6])
+  assert.strictEqual(multi.ramps.length, 2, 'one jump per cut and nothing else')
+  assert.ok(multi.ramps.every((r) => r.len < 1 / c.CLIPPER_FPS), 'a jump is over within a frame')
+  const frame = 1 / c.CLIPPER_FPS
+  assert.ok(Math.abs(c.trackAt(multi, 3 - frame).x - 0.3) < 1e-6 && Math.abs(c.trackAt(multi, 3).x - 0.7) < 1e-6, 'the last frame of a shot is framed for it, the first frame of the next for the next')
+  assert.ok(Math.abs(c.trackAt(multi, 6 - frame).x - 0.7) < 1e-6 && Math.abs(c.trackAt(multi, 6).x - 0.34) < 1e-6)
+  assert.strictEqual(c.buildTrack(shots, view).cuts, undefined, 'without cut times the path is built from the faces alone')
+  // A face walking off just before a cut: the move may not run on into the next shot.
+  const walkOff = c.buildTrack(every(8, (t) => [face(t < 3.4 ? 0.3 : t < 4 ? 0.3 + (t - 3.4) * 0.5 : 0.7)]), view, [4])
+  for (const r of walkOff.ramps) assert.ok(r.at >= 4 - frame || r.at + r.len <= 4, 'no move crosses a cut')
+  assert.ok(Math.abs(c.trackAt(walkOff, 4).x - 0.7) < 1e-6)
+  // A shot without a face keeps the camera where it stood.
+  const empty = c.buildTrack(every(6, (t) => (t < 3 ? [face(0.3)] : [])), view, [3])
+  assert.ok(empty.ramps.length === 0 && Math.abs(c.trackAt(empty, 5).x - 0.3) < 1e-6)
+  // A stored path keeps its cuts.
+  assert.deepStrictEqual(c.clipperSettings({ clipper: { moments: [{ ...{ id: 'm', startMs: 0, endMs: 20000 }, track: { key: 'k', ...multi } }] } }).moments[0].track.cuts, [3, 6])
+
+  // The flash at the cuts: off by default, brightest on the cut, gone soon after, and the same number in FFmpeg's terms.
+  const withFlash = { cutFlash: true }
+  assert.deepStrictEqual(c.flashCuts({}, { cuts: [3] }), [])
+  assert.deepStrictEqual(c.flashCuts(withFlash, { cuts: [3, 6] }), [3, 6])
+  assert.deepStrictEqual(c.flashCuts(withFlash, null), [])
+  assert.strictEqual(c.cutFlashAt([3, 6], 1), 0)
+  assert.ok(Math.abs(c.cutFlashAt([3, 6], 3) - c.CUT_FLASH.peak) < 1e-9 && c.cutFlashAt([3, 6], 3 + c.CUT_FLASH.tail) === 0 && c.cutFlashAt([3, 6], 3 - c.CUT_FLASH.lead / 2) > 0)
+  const ffmpeg = (expr, T) => Function('T', 'gte', 'lt', 'pow', 'min', `return ${expr}`)(T, (a, b) => +(a >= b), (a, b) => +(a < b), Math.pow, Math.min)
+  for (let t = 2.8; t < 6.5; t += 1 / 30) assert.ok(Math.abs(ffmpeg(c.cutFlashExpr([3, 6]), t) - c.cutFlashAt([3, 6], t)) < 1e-9, 'the render flashes as the preview does')
+  assert.strictEqual(c.clipperSettings({ clipper: { cutFlash: true } }).cutFlash, true)
+  assert.strictEqual(c.clipperSettings({ clipper: {} }).cutFlash, undefined)
+
   const key = c.trackKey('src', moment, layout)
   const withTrack = c.clipperSettings({ clipper: { layout, moments: [{ ...moment, track: { key, ...walk } }] } })
   assert.ok(c.activeTrack(withTrack, withTrack.moments[0], 'src'), 'a path tracked for this cut and these screens is used')

@@ -1,10 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { ClipboardPaste, ImagePlus, Laugh, Lightbulb, Plus, Search, Sparkles, Star, Wand2, X } from 'lucide-react'
+import { ClipboardPaste, Film, ImagePlus, Laugh, Lightbulb, Plus, Search, Sparkles, Star, Wand2, X } from 'lucide-react'
 import type { SentenceIdea } from '@shared/gameplay'
-import { storySentences, type StorySentence } from '@shared/overlays'
+import { nextOverlayFx, OVERLAY_FX, overlayFxOf, storySentences, type StorySentence } from '@shared/overlays'
 import type { Meme } from '@shared/api'
 import type { Asset, ImageOverlay, Overlay } from '@shared/types'
-import { Button, cx, inputCls } from '../../../components/ui'
+import { Select } from '../../../components/Select'
+import { OVERLAY_VIDEO_DB } from '@shared/motionSound'
+import { Button, Switch, cx, inputCls } from '../../../components/ui'
 import { errorText, timecode } from '../../../lib/format'
 import { useApp } from '../../../store/app'
 import { useProject } from '../../../store/project'
@@ -29,13 +31,14 @@ function MemePicker({ memes, onPick, onChange, busy }: { memes: Meme[] | null; o
         <Button size="sm" variant="ghost" icon={<Plus className="size-4" />} onClick={() => void run(() => window.api.memes.add())}>Tambah</Button>
       </div>
       {memes === null ? <p className="text-xs text-muted">Memuat…</p> : !memes.length ? (
-        <p className="text-xs leading-relaxed text-muted">Perpustakaan meme masih kosong. Tambahkan file meme favoritmu sekali, lalu pakai di video mana saja. Gambar yang kamu tempel juga bisa disimpan ke sini dengan tombol bintang.</p>
+        <p className="text-xs leading-relaxed text-muted">Perpustakaan meme masih kosong. Tambahkan gambar atau video meme favoritmu sekali, lalu pakai di video mana saja. Gambar dan video yang sudah kamu pasang juga bisa disimpan ke sini dengan tombol bintang.</p>
       ) : (
         <div className="grid max-h-56 grid-cols-4 gap-1.5 overflow-y-auto">
           {shown.map((m) => (
             <div key={m.id} className="group relative">
               <button type="button" disabled={busy} title={m.name} onClick={() => onPick(m)} className="block aspect-square w-full overflow-hidden rounded-lg border border-line bg-surface hover:border-ink-2 disabled:opacity-50">
                 {m.thumb ? <img src={m.thumb} alt={m.name} className="size-full object-contain" /> : <span className="flex size-full items-center justify-center p-1 text-[10px] text-muted">{m.name}</span>}
+                {m.video && <Film className="absolute bottom-0.5 left-0.5 size-3.5 rounded bg-ink/80 p-0.5 text-paper" aria-label="Video" />}
               </button>
               <button type="button" aria-label={`Hapus ${m.name} dari perpustakaan`} onClick={() => void run(() => window.api.memes.remove(m.id))}
                 className="absolute right-0.5 top-0.5 hidden rounded-full bg-ink/80 p-0.5 text-paper group-hover:block">
@@ -84,6 +87,8 @@ export function SentencePanel() {
     return list && list.length === timedCount[sentences[i].clipId] ? list[ordinals[i]] : undefined
   }
 
+  /** Files of the overlay videos whose own sound was taken out when they were added (shared/motionSound.ts overlayVideoSounds). */
+  const withSound = useMemo(() => new Set(Object.values(assets).flatMap((a) => (a.meta.overlayAudio && a.meta.ownAudioOf ? [a.meta.ownAudioOf] : []))), [assets])
   const key = (s: StorySentence): string => `${s.clipId}:${s.word}`
   const indexOf = (clipId: string, word: number): number => sentences.findIndex((s) => s.clipId === clipId && s.word === word)
   /** Pictures pinned to a word of this sentence (before the next sentence of the same clip starts). */
@@ -113,15 +118,16 @@ export function SentencePanel() {
       width: vertical ? 0.72 : 0.42, opacity: 1, start: s.start, end: endAfter(i, 1), cue: { clipId: s.clipId, word: s.word }, pop: true
     }
     // The stored list, not the resolved one, so other pinned pictures keep their own saved times.
-    updateEditor({ overlays: [...(useProject.getState().project?.editor.overlays ?? []), o] })
+    const stored = useProject.getState().project?.editor.overlays ?? []
+    updateEditor({ overlays: [...stored, { ...o, fx: nextOverlayFx(stored.filter((x) => x.kind === 'image' && x.cue).length) }] })
   }
 
-  const attach = async (i: number, how: 'file' | 'paste' | Meme): Promise<void> => {
+  const attach = async (i: number, how: 'file' | 'video' | 'paste' | Meme): Promise<void> => {
     if (!project) return
     const s = sentences[i]
     setBusy(`${key(s)}:${typeof how === 'string' ? how : 'meme'}`)
     try {
-      const asset = how === 'file' ? await window.api.assets.pickImage(project.id) : how === 'paste' ? await window.api.assets.pasteImage(project.id) : await window.api.memes.use(project.id, how.id)
+      const asset = how === 'file' ? await window.api.assets.pickImage(project.id) : how === 'video' ? await window.api.assets.pickOverlayVideo(project.id) : how === 'paste' ? await window.api.assets.pasteImage(project.id) : await window.api.memes.use(project.id, how.id)
       if (!asset) return
       addAsset(asset)
       pin(asset, i)
@@ -237,7 +243,7 @@ export function SentencePanel() {
       <PunchlineSection />
       <div className="flex flex-col gap-2 border-b border-line px-[18px] py-3">
         <p className="text-xs leading-relaxed text-muted">
-          Tambahkan gambar atau meme ke kalimat mana pun. Gambar muncul di tengah layar saat kalimatnya diucapkan, dengan bunyi pop, dan ikut bergeser kalau narasi direkam ulang. Tekan <b>Ctrl+V</b> untuk menempel dari clipboard ke kalimat yang sedang diputar.
+          Tambahkan gambar, meme, atau video ke kalimat mana pun. Semuanya muncul di tengah layar saat kalimatnya diucapkan, dengan efek dan bunyi pop, dan ikut bergeser kalau narasi direkam ulang. Suara video ikut terdengar di bawah narator dan bisa diatur atau dimatikan per video. Tekan <b>Ctrl+V</b> untuk menempel dari clipboard ke kalimat yang sedang diputar.
         </p>
         <Button size="sm" variant="accent" className="self-start" icon={<Sparkles className="size-4" />} loading={suggesting} onClick={() => void suggest()}>
           {ideas.length ? 'Minta saran gambar lagi' : 'Saran gambar dari AI'}
@@ -273,9 +279,14 @@ export function SentencePanel() {
                 </div>
               )
             })}
-            {pics.map((o) => (
-              <div key={o.id} className="flex items-center gap-2 rounded-xl border border-line bg-surface p-1.5 pl-2">
-                {assets[o.assetId] ? <img src={assets[o.assetId].url} alt="" className="size-10 shrink-0 rounded-md object-cover" /> : <span className="size-10 shrink-0 rounded-md bg-sand" />}
+            {pics.map((o) => {
+              const isVideo = assets[o.assetId]?.kind === 'video'
+              return (
+              <div key={o.id} className="flex flex-col gap-1.5 rounded-xl border border-line bg-surface p-1.5 pl-2">
+              <div className="flex items-center gap-2">
+                {!assets[o.assetId] ? <span className="size-10 shrink-0 rounded-md bg-sand" />
+                  : isVideo ? <video src={assets[o.assetId].url} muted preload="metadata" className="size-10 shrink-0 rounded-md object-cover" />
+                  : <img src={assets[o.assetId].url} alt="" className="size-10 shrink-0 rounded-md object-cover" />}
                 <span className="flex-1 text-xs text-ink-2">Tampil selama</span>
                 <div className="flex gap-1">
                   {SPANS.map((n) => (
@@ -289,13 +300,28 @@ export function SentencePanel() {
                 <button type="button" aria-label="Simpan ke perpustakaan meme" title="Simpan ke perpustakaan meme" onClick={() => void keepMeme(o)} className="rounded-full p-1 text-muted hover:text-accent">
                   <Star className="size-4" />
                 </button>
-                <button type="button" aria-label="Hapus gambar" onClick={() => removeOverlay(o.id)} className="rounded-full p-1 text-muted hover:text-bad-ink">
+                <button type="button" aria-label={isVideo ? 'Hapus video' : 'Hapus gambar'} onClick={() => removeOverlay(o.id)} className="rounded-full p-1 text-muted hover:text-bad-ink">
                   <X className="size-4" />
                 </button>
               </div>
-            ))}
-            <div className="flex gap-1.5">
+              <div className="flex items-center gap-2">
+                <span className="text-xs text-ink-2">Efek muncul dan hilang</span>
+                <Select size="sm" label="Efek muncul dan hilang" className="flex-1" value={o.fx ?? overlayFxOf(o) ?? 'none'} options={OVERLAY_FX.map((f) => ({ value: f.id, label: f.label }))} onChange={(fx) => updateOverlay(o.id, { fx })} />
+              </div>
+              {isVideo && withSound.has(assets[o.assetId].localPath ?? '') && (
+                <div className="flex items-center gap-2 text-xs text-ink-2">
+                  <Switch on={!o.muted} onChange={(v) => updateOverlay(o.id, { muted: !v })} label="Suara video" />
+                  <span>Suara video</span>
+                  <input type="range" min={-30} max={6} step={1} disabled={!!o.muted} value={o.volumeDb ?? OVERLAY_VIDEO_DB} onChange={(e) => updateOverlay(o.id, { volumeDb: Number(e.target.value) })} aria-label="Volume suara video" className="min-w-0 flex-1" />
+                  <span className="w-11 text-right font-mono">{o.muted ? 'mati' : `${o.volumeDb ?? OVERLAY_VIDEO_DB} dB`}</span>
+                </div>
+              )}
+              </div>
+              )
+            })}
+            <div className="flex flex-wrap gap-1.5">
               <Button size="sm" variant="ghost" icon={<ImagePlus className="size-4" />} loading={busy === `${k}:file`} disabled={!!busy} onClick={() => void attach(i, 'file')}>Gambar</Button>
+              <Button size="sm" variant="ghost" icon={<Film className="size-4" />} loading={busy === `${k}:video`} disabled={!!busy} onClick={() => void attach(i, 'video')}>Video</Button>
               <Button size="sm" variant="ghost" icon={<ClipboardPaste className="size-4" />} loading={busy === `${k}:paste`} disabled={!!busy} onClick={() => void attach(i, 'paste')}>Tempel</Button>
               <Button size="sm" variant={memeFor === k ? 'secondary' : 'ghost'} icon={<Laugh className="size-4" />} loading={busy === `${k}:meme`} disabled={!!busy} onClick={() => openMemes(k)}>Meme</Button>
             </div>

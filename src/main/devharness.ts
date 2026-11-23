@@ -15,7 +15,7 @@ import { startExport } from './exporter'
 import { importFlowVideos, rememberPicked, writeFlowKit } from './flowKit'
 import { addStyleRefs } from './styleRefs'
 import { importClipMedia } from './generation'
-import { importGameplay } from './gameplay'
+import { importGameplay, importOverlayVideo } from './gameplay'
 import { clipperSource, importClipperFile } from './clipper'
 import { analyzeAudioReference } from './audioReference'
 import { bakePunchline } from './narration'
@@ -65,12 +65,17 @@ async function addDemoSpeech(projectId: string): Promise<void> {
 }
 
 /** A flat test logo and a two-line caption, to check overlay placement in the preview and in the export. */
-function addDemoOverlays(projectId: string): void {
+async function addDemoOverlays(projectId: string): Promise<void> {
   const rel = 'overlays/demo-logo.png'
   const abs = assetAbsPath(projectId, rel)
   mkdirSync(dirname(abs), { recursive: true })
   execFileSync(binPath(ffmpegStatic!), ['-y', '-f', 'lavfi', '-i', 'color=c=0xE4572E:s=360x120', '-frames:v', '1', abs], { windowsHide: true })
   const logo = insertAsset({ projectId, kind: 'overlay', provider: 'demo', prompt: 'logo-demo.png', localPath: rel, width: 360, height: 120 })
+  // A two-second moving test video with a tone, shown for longer than it lasts and brought in like the Video button
+  // does: to check that an overlay video loops and slides, and that its own sound is heard on every loop.
+  const source = assetAbsPath(projectId, 'overlays/demo-video-source.mp4')
+  execFileSync(binPath(ffmpegStatic!), ['-y', '-f', 'lavfi', '-i', 'testsrc=s=320x320:r=30:d=2', '-f', 'lavfi', '-i', 'sine=frequency=880:duration=2', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-shortest', source], { windowsHide: true })
+  const video = await importOverlayVideo(projectId, source, 'video-demo.mp4')
   const b = getBundle(projectId)
   saveSnapshot({
     project: {
@@ -79,6 +84,8 @@ function addDemoOverlays(projectId: string): void {
         ...b.project.editor,
         overlays: [
           { id: 'ov-logo', kind: 'image', assetId: logo.id, anchor: 9, ...anchorPoint(9, 16 / 9), width: 0.16, opacity: 0.85, start: 0, end: null },
+          { id: 'ov-slide', kind: 'image', assetId: logo.id, anchor: 5, x: 0.5, y: 0.75, width: 0.3, opacity: 1, start: 1, end: 3, fx: 'left' },
+          { id: 'ov-video', kind: 'image', assetId: video.id, anchor: 5, x: 0.25, y: 0.5, width: 0.25, opacity: 1, start: 3.5, end: 7, fx: 'drop' },
           {
             id: 'ov-text',
             kind: 'text',
@@ -330,7 +337,7 @@ export function attachDevHarness(win: BrowserWindow): void {
           const asset = getBundle(demoId).assets.find((a) => a.id === getBundle(demoId!).clips[step.clip ?? 0].videoAssetId)
           if (log) appendFileSync(log, `[harness] cartoon ${done?.status ?? '?'} ${Date.now() - started}ms ${done?.error ?? ''} ${asset ? assetAbsPath(demoId, asset.localPath!) : ''}\n`)
         }
-        if (step.main === 'overlays' && demoId) addDemoOverlays(demoId)
+        if (step.main === 'overlays' && demoId) await addDemoOverlays(demoId)
         if (step.main === 'editor' && demoId && step.patch) patchEditor(demoId, step.patch)
         // Referensi audio without the file dialog; logs the result or the error (a key-less test folder stops at Gemini).
         if (step.main === 'audioReference' && demoId && step.file) {
