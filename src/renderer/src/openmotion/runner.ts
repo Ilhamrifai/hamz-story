@@ -1,8 +1,8 @@
 import * as THREE from 'three'
 import { gsap } from 'gsap'
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
-import { readOpenMotionSource, type OpenMotionModelData, type OpenMotionSource } from '@shared/openMotion'
-import { kit, kitPeople, setKitClock } from './kit'
+import { readOpenMotionSource, type OpenMotionModelData, type OpenMotionSample, type OpenMotionSource, type OpenMotionTextPiece } from '@shared/openMotion'
+import { kit, kitHeld, kitHolds, kitLabels, kitPeople, kitShot, setKitClock } from './kit'
 import reconstructionCode from './vendor/reconstruction.js?raw'
 
 // Upstream's browser helper is isolated here with authored code, never in the application renderer or main process.
@@ -22,6 +22,13 @@ declare global {
       heads(): { x: number; y: number; r: number; f: number }[]
       /** The lens that drew last: where it stands, where it points and its angle of view; null for a scene without one. */
       lens(): number[] | null
+      /**
+       * Draws the whole scene every `step` seconds without capturing it. `texts`: for each text a kit.label showed,
+       * how long it was in the picture at all (`seen`) and its longest unbroken stretch whole in frame, facing the
+       * lens and large enough to read (`best`), in seconds. `samples`: at each step the lens and, when kit.shot
+       * filmed an object, where that object is in the frame (-1 to 1) and how much of the frame it fills.
+       */
+      read(step: number): { texts: OpenMotionTextPiece[]; samples: OpenMotionSample[] }
     }
   }
 }
@@ -31,7 +38,7 @@ declare global {
 // What was drawn last: Three.js tells a scene just before it is rendered, with the camera used. A source can hold
 // several scenes (a street, a room, a cutaway) and cut between them, and only the people of the one on screen count.
 let drawn: { scene: THREE.Object3D; camera: THREE.Camera } | null = null
-THREE.Scene.prototype.onBeforeRender = function (this: THREE.Scene, _renderer, scene, camera): void { drawn = { scene, camera } }
+THREE.Scene.prototype.onBeforeRender = function (this: THREE.Scene, _renderer, scene, camera): void { drawn = { scene, camera }; for (const steady of kitHolds) steady() }
 
 window.__openMotion = {
   lens() {
@@ -40,6 +47,59 @@ window.__openMotion = {
     camera.updateMatrixWorld()
     const at = camera.getWorldPosition(new THREE.Vector3()), aim = camera.getWorldDirection(new THREE.Vector3())
     return [at.x, at.y, at.z, aim.x, aim.y, aim.z, camera.fov ?? 0]
+  },
+  read(step) {
+    const samples: OpenMotionSample[] = []
+    if (!draw || !(step > 0)) return { texts: [], samples }
+    const pieces = new Map<string, { label: number; text: string; seen: number; best: number; run: number; last: number }>()
+    const corners = [[-1, -1], [1, -1], [1, 1], [-1, 1]]
+    for (let i = 0; i * step < duration; i++) {
+      setKitClock(i * step)
+      drawn = null
+      kitShot.focus = null
+      draw(i * step)
+      const shot = drawn as { scene: THREE.Object3D; camera: THREE.Camera } | null
+      if (!shot) continue
+      shot.camera.updateMatrixWorld()
+      const eye = shot.camera.getWorldPosition(new THREE.Vector3())
+      const aim = shot.camera.getWorldDirection(new THREE.Vector3())
+      const filmed = kitShot.focus as { target: THREE.Object3D; asked: string; used: string; close: boolean } | null
+      let focus: OpenMotionSample['focus'] = null
+      if (filmed) {
+        const box = new THREE.Box3().setFromObject(filmed.target)
+        if (box.isEmpty()) box.setFromCenterAndSize(filmed.target.getWorldPosition(new THREE.Vector3()), new THREE.Vector3(0.1, 0.1, 0.1))
+        const seen = [0, 1, 2, 3, 4, 5, 6, 7].map((n) => new THREE.Vector3(n & 1 ? box.max.x : box.min.x, n & 2 ? box.max.y : box.min.y, n & 4 ? box.max.z : box.min.z).project(shot.camera))
+        const xs = seen.map((p) => p.x), ys = seen.map((p) => p.y), ahead = seen.every((p) => p.z > -1 && p.z < 1)
+        focus = { asked: filmed.asked, used: filmed.used, close: filmed.close, x: ahead ? (Math.min(...xs) + Math.max(...xs)) / 2 : 9, y: ahead ? (Math.min(...ys) + Math.max(...ys)) / 2 : 9,
+          w: (Math.max(...xs) - Math.min(...xs)) / 2, h: (Math.max(...ys) - Math.min(...ys)) / 2 }
+      }
+      samples.push({ t: i * step, lens: [eye.x, eye.y, eye.z, aim.x, aim.y, aim.z, (shot.camera as THREE.PerspectiveCamera).fov ?? 0], focus })
+      kitLabels.forEach((label, index) => {
+        if (label.passing) return
+        let top: THREE.Object3D = label.plate
+        for (let o: THREE.Object3D | null = label.plate; o; o = o.parent) { if (!o.visible) return; top = o }
+        if (top !== shot.scene) return
+        label.plate.updateWorldMatrix(true, false)
+        const points = corners.map(([x, y]) => label.plate.localToWorld(new THREE.Vector3((x * label.width) / 2, (y * label.height) / 2, 0)).project(shot.camera))
+        if (points.some((p) => p.z > 1 || p.z < -1)) return
+        const centre = label.plate.getWorldPosition(new THREE.Vector3())
+        const facing = label.plate.getWorldDirection(new THREE.Vector3()).dot(eye.clone().sub(centre).normalize())
+        if (facing <= 0 || !points.some((p) => Math.abs(p.x) < 1 && Math.abs(p.y) < 1)) return
+        const ys = points.map((p) => p.y), tall = (Math.max(...ys) - Math.min(...ys)) / 2
+        // Whole in frame, turned to the lens, and at least a fiftieth of the frame tall: smaller letters are a blur on a phone.
+        const readable = facing > 0.35 && tall >= 0.02 && points.every((p) => Math.abs(p.x) <= 1 && Math.abs(p.y) <= 1)
+        const text = label.text(), key = `${index}\n${text}`
+        const piece = pieces.get(key) ?? { label: index, text, seen: 0, best: 0, run: 0, last: -2 }
+        piece.seen += step
+        if (readable) {
+          piece.run = piece.last === i - 1 ? piece.run + step : step
+          piece.last = i
+          piece.best = Math.max(piece.best, piece.run)
+        }
+        pieces.set(key, piece)
+      })
+    }
+    return { texts: [...pieces.values()].map(({ label, text, seen, best }) => ({ label, text, seen, best })), samples }
   },
   heads() {
     if (!drawn) return []
@@ -82,6 +142,9 @@ window.__openMotion = {
     gsap.globalTimeline.clear()
     gsap.ticker.sleep()
     kitPeople.length = 0
+    kitLabels.length = 0
+    kitHolds.length = 0
+    kitHeld.length = 0
     drawn = null
     root.replaceChildren()
     root.style.width = `${width}px`

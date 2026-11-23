@@ -16,6 +16,16 @@ const INK = 0x1c1620
 
 /** Heads of the people in the scene now on stage, for the app's framing check; emptied when a scene loads. */
 export const kitPeople: { head: THREE.Object3D; radius: number; refresh(): void }[] = []
+// What the last kit.shot was asked to show and what it could show, for the host's framing checks. `close` marks the
+// two close moves, whose target has to stay in the picture.
+export const kitShot: { focus: { target: THREE.Object3D; asked: string; used: string; close: boolean } | null } = { focus: null }
+// Things held upright in a hand (person.hold). The host runs these just before each draw, after every pose and turn
+// of the frame is set, so a bowl keeps its opening up whatever the arm does.
+export const kitHolds: (() => void)[] = []
+// Who holds what, so a shot of a face can tell when the thing in that person's hand is in front of it.
+export const kitHeld: { owner: THREE.Object3D; thing: THREE.Object3D }[] = []
+// Every text plate made by kit.label, so the host can measure how long each text can be read on screen.
+export const kitLabels: { plate: THREE.Object3D; width: number; height: number; passing: boolean; text(): string }[] = []
 // The time being drawn. The host sets it before each render(t), so blinking, breathing and a talking mouth follow t
 // without the scene's code having to animate them: the first finished film stood still between its poses.
 let clock = 0
@@ -152,9 +162,20 @@ export interface KitPerson {
   armR: THREE.Group
   elbowL: THREE.Group
   elbowR: THREE.Group
-  /** Add a held thing to a hand so it moves with the arm. */
+  /** Add a tool to a hand so it swings with the arm (a hoe, a spoon). */
   handL: THREE.Group
   handR: THREE.Group
+  /**
+   * Puts a thing to carry or show in a hand ("R" by default) and keeps it upright, facing the way the person faces
+   * and clear of the body whatever the arm does. It stays life size unless it would be too small to read on a phone
+   * (under about 30 cm), and is then enlarged by at most 1.6; `size` sets the factor yourself. Returns the thing.
+   */
+  hold(thing: THREE.Object3D, hand?: 'L' | 'R', size?: number): THREE.Object3D
+  /**
+   * Stretches that arm out in front toward the lens, for a beat that films the held thing alone: the thing is then
+   * clear of the head. Call it after pose; `amount` 0..1 blends from the pose.
+   */
+  present(hand?: 'L' | 'R', amount?: number): void
   /** Hips: rotation.x swings the leg for a step. */
   legL: THREE.Group
   legR: THREE.Group
@@ -313,6 +334,45 @@ function person(options: KitPersonOptions = {}): KitPerson {
     group, body, head, armL: left.shoulder, armR: right.shoulder, elbowL: left.elbow, elbowR: right.elbow, handL: left.hand, handR: right.hand, legL, legR,
     height: 2.2 * scale,
     face(expression, speaking = false) { feeling = expression; talking = speaking; refresh() },
+    hold(thing, hand = 'R', size) {
+      // A thing added straight to the hand turned with the forearm: a bowl held out was drawn bottom first.
+      const grip = new THREE.Group(), palm = hand === 'L' ? left.hand : right.hand
+      thing.updateMatrixWorld(true)
+      const dim = new THREE.Box3().setFromObject(thing).getSize(new THREE.Vector3())
+      // Life size when that already reads on a phone. Only a small thing (a glass, a spoonful, a brick) grows, and
+      // never past 1.6: beyond that a bowl reads as a basin and the thing changes its meaning.
+      const grow = size ?? Math.max(1, Math.min(1.6, 0.3 / Math.max(dim.x, dim.y, dim.z, 1e-3)))
+      thing.scale.multiplyScalar(grow)
+      const radius = (Math.max(dim.x, dim.z) / 2) * grow
+      grip.add(thing)
+      palm.add(grip)
+      kitHeld.push({ owner: group, thing })
+      const turned = new THREE.Quaternion(), facing = new THREE.Quaternion(), at = new THREE.Vector3(), core = new THREE.Vector3(), size3 = new THREE.Vector3()
+      kitHolds.push(() => {
+        if (!grip.parent) return
+        grip.quaternion.copy(palm.getWorldQuaternion(turned).invert()).multiply(group.getWorldQuaternion(facing))
+        // Held against the chest, a wide thing would sink into the body: it is slid outward on the palm by what is
+        // missing, never by more than most of its own radius, so it stays on the hand.
+        grip.position.set(0, 0, 0)
+        palm.getWorldPosition(at)
+        body.getWorldPosition(core)
+        const s = group.getWorldScale(size3).x, dx = at.x - core.x, dz = at.z - core.z, gap = Math.hypot(dx, dz), need = (wide + radius * 0.9) * s
+        if (gap < need && at.y > core.y - 0.15 * s && at.y < core.y + 0.95 * s) {
+          const push = Math.min(need - gap, radius * 0.8 * s)
+          if (gap > 1e-4) at.set(at.x + (dx / gap) * push, at.y, at.z + (dz / gap) * push)
+          else at.add(group.getWorldDirection(core).multiplyScalar(push))
+          grip.position.copy(palm.worldToLocal(at))
+        }
+        grip.updateMatrixWorld(true)
+      })
+      return thing
+    },
+    present(hand = 'R', amount = 1) {
+      const side = hand === 'L' ? left : right, sign = hand === 'L' ? -1 : 1, u = clamp01(amount)
+      side.shoulder.rotation.x += (-0.95 - side.shoulder.rotation.x) * u
+      side.shoulder.rotation.z += (sign * (0.06 + rest) - side.shoulder.rotation.z) * u
+      side.elbow.rotation.x += (-0.3 - side.elbow.rotation.x) * u
+    },
     pose(p) {
       // Breath, a slow shift of weight and a head that is never quite still are laid over every pose; a speaker nods
       // along with the words.
@@ -1027,9 +1087,10 @@ function flow(points: [number, number, number][], options: { count?: number; col
 /**
  * A flat plate of text to fix on a thing (a price on a cart, a name on a pot, a count beside a diagram), so words and
  * numbers live in the scene instead of floating over it. `title` adds a coloured band on top, as on a calendar page.
- * set(text) rewrites it, so a number can count through a beat. Up to three lines, split with \n.
+ * set(text) rewrites it, so a number can count through a beat. Up to three lines, split with \n. `passing` marks a
+ * sign that is only set dressing, which the read-time check then leaves alone.
  */
-function label(text: string, options: { width?: number; height?: number; color?: string; ink?: string; title?: string; accent?: string } = {}): THREE.Group & { set(text: string): void } {
+function label(text: string, options: { width?: number; height?: number; color?: string; ink?: string; title?: string; accent?: string; passing?: boolean } = {}): THREE.Group & { set(text: string): void } {
   const width = options.width ?? 1.4, height = options.height ?? 0.5, group = new THREE.Group()
   const canvas = document.createElement('canvas')
   canvas.width = 768
@@ -1072,6 +1133,7 @@ function label(text: string, options: { width?: number; height?: number; color?:
   const plate = new THREE.Mesh(new THREE.PlaneGeometry(width, height), new THREE.MeshBasicMaterial({ map: texture }))
   plate.position.z = 0.02
   group.add(back, plate)
+  kitLabels.push({ plate, width, height, passing: options.passing === true, text: () => shown ?? '' })
   return Object.assign(group, { set })
 }
 
@@ -1174,7 +1236,7 @@ function dial(size = 1.2, options: { color?: string; ink?: string } = {}): THREE
 }
 
 type ShotTarget = THREE.Object3D | THREE.Vector3 | [number, number, number]
-const sightline = new THREE.Ray(), bounds = new THREE.Box3(), reached = new THREE.Vector3()
+const sightline = new THREE.Ray(), bounds = new THREE.Box3(), reached = new THREE.Vector3(), UP = new THREE.Vector3(0, 1, 0)
 // Half the width of the cone in front of a face that the lens may stand in.
 const CONE = Math.PI / 4
 const pointOf = (target: ShotTarget): THREE.Vector3 =>
@@ -1195,8 +1257,12 @@ const pointOf = (target: ShotTarget): THREE.Vector3 =>
  * straight in front of a person or of a kit thing's +z side, positive toward its left as seen from the lens);
  * `distance` is how far it starts.
  */
-function shot(camera: THREE.PerspectiveCamera, t: number, start: number, end: number, type: string, target: ShotTarget, options: { to?: ShotTarget; side?: number; distance?: number; fromBehind?: boolean } = {}): void {
+function shot(camera: THREE.PerspectiveCamera, t: number, start: number, end: number, type: string, target: ShotTarget, options: { to?: ShotTarget; side?: number; distance?: number; fromBehind?: boolean; frame?: 'face' | 'object' | 'both' | 'detail' } = {}): void {
   const raw = clamp01((t - start) / Math.max(1e-6, end - start))
+  // Held things are stood upright and every position brought up to date first: the lens is placed from where things
+  // are in this frame, and a matrix left over from the frame drawn before made the same t give two pictures.
+  for (const steady of kitHolds) steady()
+  if (!Array.isArray(target) && !(target instanceof THREE.Vector3)) target.updateWorldMatrix(true, true)
   const a = pointOf(target), b = options.to ? pointOf(options.to) : a
   // Everyone on stage: the child of the scene each person belongs to, and the way their face points.
   const cast = kitPeople.flatMap(({ head }) => {
@@ -1213,8 +1279,18 @@ function shot(camera: THREE.PerspectiveCamera, t: number, start: number, end: nu
     while (own.parent && own.parent.parent) own = own.parent
   }
   const world: THREE.Object3D | null = own?.parent ?? cast[0]?.stage ?? null
+  // The target is a head, or part of one: the shot is of a face.
+  let facing = false
+  if (own) for (let o: THREE.Object3D | null = target as THREE.Object3D; o; o = o.parent) if (kitPeople.some((p) => p.head === o)) facing = true
   const blocked = (look: THREE.Vector3, from: THREE.Vector3): boolean => {
     if (!world) return false
+    // A bowl lifted to the chest hid the chin of the seller it belonged to in a shot of his face: the things a person
+    // holds count as in the way of their own head, tested to the middle of the face and to the chin.
+    if (facing && own) for (const chin of [0, 0.32]) {
+      const point = look.clone().setY(look.y - chin), ray = from.clone().sub(point), far = ray.length()
+      sightline.set(point, ray.normalize())
+      if (kitHeld.some((h) => h.owner === own && h.thing.visible && !!sightline.intersectBox(bounds.setFromObject(h.thing), reached) && reached.distanceTo(point) < far)) return true
+    }
     const way = from.clone().sub(look), length = way.length()
     sightline.set(look, way.normalize())
     // Whole things are tested by their box, not by their triangles: a ray slips between the rails of a fence and
@@ -1251,9 +1327,75 @@ function shot(camera: THREE.PerspectiveCamera, t: number, start: number, end: nu
   // A person is filmed from inside the cone in front of the face (45 degrees each way), never in profile or from behind.
   const cone = (offset: number): number => (person || hero?.top === own) && !diagram ? Math.max(-CONE, Math.min(CONE, offset)) : offset
   const offset = options.side ?? (diagram ? 0 : 0.45)
+  // A hand or a thing held, filmed with its holder: the head of the person it belongs to, unless the head is the target.
+  let holder: THREE.Object3D | null = null
+  if (hero && hero.top === own && !Array.isArray(target) && !(target instanceof THREE.Vector3)) {
+    holder = hero.head
+    for (let o: THREE.Object3D | null = target; o; o = o.parent) if (o === hero.head) holder = null
+  }
+  // What the picture has to show of someone holding a thing: the face, the thing with its holder (both), the thing
+  // large with the face out of the picture (object), or the thing alone (detail). A portrait frame is too narrow to
+  // hold a whole head and a small thing in one close shot, so the last two are inserts: the lens stands above and
+  // in front and looks down at the thing, at the first height from which the holder's head is wholly outside the
+  // frame. When the arm is held so that no height works, the shot falls back to both and says so.
+  const asked = options.frame ?? (type === 'medium_reaction_push' ? 'face' : 'both')
+  let used: string = asked
+  const half = Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2)
+  let insert: { reach: number; dir: THREE.Vector3; look: THREE.Vector3 } | null = null
+  if (type === 'action_close_up_follow' && holder && (asked === 'object' || asked === 'detail')) {
+    const head = holder.getWorldPosition(new THREE.Vector3()), skull = 0.46 * holder.getWorldScale(new THREE.Vector3()).x
+    const box = new THREE.Box3().setFromObject(target as THREE.Object3D), size = box.getSize(new THREE.Vector3())
+    const look = box.isEmpty() ? a.clone() : box.getCenter(new THREE.Vector3()), radius = Math.max(0.12, Math.max(size.x, size.y, size.z) / 2)
+    const view = front + cone(offset * 0.6 + 0.2), apart = head.clone().sub(look), gap = apart.length()
+    let best = Infinity
+    for (const fill of asked === 'detail' ? [0.8, 0.62] : [0.55]) {
+      const reach = Math.max(0.8, Math.min(2.6, radius / (fill * half * Math.min(1, camera.aspect))))
+      for (const rise of [0.6, 0.9, 0.3]) {
+        // The lens looks across the line from the thing to the head, which puts the head as far from the middle of
+        // the picture as it can be. A kit head is nearly a metre wide and a hand is seldom farther from it than
+        // that, so any other direction leaves half a face in the frame.
+        const dir = new THREE.Vector3(Math.sin(view) * Math.cos(rise), Math.sin(rise), Math.cos(view) * Math.cos(rise))
+        if (gap > 1e-3) dir.addScaledVector(apart, -dir.dot(apart) / (gap * gap))
+        if (dir.lengthSq() < 1e-4 || dir.y < 0.05) continue
+        dir.normalize()
+        const from = look.clone().addScaledVector(dir, reach), ahead = dir.clone().negate()
+        const right = new THREE.Vector3().crossVectors(ahead, UP).normalize(), up = new THREE.Vector3().crossVectors(right, ahead)
+        const to = head.clone().sub(from), depth = to.dot(ahead)
+        const beside = depth <= 0.05 || Math.abs(to.dot(right)) - skull > depth * half * camera.aspect
+        // How far the head reaches into the picture from its edge, as a share of half the frame's height.
+        const enters = beside ? 0 : Math.max(0, 1 - (Math.abs(to.dot(up)) - skull) / (depth * half))
+        if (enters < best - 0.02 && !blocked(look, from)) { best = enters; insert = { reach, dir, look } }
+      }
+      if (best <= 0) break
+    }
+    // A chin at the top edge still reads as an insert; more of the head than that is half a face.
+    if (best > (asked === 'detail' ? 0.25 : 0.4)) insert = null
+    if (!insert) used = 'both'
+  }
   // Where the move stands at a share of its length: what it looks at, the angle round it, how far and how high.
   const pose = (share: number): { look: THREE.Vector3; turn: number; reach: number; height: number } => {
     const v = share * share * (3 - 2 * share)
+    if (type === 'action_close_up_follow' && insert) {
+      const reach = insert.reach * (1.1 - 0.1 * v)
+      return { look: insert.look, turn: offset * 0.6 + 0.2, reach, height: insert.look.y }
+    }
+    if (type === 'action_close_up_follow' && holder && asked === 'face') {
+      const head = holder.getWorldPosition(new THREE.Vector3()), reach = Math.max(2.6, 4 * (1 - 0.28 * v))
+      return { look: head, turn: offset - 0.16 * share, reach, height: head.y - 0.3 }
+    }
+    if (type === 'action_close_up_follow' && holder) {
+      // The thing in the hand is shown with the face of whoever holds it. Aimed at the hand alone from two metres, a
+      // portrait frame (under a metre wide there) cut the holder's body and head in half. The lens stands back just
+      // far enough for the whole head and the hand to fit, a little above so a bowl shows what is in it.
+      const head = holder.getWorldPosition(new THREE.Vector3()), look = a.clone().lerp(head, 0.5)
+      // Only the gap across the picture costs width: a hand held out toward the lens is no farther from the head on
+      // screen, so an arm brought in front of the chest lets the lens come much closer than one held out sideways.
+      const view = front + cone(offset * 0.6 + 0.2)
+      const across = Math.abs((head.x - a.x) * Math.cos(view) - (head.z - a.z) * Math.sin(view))
+      const tall = Math.abs(head.y - a.y) / 2 + 0.55, wide = across / 2 + 0.52
+      const fit = Math.max(2.2, Math.min(4.6, Math.max(tall / half, wide / (half * camera.aspect))))
+      return { look, turn: offset * 0.6 + 0.2 * share, reach: fit * (1.18 - 0.18 * v), height: look.y + fit * 0.22 }
+    }
     if (type === 'action_close_up_follow') {
       // Never closer than arm's length: nearer than that, a hand is lost behind the body it belongs to.
       const reach = Math.max(1.5, Math.min(3.4, options.distance ?? 3.2) * (1 - 0.34 * v))
@@ -1312,10 +1454,13 @@ function shot(camera: THREE.PerspectiveCamera, t: number, start: number, end: nu
   // Each new beat is whipped into from the side for a fifth of a second, and the lens then drifts a little like a
   // hand-held camera, so a cut lands with the narrator's phrase and no frame is quite still.
   const whip = start > 0.05 && type !== 'explainer_insert' ? 0.4 * (1 - clamp01((t - start) / 0.22)) ** 3 : 0
-  camera.position.copy(spot(now, way, whip))
+  // An insert stands exactly where it was measured to keep the head out, not at a spot found round an obstacle.
+  if (insert) camera.position.copy(insert.look).addScaledVector(insert.dir.clone().applyAxisAngle(UP, whip), now.reach)
+  else camera.position.copy(spot(now, way, whip))
   camera.position.x += Math.sin(t * 1.1) * now.reach * 0.006
   camera.position.y += Math.sin(t * 1.7 + 1) * now.reach * 0.005
   camera.lookAt(now.look)
+  kitShot.focus = !Array.isArray(target) && !(target instanceof THREE.Vector3) ? { target, asked, used, close } : null
 }
 
 const clamp01 = (v: number): number => Math.max(0, Math.min(1, v))

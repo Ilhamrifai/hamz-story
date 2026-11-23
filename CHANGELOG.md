@@ -9,6 +9,35 @@ Cara menaikkan versi ada di [docs/pengembangan.md](docs/pengembangan.md#versi-da
 ## [Belum dirilis]
 
 ### Ditambahkan
+- **OpenMotion: bunyi ditulis bersama adegannya.** Saat menyusun adegan, AI sekarang ikut menulis daftar bunyi untuk
+  tiap kejadian yang digambar kodenya (whoosh saat kamera pindah tempat, pop saat label atau diagram muncul, tick
+  tiap hitungan, thud saat benda diletakkan), dengan waktu yang diambil dari kode itu sendiri. Video hasil render
+  langsung punya bunyi yang jatuh tepat di framenya tanpa permintaan AI tambahan, dan jumlahnya mengikuti pilihan
+  kepadatan (Tenang, Seimbang, Ramai). Adegan lama yang belum punya daftar bunyi tetap bisa diperiksa dengan melihat
+  videonya.
+- **OpenMotion: close-up benda di tangan ikut membingkai pemegangnya.** Kamera menghitung sendiri jarak supaya benda
+  yang dipegang dan seluruh kepala pemegangnya muat di frame, dari sedikit di atas. Sebelumnya close-up di frame potret
+  memotong badan dan kepala tokoh. Uji otomatis juga memeriksa wajah yang terpotong tepi frame tiap detik, termasuk di
+  shot dekat, dan ukuran kepala di frame potret kini dihitung dengan benar.
+- **OpenMotion: bingkai kamera mengikuti cerita.** Tiap segmen sekarang punya bingkai: `face` (wajah), `both` (tokoh
+  bersama benda yang dipegang, shot sedang), `object` (benda besar, wajah di luar gambar), atau `detail` (insert: benda
+  saja memenuhi frame). Kamera tidak lagi memaksa kepala dan benda kecil masuk satu close-up di frame potret. Saat
+  narasi berlama-lama pada benda, AI memotong dari `both` ke `object`/`detail` lalu kembali ke tokoh, tepat di awal
+  frasa narator. Untuk insert, kamera mencari sendiri sudut yang mengeluarkan kepala tokoh dari gambar;
+  `person.present()` mengulurkan lengan ke arah lensa supaya itu mungkin.
+- **OpenMotion: ukuran benda di tangan menyesuaikan.** `person.hold` mempertahankan ukuran asli benda dan hanya
+  membesarkan benda yang terlalu kecil untuk layar ponsel (di bawah sekitar 30 cm), paling banyak 1,6 kali. Benda
+  lebar yang dipegang rapat ke dada digeser sedikit di telapak supaya tidak menembus badan.
+- **OpenMotion: uji bingkai otomatis.** Adegan dikembalikan ke AI kalau benda yang jadi fokus keluar dari frame atau
+  terlalu kecil, kalau shot detail masih memuat kepala tokoh, kalau dua shot berurutan hampir sama (jump cut), atau
+  kalau kamera melompat di tengah shot.
+- **OpenMotion: benda di tangan selalu tegak.** `person.hold(benda, "L"|"R")` menaruh benda di tangan tokoh, sedikit
+  lebih besar dari aslinya supaya terbaca di layar ponsel, dan menjaganya tetap tegak apa pun posisi lengannya
+  (mangkuk selalu terbuka ke atas). Sebelumnya mangkuk yang disodorkan terlihat dari bawah.
+- **OpenMotion: label harus sempat dibaca.** Uji otomatis adegan sekarang mengukur berapa lama tiap teks `kit.label`
+  tampil utuh di frame, menghadap lensa, dan cukup besar. Teks butuh 1 detik ditambah 1 detik per 15 huruf; kalau
+  kurang, adegan dikembalikan ke AI untuk diperbaiki. Label yang berhitung (tiga teks atau lebih) dikecualikan, dan
+  papan yang hanya hiasan diberi `passing: true`.
 - **OpenMotion: efek suara dari video.** Video OpenMotion sekarang ikut diperiksa AI untuk dicari bunyinya seperti
   video Higgsfield, jadi panel Musik menampilkan **Cari bunyi video** dan **Periksa ulang semua video** untuknya.
   Sebelumnya adegan OpenMotion tidak punya bunyi sama sekali dan pilihan kepadatan tidak berpengaruh.

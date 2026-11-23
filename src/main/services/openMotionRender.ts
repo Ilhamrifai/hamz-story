@@ -5,7 +5,7 @@ import { rmSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import ffmpegStatic from 'ffmpeg-static'
-import { readOpenMotionSource, type OpenMotionModelData, type OpenMotionSource } from '@shared/openMotion'
+import { openMotionFramingProblem, openMotionReadProblem, readOpenMotionSource, type OpenMotionModelData, type OpenMotionSample, type OpenMotionSource, type OpenMotionTextPiece } from '@shared/openMotion'
 import { binPath } from '../paths'
 import { isolateRenderer } from '../isolatedRenderer'
 import { chooseVideoEncoder, cpuVideoEncoder, type VideoEncoder } from '../videoEncoder'
@@ -13,6 +13,8 @@ import { chooseVideoEncoder, cpuVideoEncoder, type VideoEncoder } from '../video
 /** Software WebGL can need many seconds for one frame; a real hang still has to end. */
 const FRAME_TIMEOUT_MS = 90_000
 const TOTAL_TIMEOUT_MS = 90 * 60_000
+/** How finely a scene is sampled to time its label texts: fine enough for a one second text, coarse enough to stay quick. */
+const READ_STEP_SEC = 0.25
 
 export interface OpenMotionRender {
   source: OpenMotionSource
@@ -89,7 +91,7 @@ export interface OpenMotionProbe {
  * than one flat colour, and change between two moments? A planner's source used to be saved unchecked, so a typo or
  * an empty stage only surfaced in the preview, and the user had to ask for the scene again by hand.
  */
-export async function probeOpenMotion(source: OpenMotionSource, duration: number, width: number, height: number, signal: AbortSignal, models: OpenMotionModelData[] = []): Promise<OpenMotionProbe> {
+export async function probeOpenMotion(source: OpenMotionSource, duration: number, width: number, height: number, signal: AbortSignal, models: OpenMotionModelData[] = [], cuts: number[] = []): Promise<OpenMotionProbe> {
   // A quarter-size stage is enough to see whether anything is drawn, and a software GPU answers quickly.
   const w = Math.round(width / 4), h = Math.round(height / 4)
   const { win, contents, open, privateSession, capture } = createStage(w, h)
@@ -102,6 +104,9 @@ export async function probeOpenMotion(source: OpenMotionSource, duration: number
     await within(contents.executeJavaScript(`document.body.style.zoom=${w / width};window.__openMotion.load(${JSON.stringify(source)}, ${width}, ${height}, ${duration}, ${JSON.stringify(models)})`), 60_000)
     const pictures: Buffer[] = []
     const frames: string[] = []
+    // A head's radius is reported as a share of the frame's width; this turns it into a share of the height. It was
+    // a fixed 1.8, right only for a landscape frame, and made a portrait head look three times taller than it is.
+    const tall = width / height
     const cut: string[] = []
     const backs: string[] = []
     let peopled = 0
@@ -110,7 +115,7 @@ export async function probeOpenMotion(source: OpenMotionSource, duration: number
       // A head that is in the picture but crosses its edge: someone standing half out of frame.
       const heads = index < 4 ? await within(contents.executeJavaScript('window.__openMotion.heads()') as Promise<{ x: number; y: number; r: number; f: number }[]>) : []
       // A head that fills much of the width belongs to a close shot, where the frame is meant to crop it.
-      if (heads.some((p) => p.r < 0.45 && Math.abs(p.x) - p.r < 0.98 && p.y - p.r * 1.8 < 0.98 && p.y + p.r * 1.8 > -1 && (Math.abs(p.x) + p.r > 1.03 || p.y + p.r * 1.8 > 1.03)))
+      if (heads.some((p) => p.r < 0.45 && Math.abs(p.x) - p.r < 0.98 && p.y - p.r * tall < 0.98 && p.y + p.r * tall > -1 && (Math.abs(p.x) + p.r > 1.03 || p.y + p.r * tall > 1.03)))
         cut.push((duration * share).toFixed(1))
       // Nobody in the picture shows a face: everyone is seen in profile or from behind.
       const shown = heads.filter((p) => Math.abs(p.x) < 1 && Math.abs(p.y) < 1)
@@ -144,11 +149,18 @@ export async function probeOpenMotion(source: OpenMotionSource, duration: number
     // The lens has to keep moving: it is sampled every second (quickly, without capturing a picture), and a
     // second in which it neither travels, turns nor zooms is a static shot. Scenes without a 3D camera are not judged.
     const still: string[] = []
-    let before: number[] | null = null
+    const sliced: string[] = []
+    let before: number[] | null = null, faced = 0
     for (let time = 0; time < duration - 0.05 && still.length < 6; time += 1) {
       await within(contents.executeJavaScript(`window.__openMotion.frame(${time})`))
       const lens = await within(contents.executeJavaScript('window.__openMotion.lens()') as Promise<number[] | null>)
       if (!lens) break
+      // The same pass looks for a face cut in half in any shot, close ones included: a head that is in the picture
+      // but off its middle and crossing an edge. A close shot of a bowl once showed half its holder's head all the
+      // way through, and the four sampled moments above let large heads pass.
+      const seen = (await within(contents.executeJavaScript('window.__openMotion.heads()') as Promise<{ x: number; y: number; r: number; f: number }[]>)).filter((p) => Math.abs(p.x) < 1 && Math.abs(p.y) < 1)
+      if (seen.length) faced++
+      if (seen.some((p) => (Math.abs(p.x) > 0.3 && Math.abs(p.x) + p.r > 1.12) || (Math.abs(p.y) > 0.3 && Math.abs(p.y) + p.r * tall > 1.12))) sliced.push(time.toFixed(1))
       if (before) {
         const moved = Math.hypot(lens[0] - before[0], lens[1] - before[1], lens[2] - before[2])
         const turned = Math.hypot(lens[3] - before[3], lens[4] - before[4], lens[5] - before[5])
@@ -158,6 +170,8 @@ export async function probeOpenMotion(source: OpenMotionSource, duration: number
     }
     if (still.length >= 2)
       return { problem: `the camera does not move at t = ${still.join(', ')} s (same position, direction and lens as a second earlier). Every beat needs a camera move for its whole length: call kit.shot(camera, t, start, end, type, target) for the beat that t falls in, with consecutive beats covering the whole duration`, message: 'Kamera diam di beberapa bagian.' }
+    if (sliced.length >= 2 && sliced.length * 4 >= faced)
+      return { problem: `a person's face is cut in half by the edge of the frame at t = ${sliced.join(', ')} s. For a hand or a thing held, pass that hand or thing itself (an Object3D on the person) to kit.shot with action_close_up_follow and leave distance out: it then frames the thing together with the holder's whole head. Otherwise move the lens back or aim it at the head so the face is wholly in the picture, or keep the person wholly out of it`, message: 'Wajah tokoh terpotong tepi frame.' }
     // With a camera that pans and dives, a head crosses the edge now and then; only one cut at most sampled moments is bad framing.
     if (cut.length >= 3)
       return { problem: `a person's head is cut by the edge of the frame at t = ${cut.join(', ')} s: move the camera back or aim it so every person in the shot has their whole head inside the picture with a little room around it, or move them fully out of frame`, message: 'Kepala tokoh terpotong tepi frame.' }
@@ -166,6 +180,16 @@ export async function probeOpenMotion(source: OpenMotionSource, duration: number
       return { problem: `every person in the picture is seen in profile or from behind at t = ${backs.join(', ')} s. A kit person faces +z until its group.rotation.y is set, and kit.shot with a point as its target looks from the +z side: turn the people toward the lens side or toward each other (do not rotate anyone by Math.PI away from the lens), and pass a person's head or hand to kit.shot so the lens stands in front of them`, message: 'Tokoh terlihat dari belakang.' }
     if (differ(pictures[1], pictures[4]) > 2.5)
       return { problem: 'render(t) at the same t gave a different picture the second time: state accumulates between calls instead of being computed from t (reset every transform, material and visibility from t)', message: 'Gambar di waktu yang sama berubah saat diulang.' }
+    // Every label text has to stay long enough to be read. Measured last and without capturing pictures; a GPU too
+    // slow to draw the whole scene in time skips the check, since a scene that runs must not be thrown away for it.
+    let survey: { texts: OpenMotionTextPiece[]; samples: OpenMotionSample[] } = { texts: [], samples: [] }
+    try { survey = await within(contents.executeJavaScript(`window.__openMotion.read(${READ_STEP_SEC})`) as Promise<typeof survey>, 90_000) } catch { /* Not measured. */ }
+    // The same pass shows how each shot frames what it films: the thing in focus in the picture and large enough,
+    // an insert that kept the holder's head out, no jump cut and no leap of the lens inside a beat.
+    const framing = openMotionFramingProblem(survey.samples, cuts, READ_STEP_SEC)
+    if (framing.problem) return framing
+    const unread = openMotionReadProblem(survey.texts, READ_STEP_SEC)
+    if (unread) return { problem: unread, message: 'Teks label tampil terlalu singkat untuk dibaca.' }
     return { problem: '', message: '', frames }
   } catch (error) {
     if (signal.aborted) throw new Error('Penyusunan adegan dibatalkan.')

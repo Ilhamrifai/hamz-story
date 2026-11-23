@@ -47,6 +47,49 @@ tanah supaya set tidak terlihat di belakangnya) dengan potongan datar bermateria
 dihitung dari `t`. Gerak `explainer_insert` di `kit.shot` tidak memakai kerucut wajah, pencarian sudut bebas, atau
 sapuan masuk: diagram dibaca, jadi lensa tidak berayun.
 
+Bunyi ditulis bersama adegan: jawaban model memuat `sounds` (skema dan aturan `CODE_SOUND_RULES` yang sama dengan
+Motion graphics, ditambah `OPEN_MOTION_SOUND_RULES` dan satu kalimat kepadatan dari `editor.motionSound.density`).
+Daftarnya disimpan di draf (`OpenMotionDraft.sounds`), ikut tersimpan saat sumber diedit tangan, dan saat render
+menjadi `meta.motionSounds` video, jadi pratinjau dan ekspor memakainya lewat `allSoundEffects` seperti bunyi lain.
+Draf lama tanpa `sounds` menghasilkan video tanpa `motionSounds`, yang lalu ditawarkan **Cari bunyi video** (AI melihat
+videonya). **Periksa ulang semua video** tetap mengganti bunyi rencana dengan hasil melihat video.
+
+Waktu baca label diukur di `probeOpenMotion`: `window.__openMotion.read(0.25)` menggambar seluruh adegan tiap 0,25
+detik tanpa mengambil gambar, lalu untuk tiap teks `kit.label` (terdaftar di `kitLabels`) melaporkan berapa lama ia
+terlihat dan rentang terpanjang ia utuh di frame, menghadap lensa (lebih dari sekitar 70 derajat dari samping), dan
+setinggi minimal 2% frame. `openMotionReadProblem` (di `shared/openMotion.ts`) menolak teks yang rentangnya kurang dari
+1 detik + huruf/15 (maksimal 4 detik). Label dengan tiga teks atau lebih dianggap penghitung dan dilewati; `passing:
+true` untuk papan hiasan. Benda yang menutupi label tidak diperiksa. GPU yang terlalu lambat (lebih dari 90 detik)
+melewati uji ini. Uji ini langsung menemukan label yang terpotong di tepi frame potret saat lensa `explainer_insert`
+mendekat, jadi aturan ukuran sisipan penjelas sekarang dihitung dari jarak lensa (sepertiga jarak untuk lebarnya).
+
+Benda yang dipegang: `person.hold` memasang benda pada grup penyangga di tangan dan mendaftarkan penegaknya di
+`kitHolds`; runner menjalankannya di `Scene.onBeforeRender`, setelah semua pose dan putaran frame itu selesai, jadi
+urutan panggilan di kode adegan tidak berpengaruh. Alat yang harus ikut berayun (cangkul, sendok) tetap ditambahkan ke
+`handL`/`handR`. Untuk target di tangan tokoh, `action_close_up_follow` membidik titik tengah tangan dan kepala lalu
+mundur secukupnya supaya keduanya utuh; lebarnya dihitung dari jarak tangan ke kepala melintang gambar, jadi lengan
+yang dibawa ke depan dada membuat lensa bisa lebih dekat. Di frame potret hasilnya tetap shot sedang, bukan detail:
+kepala tokoh kit selebar 0,84 m dan harus utuh. Detail benda ditunjukkan lewat sisipan penjelas.
+
+Bingkai per segmen (`framing` di beats, `frame` di opsi `kit.shot`): `face`, `both`, `object`, `detail`. Hanya berlaku
+untuk `action_close_up_follow` dengan target milik seorang tokoh. `both` adalah shot sedang yang dihitung dari celah
+tangan ke kepala. `object` dan `detail` adalah insert: lensa berdiri di arah yang tegak lurus garis benda ke kepala
+(arah itu menaruh kepala paling jauh dari tengah gambar), cukup dekat supaya benda mengisi 55% (`object`) atau 80%
+lalu 62% (`detail`) lebar frame. Kepala kit hampir satu meter lebarnya, jadi ia jarang bisa keluar sepenuhnya; dagu di
+tepi atas masih diterima (sampai 40% setengah tinggi frame untuk `object`, 25% untuk `detail`). Kalau lebih dari itu,
+`kit.shot` jatuh ke `both` dan mencatatnya di `kitShot.focus` (`asked` berbeda dari `used`). Insert berdiri tepat di
+titik yang diukur, tidak lewat pencarian jalan memutar. `kit.shot` menegakkan benda yang dipegang dan memperbarui
+matriks target lebih dulu, karena lensa ditaruh dari posisi benda di frame ini; matriks sisa frame sebelumnya membuat
+t yang sama menghasilkan dua gambar.
+
+Uji bingkai (`openMotionFramingProblem`, dari sampel `read(0.25)` yang sama dengan uji waktu baca): insert yang jatuh
+ke `both` selama 1 detik, target close shot di luar frame 0,75 detik, benda fokus `object`/`detail` lebih kecil dari
+18%/28% frame selama 1 detik, dua potongan atau lebih yang gambarnya hampir sama sebelum dan sesudah (lensa bergeser
+kurang dari 0,5 m dan 0,1 rad), dan dua lompatan lensa atau lebih di tengah segmen (lebih dari 2,5 m atau 0,6 rad
+dalam 0,25 detik). Awal segmen dari rencana dikirim ke `probeOpenMotion` sebagai `cuts`; 0,35 detik sesudah tiap
+potongan (sapuan masuk) tidak dinilai. Konsistensi tangan dan benda tidak diuji terpisah: benda `person.hold` adalah
+anak dari telapak, jadi tidak bisa lepas.
+
 Potongan gambar diikat ke suara: `openMotionCutTimes` (di `shared/openMotion.ts`) mengambil saat narator memulai
 frasa baru dari waktu kata (atau membaginya menurut jumlah kata kalau waktunya belum ada), mengirimkannya ke model
 sebagai `cutTimes`, dan `openMotionBeatsProblem` menolak segmen yang mulai lebih dari 0,4 detik dari salah satunya
