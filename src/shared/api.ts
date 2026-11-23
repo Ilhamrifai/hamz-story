@@ -6,7 +6,7 @@ import type { GeoIdea } from './geo'
 import type { IdeaRequest, IdeaSuggestion } from './ideas'
 import type { MusicMood } from './musicMoods'
 import type { MotionDraft } from './motionScene'
-import type { OpenMotionDraft, OpenMotionSource } from './openMotion'
+import type { OpenMotionDraft, OpenMotionModel, OpenMotionModelData, OpenMotionSource } from './openMotion'
 import type { AnimationIdeaOptions } from './animationIdeas'
 import type { CartoonDraft, CartoonRoster, CartoonShotCamera } from './cartoon'
 import type { Critique } from './critic'
@@ -85,6 +85,13 @@ export interface StudioApi {
     plan(clipId: string, direction: string): Promise<OpenMotionDraft>
     save(clipId: string, source: OpenMotionSource, expectedRevision: string, expectedSourceRevision: string): Promise<OpenMotionDraft>
     render(clipId: string): Promise<Job>
+    /** The project's imported 3D models (.glb), by the name scene code uses. */
+    models(projectId: string): Promise<OpenMotionModel[]>
+    /** Opens a file picker and copies the .glb into the project; returns the list either way. */
+    pickModel(projectId: string): Promise<OpenMotionModel[]>
+    removeModel(projectId: string, name: string): Promise<OpenMotionModel[]>
+    /** The models' bytes, for the sandboxed preview to load. */
+    modelData(projectId: string): Promise<OpenMotionModelData[]>
   }
   affiliate: {
     pickPhotos(): Promise<PickedProductPhoto[]>

@@ -344,18 +344,28 @@ const ANALYZED_PROVIDERS = new Set(['higgsfield', 'gflow', 'local'])
 
 /** Footage has no plan to read, so its cues come from looking at it. An empty list means looked at, nothing to sound. */
 export function videoNeedsSounds(asset: Asset): boolean {
-  return asset.kind === 'video' && asset.provider !== null && ANALYZED_PROVIDERS.has(asset.provider) && asset.meta.motionSounds === undefined
+  return looksForSounds(asset) && asset.meta.motionSounds === undefined
 }
 
 /**
- * Footage on the timeline whether or not it was looked at, for a recheck after new library folders. A video playing its own
- * soundtrack is left out: looking again would only add synthesized sounds on top of it.
+ * An OpenMotion render is looked at like footage: its scene is free code with no sound plan to read, so without this
+ * the film had no sounds and the panel offered no way to ask for them.
+ */
+function looksForSounds(asset: Asset): boolean {
+  return asset.kind === 'video' && asset.provider !== null && (ANALYZED_PROVIDERS.has(asset.provider) || asset.meta.openMotion === true)
+}
+
+/**
+ * Every video on the timeline whether or not it was looked at, for a recheck after a new density or new library folders.
+ * Planned animations are included so the panel works the same in every format (only Clipper has its own sounds): a recheck
+ * replaces their planned cues with what is seen in the render. A video playing its own soundtrack is left out: looking
+ * again would only add synthesized sounds on top of it.
  */
 export function footageToRecheck(clips: Clip[], assets: Record<string, Asset>): Asset[] {
   const own = new Set(Object.values(assets).flatMap((a) => (a.meta.ownAudioOf ? [a.meta.ownAudioOf] : [])))
   const found = new Map<string, Asset>()
   for (const clip of clips) for (const { asset } of playedVideos(clip, assets)) {
-    if (asset.kind === 'video' && asset.provider !== null && ANALYZED_PROVIDERS.has(asset.provider) && !own.has(asset.localPath)) found.set(asset.id, asset)
+    if (asset.kind === 'video' && !own.has(asset.localPath)) found.set(asset.id, asset)
   }
   return [...found.values()]
 }

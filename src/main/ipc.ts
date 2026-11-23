@@ -117,6 +117,7 @@ import { generateAnimation, recommendAnimationIdeas, planAnimationScene, getAnim
 import { importProductPhotos, rememberProductPhotos, validateProductPhotoIds } from './affiliatePhotos'
 import { analyzeReferenceVideo, applyReferenceShots, cancelReferenceAnalysis, importReferenceVideo, saveReferenceGuide } from './videoReference'
 import { generateOpenMotion, getOpenMotionDraft, planOpenMotion, saveOpenMotionDraft } from './openMotion'
+import { importOpenMotionModel, listOpenMotionModels, openMotionModelData, removeOpenMotionModel } from './openMotionModels'
 
 
 type Handler = (...args: any[]) => unknown
@@ -325,6 +326,14 @@ export function registerIpc(): void {
   handle('openMotion:plan', planOpenMotion)
   handle('openMotion:save', saveOpenMotionDraft)
   handle('openMotion:render', generateOpenMotion)
+  handle('openMotion:models', listOpenMotionModels)
+  handle('openMotion:modelData', openMotionModelData)
+  handle('openMotion:removeModel', removeOpenMotionModel)
+  handle('openMotion:pickModel', async (projectId: string) => {
+    getProject(projectId)
+    const result = await dialog.showOpenDialog(BrowserWindow.getFocusedWindow()!, { title: 'Pilih model 3D', filters: [{ name: 'Model glTF Binary', extensions: ['glb'] }], properties: ['openFile'] })
+    return result.canceled || !result.filePaths[0] ? listOpenMotionModels(projectId) : importOpenMotionModel(projectId, result.filePaths[0])
+  })
   handle('story:cartoonPlan', (clipId: string, direction: string, shotId?: string | null) => planCartoon(clipId, direction, shotId ?? null))
   handle('story:editCartoon', (clipId: string, shotId: string | null, instruction: string) => editCartoon(clipId, shotId ?? null, instruction))
   handle('story:undoCartoonEdit', (clipId: string, shotId: string | null) => undoCartoonEdit(clipId, shotId ?? null))

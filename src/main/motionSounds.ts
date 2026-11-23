@@ -93,7 +93,8 @@ export async function prepareMotionSounds(projectId: string): Promise<void> {
     if (asset.kind !== 'video') continue
     let cues = asset.meta.motionSounds
     // An empty list is checked again: cut-out renders were once stored that way, before their scenes could be scored.
-    if (asset.provider === 'animation' && !cues?.length) {
+    // An OpenMotion scene has no plan to read; storing an empty list here would mark it as already looked at.
+    if (asset.provider === 'animation' && !asset.meta.openMotion && !cues?.length) {
       const animation = asset.meta.animation as { codePath?: unknown } | undefined
       const found = typeof animation?.codePath === 'string' ? cuesFromSpecification(assetAbsPath(projectId, animation.codePath)) : []
       if (!cues || found.length) {

@@ -22,6 +22,8 @@ const MAX_EVEN_FRAMES = 24
 const MAX_PEAK_FRAMES = 6
 /** A peak frame this close to an even one shows nothing the model has not already seen. */
 const SAME_FRAME_SEC = 0.12
+/** A seek this close to the end can land after the last frame, and FFmpeg then returns no picture. */
+const LAST_FRAME_SEC = 0.1
 const ANALYSIS_TIMEOUT_MS = 5 * 60 * 1000
 
 function ffmpegBytes(args: string[], signal: AbortSignal): Promise<Buffer> {
@@ -50,10 +52,12 @@ export async function motionEnergy(path: string, signal: AbortSignal): Promise<n
 /** Even coverage so slow events are seen, plus the strongest peaks so a blink-long one is not missed between samples. */
 function frameTimes(duration: number, peaks: { at: number; strength: number }[]): number[] {
   const step = Math.max(FRAME_STEP_SEC, duration / MAX_EVEN_FRAMES)
-  const times: number[] = []
-  for (let t = 0; t < duration; t += step) times.push(t)
+  // Counted, not summed: adding the step up drifted just under the duration on a long clip and asked for one more frame
+  // at the very end, where there is none, and that empty picture failed the whole video.
+  const last = duration - LAST_FRAME_SEC
+  const times = Array.from({ length: Math.ceil(duration / step - 1e-6) }, (_, i) => i * step).filter((t) => t <= last)
   const strongest = [...peaks].sort((a, b) => b.strength - a.strength).slice(0, MAX_PEAK_FRAMES)
-  for (const { at } of strongest) if (times.every((t) => Math.abs(t - at) > SAME_FRAME_SEC)) times.push(at)
+  for (const { at } of strongest) if (at <= last && times.every((t) => Math.abs(t - at) > SAME_FRAME_SEC)) times.push(at)
   return times.sort((a, b) => a - b)
 }
 
@@ -70,7 +74,8 @@ async function lookForSounds(asset: Asset, signal: AbortSignal): Promise<MotionS
   const peaks = findMotionPeaks(energy)
   const images: VisionImage[] = []
   // One at a time: this can run beside a video render, and a few sequential seeks take well under a second each.
-  for (const at of frameTimes(duration, peaks)) images.push(await frameAt(path, at, signal))
+  // A stored duration can be a little longer than the picture; a seek with no frame is skipped, not sent.
+  for (const at of frameTimes(duration, peaks)) { const image = await frameAt(path, at, signal); if (image.data) images.push(image) }
   const extra = installedExtraKinds()
   const density = soundDensityOf(getProject(asset.projectId).editor?.motionSound?.density)
   const answer = await generateJson<{ sounds?: unknown }>({

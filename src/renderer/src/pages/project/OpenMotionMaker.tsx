@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
-import { Box, Film, Pause, Play, Sparkles, Square } from 'lucide-react'
-import { readOpenMotionSource, type OpenMotionDraft, type OpenMotionSource } from '@shared/openMotion'
+import { Box, Film, Pause, Play, Sparkles, Square, Trash2, Upload } from 'lucide-react'
+import { OPEN_MOTION_MAX_MODELS, readOpenMotionSource, type OpenMotionDraft, type OpenMotionModel, type OpenMotionModelData, type OpenMotionSource } from '@shared/openMotion'
 import type { AspectRatio, Clip } from '@shared/types'
 import { Button, Chip, Field, Modal, Progress, inputCls } from '../../components/ui'
 import { errorText } from '../../lib/format'
@@ -20,7 +20,7 @@ export function OpenMotionOptions({ disabled, onReferenceBusy }: { disabled: boo
   </section>
 }
 
-function OpenMotionPreview({ draft, aspect, onReady }: { draft: OpenMotionDraft; aspect: AspectRatio; onReady: (ready: boolean) => void }) {
+function OpenMotionPreview({ draft, aspect, models, onReady }: { draft: OpenMotionDraft; aspect: AspectRatio; models: OpenMotionModelData[]; onReady: (ready: boolean) => void }) {
   const frame = useRef<HTMLIFrameElement>(null), host = useRef<HTMLDivElement>(null)
   const [scale, setScale] = useState(0.25), [time, setTime] = useState(0), [playing, setPlaying] = useState(false)
   const [ready, setReady] = useState(false), [error, setError] = useState<string | null>(null)
@@ -34,7 +34,7 @@ function OpenMotionPreview({ draft, aspect, onReady }: { draft: OpenMotionDraft;
     if (pending.current) { if (action === 'seek') queuedSeek.current = at; return }
     pending.current = true
     const next = ++request.current
-    frame.current.contentWindow.postMessage({ type: 'openmotion', channel: channel.current, request: next, action, source: draft, width, height, duration: draft.duration, time: at }, '*')
+    frame.current.contentWindow.postMessage({ type: 'openmotion', channel: channel.current, request: next, action, source: draft, width, height, duration: draft.duration, time: at, ...(action === 'load' ? { models } : {}) }, '*')
     currentTime.current = at
     timer.current = setTimeout(() => {
       pending.current = false; setPlaying(false); setReady(false); onReady(false)
@@ -66,7 +66,7 @@ function OpenMotionPreview({ draft, aspect, onReady }: { draft: OpenMotionDraft;
     if (frame.current) frame.current.src = `${source}?revision=${encodeURIComponent(crypto.randomUUID())}`
     timer.current = setTimeout(() => { setError('Mesin pratinjau belum terbuka. Tutup panel dan coba lagi.'); onReady(false) }, 12000)
     return () => { window.removeEventListener('message', receive); if (timer.current) clearTimeout(timer.current); onReady(false) }
-  }, [draft, width, height])
+  }, [draft, width, height, models])
   useEffect(() => {
     if (!playing || !ready) return
     const started = performance.now() - time * 1000
@@ -95,6 +95,8 @@ function OpenMotionMaker({ clip, onClose }: { clip: Clip; onClose: () => void })
   const [draft, setDraft] = useState<OpenMotionDraft | null>(null), [direction, setDirection] = useState('')
   const [busy, setBusy] = useState(false), [error, setError] = useState<string | null>(null), [ready, setReady] = useState(false)
   const [editing, setEditing] = useState(false), [source, setSource] = useState<OpenMotionSource | null>(null)
+  // The user's own 3D models: the list for the panel, the bytes for the sandboxed preview (null until they are read).
+  const [models, setModels] = useState<OpenMotionModel[]>([]), [modelData, setModelData] = useState<OpenMotionModelData[] | null>(null)
   const job = jobFor(jobs, 'video', { clipId: clip.id }), running = isRunning(job)
   const elapsed = useElapsed(busy || running), progress = useVisualsProgress(project?.id, busy, 'openMotionPlan')
   const changed = !!draft && !!source && ['title', 'guide', 'html', 'css', 'code'].some((key) => draft[key as keyof OpenMotionSource] !== source[key as keyof OpenMotionSource])
@@ -104,6 +106,24 @@ function OpenMotionMaker({ clip, onClose }: { clip: Clip; onClose: () => void })
     void window.api.openMotion.draft(clip.id).then((value) => { if (live) { setDraft(value); setSource(value); setDirection(value?.direction ?? '') } }).catch((e) => { if (live) setError(errorText(e)) })
     return () => { live = false }
   }, [clip.id])
+  useEffect(() => {
+    let live = true
+    if (!project) return
+    void Promise.all([window.api.openMotion.models(project.id), window.api.openMotion.modelData(project.id)])
+      .then(([list, data]) => { if (live) { setModels(list); setModelData(data) } }).catch((e) => { if (live) { setModelData([]); setError(errorText(e)) } })
+    return () => { live = false }
+  }, [project?.id])
+  // A model added or removed changes what a scene may call, so the draft is read again (it comes back marked stale).
+  const changeModels = async (change: () => Promise<OpenMotionModel[]>): Promise<void> => {
+    if (blocked || !project) return
+    setBusy(true); setError(null)
+    try {
+      setModels(await change())
+      setModelData(await window.api.openMotion.modelData(project.id))
+      const value = await window.api.openMotion.draft(clip.id)
+      setDraft(value); setSource(value)
+    } catch (e) { setError(errorText(e)) } finally { setBusy(false) }
+  }
   const flush = async (): Promise<void> => {
     await useProject.getState().flush()
     if (useProject.getState().saveState === 'error') throw new Error('Perubahan belum tersimpan. Simpan proyek dulu.')
@@ -131,10 +151,19 @@ function OpenMotionMaker({ clip, onClose }: { clip: Clip; onClose: () => void })
     <div className="scroll-thin flex min-h-0 flex-col gap-3 overflow-y-auto pr-1">
       <p className="rounded-lg bg-sand p-3 text-sm leading-relaxed">{clip.narration || 'Tulis narasi di langkah Naskah dulu.'}</p>
       <Field label="Arahan rekonstruksi (opsional)"><textarea aria-label="Arahan OpenMotion" value={direction} maxLength={2000} rows={2} disabled={blocked} onChange={(e) => setDirection(e.target.value)} className={`${inputCls} py-2`} placeholder="Contoh: pertahankan kamera mengorbit dan gaya diorama; ganti isi adegan sesuai narasi saya." /></Field>
+      <div aria-label="Model 3D OpenMotion" className="flex flex-col gap-2 rounded-lg border border-line p-3 text-xs">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="font-semibold">Model 3D kamu</span>
+          {models.map((m) => <span key={m.name} className="inline-flex items-center gap-1 rounded-full bg-sand px-2 py-1 font-mono">{m.name}
+            <button type="button" aria-label={`Hapus model ${m.name}`} disabled={blocked} className="text-muted hover:text-bad-ink disabled:opacity-50" onClick={() => void changeModels(() => window.api.openMotion.removeModel(project.id, m.name))}><Trash2 className="size-3.5" /></button></span>)}
+          <Button size="sm" icon={<Upload className="size-4" />} disabled={blocked || models.length >= OPEN_MOTION_MAX_MODELS} onClick={() => void changeModels(() => window.api.openMotion.pickModel(project.id))}>Tambah model .glb</Button>
+        </div>
+        <p className="text-muted">{models.length ? 'AI memakai model ini kalau cocok dengan ceritanya. Setelah menambah atau menghapus model, susun ulang adegannya.' : `Opsional: masukkan model buatanmu (.glb dari Blender, tanpa kompresi Draco, maksimal ${OPEN_MOTION_MAX_MODELS} file). Beri nama file sesuai isinya, misalnya gerobak.glb, supaya AI tahu kapan memakainya.`}</p>
+      </div>
       {error && <p role="alert" className="break-words text-sm text-bad-ink">{error}</p>}
       {draft?.stale && <p role="alert" className="text-xs text-sun-ink">Narasi, waktu suara, atau referensi berubah. Susun ulang sebelum merender.</p>}
       {draft && <>
-        <OpenMotionPreview draft={draft} aspect={project.aspectRatio} onReady={setReady} />
+        {modelData && <OpenMotionPreview draft={draft} aspect={project.aspectRatio} models={modelData} onReady={setReady} />}
         <details className="rounded-lg border border-line p-3 text-xs"><summary className="cursor-pointer font-semibold">Panduan gerak · {draft.title}</summary><p className="mt-2 whitespace-pre-wrap leading-relaxed">{draft.guide}</p></details>
         <Button size="sm" className="self-start" onClick={() => setEditing(!editing)}>{editing ? 'Tutup sumber adegan' : 'Edit sumber adegan'}</Button>
         {editing && source && <fieldset disabled={blocked || draft.stale} className="flex min-w-0 flex-col gap-3">{(['html', 'css', 'code', 'guide'] as const).map((key) => <Field key={key} label={{ html: 'HTML', css: 'CSS', code: 'JavaScript / Three.js', guide: 'Panduan gerak' }[key]}><textarea aria-label={`Sumber OpenMotion ${key}`} value={source[key]} rows={key === 'code' ? 10 : 4} maxLength={key === 'code' ? 100000 : key === 'guide' ? 16000 : 40000} spellCheck={false} className={`${inputCls} min-w-0 py-2 font-mono text-xs`} onChange={(e) => setSource({ ...source, [key]: e.target.value })} /></Field>)}

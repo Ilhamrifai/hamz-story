@@ -1,11 +1,11 @@
-import { BrowserWindow, session } from 'electron'
+import { BrowserWindow, screen, session, type NativeImage } from 'electron'
 import { randomUUID } from 'node:crypto'
 import { spawn } from 'node:child_process'
 import { rmSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import ffmpegStatic from 'ffmpeg-static'
-import { readOpenMotionSource, type OpenMotionSource } from '@shared/openMotion'
+import { readOpenMotionSource, type OpenMotionModelData, type OpenMotionSource } from '@shared/openMotion'
 import { binPath } from '../paths'
 import { isolateRenderer } from '../isolatedRenderer'
 import { chooseVideoEncoder, cpuVideoEncoder, type VideoEncoder } from '../videoEncoder'
@@ -16,6 +16,8 @@ const TOTAL_TIMEOUT_MS = 90 * 60_000
 
 export interface OpenMotionRender {
   source: OpenMotionSource
+  /** The project's imported 3D models, loaded before the scene is built. */
+  models?: OpenMotionModelData[]
   duration: number
   width: number
   height: number
@@ -33,6 +35,150 @@ function rendererBase(): { base: string; open: (win: BrowserWindow) => Promise<v
   return { base: `${pathToFileURL(folder).href}/`, open: (win) => win.loadFile(join(folder, 'openmotion.html')) }
 }
 
+/** A hidden window that can reach nothing but the renderer's own files: no network, downloads, permissions or app IPC. */
+function createStage(width: number, height: number): { win: BrowserWindow; contents: Electron.WebContents; open: (win: BrowserWindow) => Promise<void>; privateSession: Electron.Session; capture: () => Promise<NativeImage> } {
+  const { base, open: load } = rendererBase()
+  // On a display scaled to 125% or 150% a window of 1080 by 1920 points is 1350 by 2400 pixels, and every captured
+  // frame came back the wrong size ("Frame OpenMotion tidak sesuai ukuran output"). The window is made smaller by the
+  // display's factor and the page zoomed out by the same factor, so one CSS pixel of the scene is one captured pixel.
+  const factor = screen.getPrimaryDisplay().scaleFactor || 1
+  const points = { width: Math.ceil(width / factor), height: Math.ceil(height / factor) }
+  const privateSession = session.fromPartition(`openmotion-${randomUUID()}`, { cache: false })
+  privateSession.setPermissionRequestHandler((_wc, _permission, reply) => reply(false))
+  privateSession.setPermissionCheckHandler(() => false)
+  privateSession.on('will-download', (event) => event.preventDefault())
+  privateSession.webRequest.onBeforeRequest({ urls: ['<all_urls>'] }, (details, reply) => {
+    reply({ cancel: !(details.url.startsWith(base) || details.url.startsWith('data:') || details.url.startsWith('blob:')) })
+  })
+  const win = new BrowserWindow({ show: false, ...points, useContentSize: true, frame: false, webPreferences: {
+    session: privateSession, sandbox: true, contextIsolation: true, nodeIntegration: false,
+    webSecurity: true, webviewTag: false, backgroundThrottling: false, devTools: false
+  } })
+  // Windows clamps initial bounds to the monitor; a second explicit resize preserves portrait pixels below it.
+  win.setContentSize(points.width, points.height)
+  const contents = win.webContents
+  const open = async (target: BrowserWindow): Promise<void> => { await load(target); contents.setZoomFactor(1 / factor) }
+  const capture = async (): Promise<NativeImage> => {
+    const image = await contents.capturePage({ x: 0, y: 0, ...points }, { stayHidden: true, stayAwake: true })
+    const size = image.getSize()
+    if (size.width === width && size.height === height) return image
+    // A factor such as 1.75 does not divide the output evenly; a pixel or two of rounding is resampled away, and
+    // anything larger means the window was clamped and part of the picture is missing.
+    if (image.isEmpty() || Math.abs(size.width - width) > 3 || Math.abs(size.height - height) > 3) throw new Error('Frame OpenMotion tidak sesuai ukuran output.')
+    return image.resize({ width, height, quality: 'best' })
+  }
+  isolateRenderer(contents)
+  contents.setWindowOpenHandler(() => ({ action: 'deny' }))
+  contents.on('will-navigate', (event) => event.preventDefault())
+  contents.on('will-redirect', (event) => event.preventDefault())
+  contents.on('will-attach-webview', (event) => event.preventDefault())
+  return { win, contents, open, privateSession, capture }
+}
+
+export interface OpenMotionProbe {
+  /** What is wrong, in English for the planner; empty when the scene runs, shows a picture and moves. */
+  problem: string
+  /** The same, in Indonesian for the user. */
+  message: string
+  /** Two frames of a scene that passed (JPEG, base64, at 30% and 65% of its length), for a model to look at. */
+  frames?: string[]
+}
+
+/**
+ * Runs a freshly written scene before anyone sees it: does it load, draw at several times without throwing, show more
+ * than one flat colour, and change between two moments? A planner's source used to be saved unchecked, so a typo or
+ * an empty stage only surfaced in the preview, and the user had to ask for the scene again by hand.
+ */
+export async function probeOpenMotion(source: OpenMotionSource, duration: number, width: number, height: number, signal: AbortSignal, models: OpenMotionModelData[] = []): Promise<OpenMotionProbe> {
+  // A quarter-size stage is enough to see whether anything is drawn, and a software GPU answers quickly.
+  const w = Math.round(width / 4), h = Math.round(height / 4)
+  const { win, contents, open, privateSession, capture } = createStage(w, h)
+  const destroy = (): void => { if (!win.isDestroyed()) win.destroy() }
+  signal.addEventListener('abort', destroy, { once: true })
+  const within = <T>(task: Promise<T>, ms = 30_000): Promise<T> => Promise.race([task, new Promise<never>((_r, reject) => setTimeout(() => reject(new Error('timed out: a frame took longer than 30 seconds')), ms))])
+  try {
+    await within(open(win))
+    // The scene is written for the full size; the stage is scaled down around it so its own pixel maths still holds.
+    await within(contents.executeJavaScript(`document.body.style.zoom=${w / width};window.__openMotion.load(${JSON.stringify(source)}, ${width}, ${height}, ${duration}, ${JSON.stringify(models)})`), 60_000)
+    const pictures: Buffer[] = []
+    const frames: string[] = []
+    const cut: string[] = []
+    const backs: string[] = []
+    let peopled = 0
+    for (const [index, share] of [0, 0.3, 0.65, 0.98, 0.3].entries()) {
+      await within(contents.executeJavaScript(`window.__openMotion.frame(${duration * share})`))
+      // A head that is in the picture but crosses its edge: someone standing half out of frame.
+      const heads = index < 4 ? await within(contents.executeJavaScript('window.__openMotion.heads()') as Promise<{ x: number; y: number; r: number; f: number }[]>) : []
+      // A head that fills much of the width belongs to a close shot, where the frame is meant to crop it.
+      if (heads.some((p) => p.r < 0.45 && Math.abs(p.x) - p.r < 0.98 && p.y - p.r * 1.8 < 0.98 && p.y + p.r * 1.8 > -1 && (Math.abs(p.x) + p.r > 1.03 || p.y + p.r * 1.8 > 1.03)))
+        cut.push((duration * share).toFixed(1))
+      // Nobody in the picture shows a face: everyone is seen in profile or from behind.
+      const shown = heads.filter((p) => Math.abs(p.x) < 1 && Math.abs(p.y) < 1)
+      if (shown.length) peopled++
+      if (shown.length && shown.every((p) => p.f < 0.2)) backs.push((duration * share).toFixed(1))
+      const image = await within(capture())
+      if (index === 1 || index === 2) frames.push(image.toJPEG(80).toString('base64'))
+      pictures.push(image.resize({ width: 48, height: Math.max(8, Math.round((48 * h) / w)) }).toBitmap())
+    }
+    const spread = (bytes: Buffer): number => {
+      let low = 255, high = 0
+      for (let i = 0; i < bytes.length; i += 4) { const v = (bytes[i] + bytes[i + 1] + bytes[i + 2]) / 3; if (v < low) low = v; if (v > high) high = v }
+      return high - low
+    }
+    const differ = (a: Buffer, b: Buffer): number => { let sum = 0; for (let i = 0; i < Math.min(a.length, b.length); i++) sum += Math.abs(a[i] - b[i]); return sum / Math.max(1, Math.min(a.length, b.length)) }
+    if (pictures.slice(0, 4).filter((p) => spread(p) < 12).length >= 3)
+      return { problem: 'the picture is one flat colour at most sampled times: nothing visible is drawn (check that the renderer canvas is appended to root, the camera looks at the scene, lights exist and objects are in view)', message: 'Gambarnya kosong (satu warna rata).' }
+    if (Math.max(differ(pictures[0], pictures[1]), differ(pictures[1], pictures[2]), differ(pictures[2], pictures[3])) < 0.6)
+      return { problem: 'nothing changes between t=0, 30%, 65% and 98% of the duration: render(t) does not animate from t', message: 'Tidak ada yang bergerak sepanjang adegan.' }
+    // Near-black with no colour in it: an outline shell or an unlit mesh that has swallowed part of the picture. A
+    // night sky is dark blue, so it does not count. One real scene showed a cart and a bowl as black slabs over half
+    // the frame and passed every other test.
+    const inked = (bytes: Buffer): number => {
+      let dark = 0
+      for (let i = 0; i < bytes.length; i += 4) if (Math.max(bytes[i], bytes[i + 1], bytes[i + 2]) < 44) dark++
+      return dark / (bytes.length / 4)
+    }
+    const slabs = pictures.slice(0, 4).map(inked)
+    if (slabs.filter((share) => share > 0.3).length >= 2)
+      return { problem: `a flat black area covers ${Math.round(Math.max(...slabs) * 100)}% of the picture at several times: a mesh is drawn black (an outline on an open or very large shape, a material without light, or a huge dark object in front of the lens). Remove kit.outline from open, flat or large shapes and give every material a colour that the lights can show`, message: 'Sebagian besar gambar tertutup bidang hitam.' }
+    // The lens has to keep moving: it is sampled every second (quickly, without capturing a picture), and a
+    // second in which it neither travels, turns nor zooms is a static shot. Scenes without a 3D camera are not judged.
+    const still: string[] = []
+    let before: number[] | null = null
+    for (let time = 0; time < duration - 0.05 && still.length < 6; time += 1) {
+      await within(contents.executeJavaScript(`window.__openMotion.frame(${time})`))
+      const lens = await within(contents.executeJavaScript('window.__openMotion.lens()') as Promise<number[] | null>)
+      if (!lens) break
+      if (before) {
+        const moved = Math.hypot(lens[0] - before[0], lens[1] - before[1], lens[2] - before[2])
+        const turned = Math.hypot(lens[3] - before[3], lens[4] - before[4], lens[5] - before[5])
+        if (moved < 0.004 && turned < 0.0015 && Math.abs(lens[6] - before[6]) < 0.01) still.push(time.toFixed(1))
+      }
+      before = lens
+    }
+    if (still.length >= 2)
+      return { problem: `the camera does not move at t = ${still.join(', ')} s (same position, direction and lens as a second earlier). Every beat needs a camera move for its whole length: call kit.shot(camera, t, start, end, type, target) for the beat that t falls in, with consecutive beats covering the whole duration`, message: 'Kamera diam di beberapa bagian.' }
+    // With a camera that pans and dives, a head crosses the edge now and then; only one cut at most sampled moments is bad framing.
+    if (cut.length >= 3)
+      return { problem: `a person's head is cut by the edge of the frame at t = ${cut.join(', ')} s: move the camera back or aim it so every person in the shot has their whole head inside the picture with a little room around it, or move them fully out of frame`, message: 'Kepala tokoh terpotong tepi frame.' }
+    // A close shot of a hand shows no head, so backs are counted against the moments that do show people.
+    if (backs.length >= 2 && backs.length * 2 > peopled)
+      return { problem: `every person in the picture is seen in profile or from behind at t = ${backs.join(', ')} s. A kit person faces +z until its group.rotation.y is set, and kit.shot with a point as its target looks from the +z side: turn the people toward the lens side or toward each other (do not rotate anyone by Math.PI away from the lens), and pass a person's head or hand to kit.shot so the lens stands in front of them`, message: 'Tokoh terlihat dari belakang.' }
+    if (differ(pictures[1], pictures[4]) > 2.5)
+      return { problem: 'render(t) at the same t gave a different picture the second time: state accumulates between calls instead of being computed from t (reset every transform, material and visibility from t)', message: 'Gambar di waktu yang sama berubah saat diulang.' }
+    return { problem: '', message: '', frames }
+  } catch (error) {
+    if (signal.aborted) throw new Error('Penyusunan adegan dibatalkan.')
+    const text = (error instanceof Error ? error.message : String(error)).replace(/\s+/g, ' ').slice(0, 400)
+    return { problem: `the code threw when it was run: ${text}`, message: `Kode adegan error: ${text.slice(0, 160)}` }
+  } finally {
+    signal.removeEventListener('abort', destroy)
+    destroy()
+    privateSession.webRequest.onBeforeRequest(null)
+    await privateSession.clearStorageData().catch(() => {})
+  }
+}
+
 /** The engine runs in a throwaway offline window: it needs WebGL, but nothing else from the app or the network. */
 export async function renderOpenMotion(options: OpenMotionRender): Promise<{ durationMs: number; encoder: string; poster: string }> {
   const { source, duration, width, height, output, signal, progress } = options
@@ -44,26 +190,7 @@ export async function renderOpenMotion(options: OpenMotionRender): Promise<{ dur
   const ffmpeg = binPath(ffmpegStatic)
   const frames = Math.ceil(duration * fps)
   const durationMs = (frames / fps) * 1000
-  const { base, open } = rendererBase()
-  const privateSession = session.fromPartition(`openmotion-${randomUUID()}`, { cache: false })
-  privateSession.setPermissionRequestHandler((_wc, _permission, reply) => reply(false))
-  privateSession.setPermissionCheckHandler(() => false)
-  privateSession.on('will-download', (event) => event.preventDefault())
-  privateSession.webRequest.onBeforeRequest({ urls: ['<all_urls>'] }, (details, reply) => {
-    reply({ cancel: !(details.url.startsWith(base) || details.url.startsWith('data:') || details.url.startsWith('blob:')) })
-  })
-  const win = new BrowserWindow({ show: false, width, height, useContentSize: true, frame: false, webPreferences: {
-    session: privateSession, sandbox: true, contextIsolation: true, nodeIntegration: false,
-    webSecurity: true, webviewTag: false, backgroundThrottling: false, devTools: false
-  } })
-  // Windows clamps initial bounds to the monitor; a second explicit resize preserves portrait pixels below it.
-  win.setContentSize(width, height)
-  const contents = win.webContents
-  isolateRenderer(contents)
-  contents.setWindowOpenHandler(() => ({ action: 'deny' }))
-  contents.on('will-navigate', (event) => event.preventDefault())
-  contents.on('will-redirect', (event) => event.preventDefault())
-  contents.on('will-attach-webview', (event) => event.preventDefault())
+  const { win, contents, open, privateSession, capture } = createStage(width, height)
   const destroy = (): void => { if (!win.isDestroyed()) win.destroy() }
   signal.addEventListener('abort', destroy, { once: true })
   const bounded = async <T>(task: Promise<T>, timeout = FRAME_TIMEOUT_MS): Promise<T> => {
@@ -106,10 +233,8 @@ export async function renderOpenMotion(options: OpenMotionRender): Promise<{ dur
         if (Date.now() > deadline) throw new Error('Render OpenMotion melewati batas waktu. Coba klip yang lebih pendek.')
         if (closed) throw new Error('Encoder berhenti sebelum render selesai.')
         await bounded(contents.executeJavaScript(`window.__openMotion.frame(${frame / fps})`))
-        const image = await bounded(contents.capturePage({ x: 0, y: 0, width, height }, { stayHidden: true, stayAwake: true }))
+        const image = await bounded(capture())
         if (image.isEmpty()) throw new Error('Frame OpenMotion kosong.')
-        const size = image.getSize()
-        if (size.width !== width || size.height !== height) throw new Error('Frame OpenMotion tidak sesuai ukuran output.')
         const bytes = image.toJPEG(95)
         if (frame === 0) {
           const scale = 640 / Math.max(width, height)
@@ -132,7 +257,7 @@ export async function renderOpenMotion(options: OpenMotionRender): Promise<{ dur
   try {
     progress(0, 'Menyiapkan adegan OpenMotion')
     await bounded(open(win))
-    await bounded(contents.executeJavaScript(`window.__openMotion.load(${JSON.stringify(source)}, ${width}, ${height}, ${duration})`))
+    await bounded(contents.executeJavaScript(`window.__openMotion.load(${JSON.stringify(source)}, ${width}, ${height}, ${duration}, ${JSON.stringify(options.models ?? [])})`))
     for (const time of [0, duration - 0.0001, duration / 2, 0]) await bounded(contents.executeJavaScript(`window.__openMotion.frame(${time})`))
     let encoder = await chooseVideoEncoder(ffmpeg, dirname(output), signal, { w: width, h: height }, fps)
     try { await encode(encoder) }

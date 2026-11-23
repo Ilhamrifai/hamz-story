@@ -9,6 +9,56 @@ Cara menaikkan versi ada di [docs/pengembangan.md](docs/pengembangan.md#versi-da
 ## [Belum dirilis]
 
 ### Ditambahkan
+- **OpenMotion: efek suara dari video.** Video OpenMotion sekarang ikut diperiksa AI untuk dicari bunyinya seperti
+  video Higgsfield, jadi panel Musik menampilkan **Cari bunyi video** dan **Periksa ulang semua video** untuknya.
+  Sebelumnya adegan OpenMotion tidak punya bunyi sama sekali dan pilihan kepadatan tidak berpengaruh.
+- **Periksa ulang bunyi untuk semua format.** Tombol **Periksa ulang semua video** sekarang muncul untuk semua video di
+  timeline, termasuk Motion graphics dan Motion kartun 3D, jadi alur efek suara otomatis sama di semua format. Hanya
+  Clipper yang tetap punya alurnya sendiri.
+- **OpenMotion: kit model 3D bergaya diorama.** Tokoh berkepala bulat putih dengan badan kapsul (polos, berkancing,
+  atau batik), peci, rambut, caping atau hijab, kumis, sembilan ekspresi, lengan dan kaki bersendi, plus kebun siap
+  pakai: bedengan, tanaman cabai, kendi tanah liat, pagar bambu, rumah desa, pohon, kelapa, papan bertulisan, cangkul,
+  langit dengan empat suasana, serta meja, bangku, mangkuk, gelas, gerobak dorong, dan sepeda motor. AI menyusun
+  adegan dari model ini, jadi tokohnya sama di setiap klip.
+- **OpenMotion: kamera digerakkan aksi.** Tiap segmen narasi sekarang wajib punya aksi tokoh, benda yang jadi fokus,
+  dan gerak kamera: mendekat mengikuti benda di tangan, geser antar tokoh, dorong ke wajah, menukik ke bawah tanah,
+  atau naik menjauh. Rencananya tampil di Panduan gerak. Adegan yang kameranya diam ditolak dan diperbaiki dulu.
+- **OpenMotion: sisipan penjelas cara kerja.** Saat narasi menjelaskan cara kerja, analogi, atau jumlah yang berubah
+  seiring waktu, adegan memotong ke diagram datar seperti halaman cetak: latar bermotif (`kit.explainer`), batu bata
+  terbelah yang pori-porinya menyala (`kit.brickSection`), panas atau uap yang naik (`kit.heat`), jarum jam
+  (`kit.dial`), dan plat teks yang bisa berhitung (`kit.label`). Gerak kamera baru `explainer_insert` berdiri tegak
+  lurus dan mendekat pelan.
+- **OpenMotion: aturan penataan dari referensi.** Teks dan angka ditempel di benda adegan, bukan popup melayang; tokoh
+  menyingkir ke tepi saat benda di belakangnya beranimasi; shot terluas hanya sekali dan di akhir klip; langit
+  mengikuti nada cerita (senja saat cerita berbalik ke sisi pahit).
+- **OpenMotion: tokoh dan kamera yang hidup.** Tokoh kit sekarang berkedip, bernapas, dan menggeser berat badan
+  sendiri; `face(ekspresi, true)` menggerakkan mulut tokoh yang sedang bicara dan kepalanya ikut mengangguk. Shot
+  reaksi mengambil wajah dari dekat dan sedikit dari bawah (kepala dan dada memenuhi frame), tiap shot baru masuk
+  dengan sapuan cepat, dan lensa selalu sedikit bergerak seperti kamera tangan.
+- **OpenMotion: potongan gambar mengikuti ucapan narator.** Tiap segmen harus mulai tepat saat narator memulai frasa
+  baru (setelah koma atau akhir kalimat, dari waktu kata hasil Whisper bila ada), dan satu sudut tidak ditahan lebih
+  dari sekitar 4 detik kalau ada frasa baru di dalamnya. Rencana yang memotong di tengah frasa ditolak dan diperbaiki.
+- **OpenMotion: kamera selalu mencari wajah.** `kit.shot` menaruh lensa di dalam kerucut 45 derajat di depan wajah
+  tokoh (tidak dari samping atau belakang, kecuali `fromBehind: true` karena narasinya memang begitu). Kalau tokoh
+  berdiri di balik gerobak, meja, atau pagar, kamera naik dan menukik dari atas. Pan dan crane berhenti di sisi tempat
+  wajah tokoh utama menghadap, dan lensa tidak pernah berdiri di dalam rumah atau pohon. Adegan yang semua tokohnya
+  terlihat dari samping atau belakang ditolak dan diperbaiki otomatis.
+- **OpenMotion: cara jalan yang alami dan benda di tangan.** Kaki tokoh sekarang punya lutut, lengan berayun melawan
+  kaki, dan langkah dihitung dari jarak tempuh sehingga kaki tidak meluncur. Ada empat gaya: santai, normal, cepat,
+  lari; minta lewat kotak arahan ("jalan santai"). Batu bata dan ember ditambahkan sebagai benda yang bisa dipegang.
+- **OpenMotion: pakai model 3D buatanmu.** Di dialog rekonstruksi ada **Tambah model .glb** (dari Blender atau
+  unduhan, maksimal 4 file). AI memakai model itu kalau cocok dengan ceritanya, dan model tampil di pratinjau maupun
+  video hasil.
+- **OpenMotion: dunia kota, ruangan, dan penampang penjelasan** di kit: jalan, ruko bertulisan, lampu jalan, ruangan
+  dengan jendela dan pintu, serta tanah terbelah dengan kendi berisi air yang turun, akar, dan aliran air.
+- **OpenMotion: gambar dinilai terhadap narasinya.** Setelah adegan lolos uji, dua frame dilihat AI sekali. Kalau
+  isinya jelas tidak cocok (benda utamanya tidak ada, tokoh tertutup, dunia kosong), adegan diperbaiki dulu.
+- **OpenMotion: adegan diuji sebelum kamu melihatnya.** Setelah AI menulis adegan, aplikasi menjalankannya: kalau
+  kodenya error, gambarnya kosong, atau tidak ada yang bergerak, AI diminta memperbaiki sampai dua kali dengan
+  menyebut apa yang salah. Jawaban AI yang terpotong ikut diulang, dan kepala tokoh yang terpotong tepi frame serta
+  bidang hitam yang menutupi gambar ikut diperiksa.
+- **OpenMotion: klip berikutnya meneruskan klip sebelumnya.** Sumber adegan klip sebelumnya ikut dikirim, supaya
+  tokoh, tempat, dan warnanya tetap sama.
 - **Format baru: Clipper.** Video panjang (stream, podcast, tutorial) dipotong jadi klip vertikal 9:16 siap unggah.
   - Sumbernya file dari komputer atau link (YouTube dan situs lain lewat yt-dlp, dipasang sekali dari halaman Clipper).
   - Ucapan ditranskripsi dengan waktu tiap kata: subtitle otomatis situsnya kalau ada, kalau tidak Whisper lokal. Gratis.
@@ -74,6 +124,11 @@ Cara menaikkan versi ada di [docs/pengembangan.md](docs/pengembangan.md#versi-da
   bunyi kamu punya file Petir. Cuaca ini bisa diminta lewat chat ("jadikan badai").
 
 ### Diperbaiki
+- **Cari bunyi video gagal pada klip panjang.** Pemeriksaan bunyi kadang meminta satu cuplikan tepat di akhir video,
+  yang kosong, sehingga seluruh video gagal dengan pesan "Bukti gambar tidak valid atau terlalu besar". Cuplikan
+  sekarang berhenti sedikit sebelum akhir dan cuplikan kosong dilewati.
+- **OpenMotion gagal dirender di layar berskala 125% atau 150%** ("Frame OpenMotion tidak sesuai ukuran output").
+  Jendela render sekarang menyesuaikan skala layar, jadi ukuran frame selalu pas.
 - **Efek narator sekarang benar-benar terdengar di pratinjau.** Sebelumnya, setelah memilih efek di tab Suara, pratinjau
   tetap memutar suara tanpa efek (efeknya baru terdengar di hasil ekspor), walau tulisannya "Efek aktif di pratinjau".
   Sekarang pratinjau langsung berganti begitu efeknya siap, termasuk saat kembali ke Natural.

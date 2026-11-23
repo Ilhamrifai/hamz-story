@@ -22,6 +22,84 @@ pratinjau, periksa panduan gerak, lalu **Buat video**. Video lokal dipasang ke k
 diberi caption/musik, serta diekspor melalui Editor biasa. Maksimal 60 detik per klip, 1080p portrait/landscape,
 30 fps atau pilihan 60 fps. Narasi dan audio final dicampur oleh jalur ekspor Bang Story.
 
+## Kit model, uji otomatis, dan kesinambungan klip
+
+Kode adegan menerima argumen kedelapan, `kit` (`renderer/src/openmotion/kit.ts`): model prosedural bergaya diorama
+berbingkai garis, yaitu `kit.person` (kepala bulat putih, badan kapsul polos/berkancing/batik, peci, rambut, caping,
+hijab, kumis, sembilan ekspresi, lengan dan kaki bersendi lewat `pose` dan `walk`), dan tempatnya: `sky`, `ground`,
+`bed`, `plant`, `plantRow`, `pot`, `fence`, `house`, `tree`, `palm`, `board`, `hoe`, `cloud`, `outline`, dan benda
+sehari-hari `table`, `stool`, `bowl`, `glass`, `cart` (gerobak), `motorbike`; kota: `road`, `shop`, `streetLamp`;
+ruangan: `room`, `indoorLight`; penampang penjelasan: `soilSection`, `potSection` (dengan `setWater`), `roots`, `flow`.
+Semuanya
+deterministik. Sumber lama tetap jalan karena `kit` ada di urutan terakhir.
+
+Setelah model menjawab, `probeOpenMotion` menjalankan adegan di jendela terisolasi berukuran seperempat: memuat,
+menggambar di lima waktu, lalu memeriksa apakah ada error, apakah gambarnya satu warna rata, apakah ada yang berubah
+antar waktu, apakah waktu yang sama memberi gambar yang sama, dan apakah kepala tokoh kit terpotong tepi frame di
+dua waktu atau lebih (posisi kepala diproyeksikan lewat kamera adegan; kamera bawaan renderer untuk headset tidak
+pernah meninggalkan titik nol, jadi kamera adegan adalah yang sudah ditempatkan). Bidang hitam tanpa warna yang
+menutupi lebih dari 30% gambar di dua waktu juga ditolak: satu adegan model sungguhan menampilkan gerobak dan mangkuk
+sebagai gumpalan hitam dan lolos semua uji lain. Langit malam berwarna biru gelap, jadi tidak ikut terhitung.
+
+Sisipan penjelas dibangun di atas `kit.explainer` (dinding tanpa cahaya, jauh dari set cerita dan tinggi di atas
+tanah supaya set tidak terlihat di belakangnya) dengan potongan datar bermaterial dasar: `brickSection.setHeat`,
+`heat.set(phase, amount)`, `dial.set(hours)`, `label.set(text)`, dan `potSection.setWater` yang sudah ada. Semuanya
+dihitung dari `t`. Gerak `explainer_insert` di `kit.shot` tidak memakai kerucut wajah, pencarian sudut bebas, atau
+sapuan masuk: diagram dibaca, jadi lensa tidak berayun.
+
+Potongan gambar diikat ke suara: `openMotionCutTimes` (di `shared/openMotion.ts`) mengambil saat narator memulai
+frasa baru dari waktu kata (atau membaginya menurut jumlah kata kalau waktunya belum ada), mengirimkannya ke model
+sebagai `cutTimes`, dan `openMotionBeatsProblem` menolak segmen yang mulai lebih dari 0,4 detik dari salah satunya
+atau yang lebih panjang dari 4,5 detik padahal ada frasa baru di dalamnya. Film jadi pertama terasa kaku justru karena
+satu sudut ditahan melewati beberapa frasa.
+
+Hidupnya tokoh tidak diserahkan ke model: runner memanggil `setKitClock(t)` sebelum tiap `render(t)`, dan kit menambah
+kedip, napas, goyangan kecil, serta mulut yang bergerak (`face(ekspresi, true)`) dari waktu itu, jadi tetap
+deterministik. Akibatnya uji "tidak ada yang bergerak" selalu lolos untuk adegan bertokoh; uji kamera diam tetap ada.
+
+Wajah juga diperiksa: kalau di sebagian besar waktu yang menampilkan tokoh tidak ada satu pun kepala yang menghadap
+lensa (semua menyamping atau membelakangi), adegan ditolak. Sebagian besar aturan wajah dijalankan `kit.shot` sendiri
+dan tidak bergantung pada model: sudut dihitung dari arah hadap tokoh dan dijepit ke kerucut 45 derajat; posisi akhir
+tiap gerak diuji terhadap kotak tiap benda di adegan (bukan segitiganya, karena sinar lolos di sela pagar), lalu kamera
+bergeser di dalam kerucut atau naik dan menukik; cara yang dipilih dipakai sepanjang gerak supaya lensa tidak melompat.
+Untuk pan dan crane, sisi kamera adalah jumlah arah wajah semua tokoh dengan tokoh utama dihitung dua kali; kalau
+tokoh saling berhadapan (jumlahnya saling menghapus), lensa mengambil tepi kerucut tokoh utama.
+
+Untuk melihat putaran perbaikan dengan model sungguhan, jalankan mode pengembangan dengan
+`STUDIO_OPENMOTION_BREAK=error` (atau `blank`): jawaban pertama dirusak, dan perbaikannya harus lolos. Pada 22 November
+2026 model router `cx/gpt-6.1-sol` memperbaiki adegan yang dirusak dengan `error` dan hasilnya terender. Temuan dikirim balik ke model sebagai
+`repair.problem` bersama jawaban sebelumnya, paling banyak dua kali. Jawaban yang tidak bisa dibaca (terpotong) ikut
+diulang. Percobaan terakhir tetap disimpan supaya bisa dibuka dan diperbaiki lewat **Edit sumber adegan**.
+
+Klip berikutnya menerima `previousScene`: HTML, CSS, dan kode klip sebelumnya (kode sampai 24.000 karakter), dengan
+aturan memakai tokoh dan tempat yang sama dan hanya mengganti penataan, kamera, dan aksi.
+
+## Penilaian gambar oleh model
+
+Adegan yang lolos pengukuran masih bisa salah isi: gerobak tidak ada di kalimat tentang gerobak, tokoh tertutup
+tiang, dunia kosong. Setelah uji lolos, dua frame (30% dan 65%) dikirim sekali ke model bersama narasinya
+(`judgeFrames` di `main/openMotion.ts`). Jawabannya hanya "ada yang jelas salah atau tidak" beserta apa yang harus
+diubah; kalau ada, itu jadi `repair.problem`. Satu permintaan tambahan per adegan, dan hanya selama masih ada jatah
+perbaikan. Kegagalan permintaan ini tidak membuang adegan yang sudah berjalan. Diuji dengan
+`STUDIO_OPENMOTION_BREAK=empty`: adegan berisi batu bergulir lolos semua pengukuran, ditegur model, dan perbaikannya
+berisi dua tokoh dan gerobak.
+
+## Model 3D milik pengguna (.glb)
+
+Di dialog rekonstruksi, **Tambah model .glb** menyalin file ke `openmotion-models/` di folder proyek
+(`main/openMotionModels.ts`; maksimal 4 file, 12 MB per file, harus diawali byte `glTF`). Nama file jadi nama model
+(`gerobak bakso.glb` menjadi `gerobak_bakso`). Kode adegan menerima argumen terakhir `models`: `models.NAMA(tinggi)`
+mengembalikan salinan model yang diskalakan ke tinggi itu, berdiri di y = 0 dan berpusat. Daftar namanya dikirim ke
+penyusun sebagai `userModels`, dan ikut dalam revisi konteks, jadi menambah atau menghapus model menandai draf basi.
+
+Byte model dibaca main dan diteruskan ke runner untuk pratinjau (lewat `postMessage` ke iframe sandbox), uji otomatis,
+dan render. Runner memuatnya dengan `GLTFLoader.parse` sebelum kode adegan jalan. CSP runner mengizinkan
+`connect-src blob:` karena loader mengambil gambar tertanam dari alamat blob buatannya sendiri; jaringan tetap tertutup.
+
+Batas: kompresi Draco atau Meshopt tidak didukung, animasi atau rig di dalam file tidak dimainkan (modelnya tampil
+diam dan digerakkan sebagai satu benda). Duplikasi proyek menyalin seluruh folder proyek, jadi model ikut ke salinan;
+yang tidak ikut adalah draf adegan, karena namanya mengikuti ID klip, jadi salinan menyusun adegannya sendiri.
+
 ## Batas integrasi
 
 Ini adapter lokal berdasarkan metode dan pembantu render OpenMotion, bukan pemasangan seluruh Studio upstream.
@@ -29,7 +107,7 @@ Model menghasilkan HTML, CSS, JavaScript/Three.js, dan panduan gerak yang dapat 
 dibuka lewat **Edit sumber adegan**; simpan untuk memuat ulang sandbox dan memeriksa hasilnya sebelum render.
 
 Adegan dapat menggabungkan DOM, Canvas, GSAP dan dunia Three.js, termasuk grup bersendi dan kamera yang bergerak.
-Aset visual saat ini dibuat prosedural melalui kode. Loader model GLB, font eksternal, unduhan aset saat playback,
+Aset visual dibuat prosedural melalui kode atau dari model `.glb` yang diimpor pengguna. Font eksternal, unduhan aset saat playback,
 dan pemulihan otomatis mesh/rig dari MP4 tidak tersedia. Sampel frame tidak memperlihatkan semua gerakan di
 antaranya; kemiripan tetap perlu dinilai dari video pengguna dan hasil model sungguhan.
 

@@ -19,7 +19,11 @@ const api: StudioApi = {
     draft: call('openMotion:draft'),
     plan: call('openMotion:plan'),
     save: call('openMotion:save'),
-    render: call('openMotion:render')
+    render: call('openMotion:render'),
+    models: call('openMotion:models'),
+    pickModel: call('openMotion:pickModel'),
+    removeModel: call('openMotion:removeModel'),
+    modelData: call('openMotion:modelData')
   },
   affiliate: {
     pickPhotos: call('affiliate:pickPhotos'),
