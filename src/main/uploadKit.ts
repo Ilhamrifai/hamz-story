@@ -4,6 +4,7 @@ import { getStyle } from '@shared/styles'
 import type { Asset, ProjectBundle } from '@shared/types'
 import { audioCredits, audioInventory } from '@shared/audioLicense'
 import { projectHadith, hadithReference, hadithReferenceLines } from '@shared/hadith'
+import { confirmedFactClaims, exportResearch } from '@shared/research'
 import { generateJson } from './services/llm'
 
 /**
@@ -57,6 +58,9 @@ const KIT_SCHEMA = {
 }
 
 const str = (v: unknown): string => (typeof v === 'string' ? v.trim() : '')
+// Models can ignore the no-links instruction; only the reviewed source section may add generated references.
+const withoutLinks = (text: string): string => text.replace(/\[([^\]]+)\]\(https?:\/\/[^)]+\)/gi, '$1')
+  .replace(/(?:https?:\/\/|www\.)[^\s<>"']+/gi, '').trim()
 // Models behind OpenAI-compatible routers may send text where a list belongs (see story.ts).
 const strings = (v: unknown): string[] =>
   (Array.isArray(v) ? v : typeof v === 'string' ? v.split(',') : []).map((x) => str(x)).filter(Boolean)
@@ -141,11 +145,11 @@ async function aiKit(bundle: ProjectBundle, scenes: Chapter[]): Promise<Kit> {
     })
     .filter((c): c is Chapter => !!c)
   return {
-    title: str(r.title),
-    description: str(r.description),
-    hashtags: strings(r.hashtags).map((h) => `#${h.replace(/^#+/, '').replace(/\s+/g, '')}`),
-    tags: strings(r.tags).map((t) => t.replace(/^#+/, '')),
-    chapters
+    title: withoutLinks(str(r.title)),
+    description: withoutLinks(str(r.description)),
+    hashtags: strings(r.hashtags).map(withoutLinks).filter(Boolean).map((h) => `#${h.replace(/^#+/, '').replace(/\s+/g, '')}`),
+    tags: strings(r.tags).map(withoutLinks).filter(Boolean).map((t) => t.replace(/^#+/, '')),
+    chapters: chapters.map((c) => ({ ...c, title: withoutLinks(c.title) }))
   }
 }
 
@@ -203,14 +207,17 @@ export async function writeUploadKit(
       : 'Belum ada thumbnail. Buat di langkah 5 Thumbnail, lalu ekspor lagi atau unggah file-nya langsung.'
   )
 
-  // Only sources the user confirmed in the fact check, or search results behind the ticked research facts, go out;
-  // never a link the AI wrote on its own.
+  // The public description shares the same reviewed, current-scene references as the source notes.
   const claims = bundle.project.editor.factCheck?.claims ?? []
   const research = bundle.project.editor.research
-  const researched = research
-    ? research.sources.filter((s) => s.manual || research.facts.some((f) => f.use && f.sourceIds.includes(s.id))).map((s) => `${s.title}: ${s.url}`)
-    : []
-  const sources = [...new Set([...researched, ...claims.map((c) => c.source.trim()).filter(Boolean)])]
+  const selected = exportResearch(bundle)
+  const researched = selected.sources.map((s) => {
+    const direct = selected.scenes.some((scene) => scene.citations.some((c) => c.scope === 'direct' && c.sourceIds.includes(s.id)))
+    return `${direct ? '' : bundle.project.language === 'id' ? '[Latar penjelasan] ' : '[Background] '}${s.title}: ${s.url}`
+  })
+  const sources = [...new Set([...researched, ...confirmedFactClaims(bundle).map((c) => c.source.trim())])]
+  if (research?.sources.some((s) => !selected.sources.some((x) => x.id === s.id)))
+    notes.unshift('Kandidat sumber yang belum terbaca, belum diperiksa, atau tidak mendukung narasi saat ini tidak masuk deskripsi. Cari ulang sumber dan jalankan Cek fakta bila diperlukan.')
   const open = claims.filter((c) => c.verdict !== 'likely' && !c.done).length
   if (open) notes.unshift(`Masih ada ${open} klaim di cek fakta (langkah Naskah) yang belum kamu tandai sudah dicek. Periksa dulu sebelum upload.`)
   const audio = audioInventory(bundle.project.editor, bundle.clips, Object.fromEntries(bundle.assets.map((a) => [a.id, a])))

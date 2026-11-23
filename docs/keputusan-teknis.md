@@ -1,5 +1,33 @@
 # Keputusan teknis
 
+## Referensi publik mengikuti kutipan yang mendukung narasi saat ini
+
+Daftar kandidat riset sebelumnya ikut keluar lewat `-sumber.txt`; paket upload juga menerima semua sumber
+manual tanpa memastikan sumber itu terbaca atau dipakai. Pemetaan fakta per klip dari model penulis bisa
+tertinggal setelah pengguna mengedit narasi. Nama jurnal, DOI atau domain lembaga bukan bukti relevansi.
+
+`shared/research.ts` kini menjadi pemilih yang sama untuk kedua file ekspor dan ringkasan dialog. Ekstraksi
+tetap mencocokkan kutipan secara lokal, lalu panggilan AI terpisah menilai dukungan seluruh klaim dan relevansi.
+Penilaian dipisahkan menjadi bukti langsung, latar penjelasan, dan ditolak; lokasi, tahun, angka, populasi dan
+sebab-akibat tidak boleh diperluas dari studi. Latar tidak boleh dinaikkan menjadi bukti peristiwa tertentu.
+
+Setelah penulisan naskah, dan melalui Cek fakta, model menilai potongan narasi persis dengan bukti yang lolos.
+Respons hanya merujuk nomor fakta/kutipan; URL tidak dibuat model. Revisi mengikat ide, narasi dan bukti.
+Edit narasi/sumber/fakta membatalkan referensi lama secara lokal. Pemeriksaan gagal mengosongkan pemetaan,
+bukan memakai hasil sebelumnya. Ekspor tidak menambah permintaan AI untuk memeriksa sumber. Proyek lama tetap
+bisa ditulis, tetapi referensi publik butuh Cari ulang/Baca sumber lalu pemeriksaan naskah.
+
+Kandidat belum terbaca tetap menjadi diagnosis di panel; tidak masuk daftar publik. `-sumber.txt` menampilkan
+hanya sumber terpilih, kutipan dan potongan narasinya, dengan nomor yang dirapatkan ulang. Sumber manual di
+Cek fakta hanya keluar setelah pengguna mengonfirmasi klaim, sumber dan teks adegan saat ini. Edit sumber
+menghapus konfirmasi; hasil pemeriksaan yang datang sesudah konteks berubah tidak diterapkan renderer.
+Link yang disisipkan AI ke teks paket upload dibuang di parser, bukan sekadar dilarang dalam prompt.
+
+Uji offline memakai respons pemeriksa yang ditentukan untuk menolak salah scope, kutipan/nomor/potongan
+karangan, sumber tidak terpakai, promosi latar menjadi bukti langsung, serta referensi basi. Harness Electron
+memakai profil sementara, sumber fiktif `.test`, AI tiruan dan FFmpeg asli. Itu memverifikasi mekanisme dan
+filter ekspor, bukan ketepatan penilaian semantik model sungguhan; pengguna tetap perlu meninjau kutipan.
+
 ## Clipper: kategori momen mengubah pencarian sumber, bukan filter daftar klip
 
 `momentSearch` adalah pengaturan pencarian di editor JSON, bukan filter renderer atas hasil lama. Tiap klik membaca

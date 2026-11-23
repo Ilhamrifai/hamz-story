@@ -42,7 +42,8 @@ Electron 44 mengunduh programnya saat pertama dipakai. Kalau `node_modules/elect
 | `node scripts/check-affiliate.cjs` | regresi offline brief/prompt jualan, token picker dan file foto asli, batas/urutan referensi, pemasangan foto per gambar, rekomendasi gerak, durasi/target Flow dan perlindungan perubahan sumber; tanpa kredit |
 | `node scripts/check-video-creative.cjs` | regresi offline menu gerak video, target gambar, perlindungan edit, dan kegagalan AI/simpan (tanpa API/kredit) |
 | `node scripts/check-video-selection.cjs` | regresi offline rekomendasi klip, ID pilihan, duplikasi, hasil AI tidak valid, dan perlindungan klip yang sudah punya video |
-| `node scripts/check-research.cjs` | regresi offline pembacaan artikel, validasi kutipan, fallback, dan batas akses jaringan |
+| `node scripts/check-research.cjs` | regresi offline pembacaan artikel, kutipan/relevansi, penolakan referensi basi, kesamaan kedua file ekspor, fallback, dan batas akses jaringan |
+| `node scripts/check-research-ui.cjs` | Electron dengan profil sementara dan respons AI tiruan: label bukti/latar/ditolak, konfirmasi manual, Cek fakta, pemeriksaan naskah baru, dua ekspor MP4 dan penyaringan sumber sebelum/sesudah edit; screenshot dan log di `tmp/research-ui-*` |
 | `node scripts/check-claude.cjs` | regresi offline autentikasi Anthropic, daftar model, JSON terstruktur, streaming, fallback, dan pembatalan |
 | `node scripts/check-image-access.cjs` | regresi offline izin akun gambar, penolakan Free, pembungkus 5xx, jumlah permintaan, fallback model dan batas tes koneksi; tanpa akun/kredit |
 | `node scripts/check-image-access-ui.cjs` | setelah build: Electron/IPC dengan 403 tiruan, pesan tes koneksi, toast solusi, pelestarian gambar lama, dan satu permintaan generasi; data sementara |

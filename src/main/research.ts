@@ -1,6 +1,7 @@
-import { writeFileSync } from 'node:fs'
+import { rmSync, writeFileSync } from 'node:fs'
 import { LANGUAGES } from '@shared/models'
 import type { ProjectBundle, Research, ResearchFact } from '@shared/types'
+import { confirmedFactClaims, exportResearch, usableResearchFacts } from '@shared/research'
 import { getProject } from './repo'
 import { getSecret } from './secrets'
 import { getSettings } from './settings'
@@ -100,7 +101,7 @@ async function viaGoogle(idea: string, lang: string): Promise<Found> {
   const model = s.llmModels.gemini?.trim() || 'gemini-3.8-flash'
   const prompt = [
     'Research the topic of this video idea with Google Search before answering.',
-    'Prioritize peer-reviewed publications and relevant scientific institutions such as NOAA, USGS, NASA and universities.',
+    'Find evidence for the specific claims, retaining named places, dates, events and populations. Prioritize the relevant scientific authority, local agency, official investigation or peer-reviewed study. Return article pages rather than institutional homepages. General mechanisms are background, not proof of a specific event.',
     `Video idea:\n${idea}`,
     `Write 6 to 10 short factual statements in ${lang} that a narrator can safely say about this topic: dates, people, places, numbers, events, causes.`,
     'One statement per line, each line starting with "- ". Each statement is one self-contained sentence.',
@@ -191,11 +192,11 @@ export function researchIdea(projectId: string): Promise<{ research: Research; n
   const routerSearch = routerGoogleSearch()
   const task = automaticResearch(project, lang, {
     google: routerSearch
-      ? async () => {
-        const pages = await routerSearch(project.synopsis)
+      ? async (queries) => {
+        const pages = await routerSearch(`${project.synopsis}\nSpecific evidence searches:\n${queries.join('\n')}`)
         return Promise.all(pages.map((p) => resolvePage(p.url, p.title)))
       }
-      : getSecret('gemini') ? async () => (await viaGoogle(project.synopsis, lang)).pages : null,
+      : getSecret('gemini') ? async (queries) => (await viaGoogle(`${project.synopsis}\nSpecific evidence searches:\n${queries.join('\n')}`, lang)).pages : null,
     googleLabel: routerSearch ? 'Google Search lewat 9router/Antigravity' : 'Google Search lewat Gemini',
     wikipedia: async () => (await viaWikipedia(project.synopsis, project.language, lang)).pages
   }).finally(() => pending.delete(projectId))
@@ -209,11 +210,8 @@ export function readResearchSource(projectId: string, url: string) {
 }
 
 /** The ticked facts, numbered, for script and fact-check prompts; empty when the research is off or has none. */
-export function usableFacts(research: Research | undefined): ResearchFact[] {
-  return research?.useInScript ? research.facts.filter((f) => f.use && f.text.trim() && f.sourceIds.some((id) => {
-    const source = research.sources.find((s) => s.id === id)
-    return source && source.readStatus !== 'unavailable' && (!f.evidence || f.evidence.some((e) => e.sourceId === id && e.quote.trim()))
-  })) : []
+export function usableFacts(research: Research | undefined, idea?: string): ResearchFact[] {
+  return usableResearchFacts(research, idea)
 }
 
 export function sourceNumber(research: Research, id: string): number {
@@ -237,44 +235,49 @@ function stamp(sec: number): string {
 export function writeSourceNotes(bundle: ProjectBundle, videoPath: string, starts: number[]): string | null {
   const research = bundle.project.editor.research
   const claims = bundle.project.editor.factCheck?.claims ?? []
-  const confirmed = claims.filter((c) => c.source.trim())
-  if (!research?.sources.length && !confirmed.length) return null
+  const confirmed = confirmedFactClaims(bundle)
+  const selected = exportResearch(bundle)
+  const path = sourcesPath(videoPath)
+  if (!research && !claims.length) {
+    rmSync(path, { force: true })
+    return null
+  }
 
   const out: string[] = [`SUMBER CERITA: ${bundle.project.title}`, '']
-  if (research?.sources.length) {
+  if (research) {
     const engine = { google: 'Google Search (lewat Gemini)', wikipedia: 'Wikipedia (pelengkap)', academic: 'Publikasi ilmiah dan sumber web', mixed: 'Publikasi ilmiah, web, dan Wikipedia', manual: 'Artikel yang ditambahkan sendiri' }[research.engine]
     if (research.facts.length) out.push(`Dicari lewat ${engine} pada ${new Date(research.searchedAt).toLocaleString('id-ID')}.`, '')
-    out.push('=== DAFTAR SUMBER ===')
-    for (const note of research.notes ?? []) out.push(`Catatan riset: ${note}`)
-    research.sources.forEach((s, i) => {
+    out.push('=== SUMBER YANG MENDUKUNG NARASI ===')
+    if (!selected.sources.length) out.push('Belum ada sumber riset yang lolos pemeriksaan untuk narasi saat ini. Cari ulang sumber, lalu jalankan Cek fakta di langkah Naskah.')
+    selected.sources.forEach((s, i) => {
       out.push(`[${i + 1}] ${s.title}${s.year ? ` (${s.year})` : ''}${s.site && !s.title.includes(s.site) ? ` (${s.site})` : ''}`, `    ${s.url}`)
       if (s.doi) out.push(`    DOI: ${s.doi}`)
       if (s.readStatus) out.push(`    Dibaca: ${{ abstract: 'abstrak saja', page: 'teks halaman yang dapat diakses', unavailable: 'belum terbaca; tidak menjadi bukti' }[s.readStatus]}`)
       if (s.readNote) out.push(`    ${s.readNote}`)
       if (s.evidenceUrl && s.evidenceUrl !== s.url) out.push(`    Teks diambil dari: ${s.evidenceUrl}`)
     })
-    const used = usableFacts(research)
+    const sourceIndex = (id: string): number => selected.sources.findIndex((s) => s.id === id) + 1
+    const used = selected.facts
     if (used.length) {
       out.push('', '=== FAKTA YANG DIPAKAI ===')
       used.forEach((f, i) => {
-        const refs = f.sourceIds.map((id) => sourceNumber(research, id)).filter((n) => n > 0)
+        const refs = f.sourceIds.map(sourceIndex).filter((n) => n > 0)
         out.push(`${i + 1}. ${f.text} ${refs.length ? refs.map((n) => `[${n}]`).join('') : '(tanpa sumber)'}`)
-        for (const e of f.evidence ?? []) out.push(`    Kutipan [${sourceNumber(research, e.sourceId)}]: "${e.quote}"`)
+        for (const e of f.evidence ?? []) out.push(`    Kutipan [${sourceIndex(e.sourceId)}] (${e.scope === 'background' ? 'latar penjelasan; bukan bukti peristiwa atau lokasi tertentu' : 'bukti langsung'}): "${e.quote}"`)
       })
-      const usage = research.usage ?? {}
-      const rows = bundle.clips
-        .map((c, i) => ({ c, i, ids: (usage[c.id] ?? []).filter((id) => used.some((f) => f.id === id)) }))
-        .filter((r) => r.ids.length)
-      if (rows.length) {
-        out.push('', '=== FAKTA PER ADEGAN ===')
-        for (const r of rows) out.push(`Klip ${r.i + 1} (${stamp(starts[r.i] ?? 0)}) ${r.c.title}: fakta ${r.ids.map((id) => used.findIndex((f) => f.id === id) + 1).join(', ')}`)
-      }
+      out.push('', '=== KUTIPAN NARASI PER ADEGAN ===')
+      for (const scene of selected.scenes) for (const citation of scene.citations)
+        out.push(`Klip ${scene.clipIndex + 1} (${stamp(starts[scene.clipIndex] ?? 0)}): "${citation.passage}"`,
+          `    ${citation.scope === 'background' ? 'Latar penjelasan' : 'Bukti langsung'}: ${citation.sourceIds.map((id) => `[${sourceIndex(id)}]`).join('')}`)
     }
+    const omitted = research.sources.length - selected.sources.length
+    if (omitted) out.push('', `${omitted} kandidat sumber tidak disertakan karena belum terbaca, belum diperiksa, atau tidak mendukung narasi saat ini. Kandidat tetap tersedia di panel Sumber fakta.`)
   }
-  if (claims.length) {
-    out.push('', '=== CEK FAKTA (langkah Naskah) ===')
-    for (const c of claims) out.push(`- Adegan ${c.scene}: ${c.claim}`, `  ${c.source.trim() ? `Sumber: ${c.source.trim()}` : c.done ? 'Sudah dicek, tanpa link.' : 'Belum ada sumber.'}`)
+  if (confirmed.length) {
+    out.push('', '=== SUMBER YANG KAMU KONFIRMASI ===')
+    for (const c of confirmed) out.push(`- Adegan ${c.scene}: ${c.claim}`, `  Sumber: ${c.source.trim()}`)
   }
+  if (claims.length > confirmed.length) out.push('', `${claims.length - confirmed.length} klaim belum memiliki konfirmasi sumber yang cocok dengan teks adegan saat ini.`)
   out.push(
     '',
     '=== CATATAN ===',
@@ -282,7 +285,6 @@ export function writeSourceNotes(bundle: ProjectBundle, videoPath: string, start
     '- Skenario hipotetis harus dibedakan dari hasil penelitian yang benar-benar diamati.',
     '- Bagian cerita yang didramatisasi (dialog, pikiran tokoh) tidak punya sumber dan memang tidak perlu.'
   )
-  const path = sourcesPath(videoPath)
   // CRLF and a BOM so Notepad on any Windows version shows the lines and accented letters correctly.
   writeFileSync(path, '﻿' + out.join('\r\n') + '\r\n', 'utf8')
   return path

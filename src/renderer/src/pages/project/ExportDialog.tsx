@@ -9,6 +9,7 @@ import { useElapsed } from '../../lib/progress'
 import { hikmahExportProblem } from '@shared/hikmahCheck'
 import { gameplayBackground } from '@shared/gameplay'
 import { AudioLicenseSummary, HikmahSourceCheck } from './PublishChecks'
+import { exportResearch } from '@shared/research'
 
 const RESOLUTIONS: { id: ExportOptions['resolution']; label: string; sub: string; mb: number }[] = [
   { id: 720, label: '720p', sub: 'Lebih kecil', mb: 0.4 },
@@ -261,6 +262,11 @@ export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => 
             ))}
           </div>
           <AudioLicenseSummary />
+          {!!project.editor.research?.sources.length && <div role="status" className="rounded-[14px] border border-line bg-sand px-3.5 py-2.5 text-[13px] leading-relaxed text-ink-2">
+            {exportResearch({ project, clips }).sources.length} sumber riset mendukung narasi saat ini dan ikut ekspor.
+            {' '}Kandidat yang belum terbaca, belum diperiksa, atau tidak terpakai tetap di panel Sumber fakta.
+            {' '}Setelah mengedit narasi, jalankan Cek fakta di langkah Naskah untuk memperbarui referensi.
+          </div>}
           <div className="flex flex-col gap-1.5">
             <span className="text-sm font-semibold">Simpan ke</span>
             <div className="flex gap-2">

@@ -66,6 +66,10 @@ Pengguna memasukkan kuncinya sendiri di **Pengaturan › Layanan AI dan kunci**.
   referensi lembaga dan sebagai pelengkap yang diberi label. LLM penulis aktif mengekstrak fakta dari teks yang
   berhasil dibaca; kutipan asli dicocokkan secara lokal sebelum fakta diterima. Artikel/abstrak yang dibaca
   dikirim ke penyedia LLM pilihan pengguna; cookie browser dan kunci layanan lain tidak ikut dikirim ke situs sumber.
+  Ekstraksi diikuti permintaan terpisah untuk memeriksa dukungan dan relevansi setiap kutipan. Saat menyusun
+  naskah atau menjalankan Cek fakta, model memeriksa lagi kutipan terhadap narasi final (maksimal empat adegan
+  per permintaan). Pemeriksaan tambahan memakai kuota penyusun cerita aktif. Ekspor hanya membaca hasil yang
+  masih cocok dengan narasi dan versi bukti, tanpa panggilan pemeriksaan AI baru.
 - **Menambah penyedia LLM baru** yang kompatibel OpenAI: tambahkan ke `LlmProvider` dan `ApiProvider`
   (`types.ts`), `LLM_PROVIDERS` (`shared/models.ts`), konfigurasi base URL di `llm.ts`, dan `DEFAULT_SETTINGS.llmModels`.
 

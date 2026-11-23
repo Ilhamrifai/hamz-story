@@ -26,7 +26,7 @@ export function routerGoogleSearch(): ((idea: string) => Promise<SearchPage[]>) 
         method: 'POST', redirect: 'error',
         headers: { 'Content-Type': 'application/json', Accept: 'application/json', ...(key ? { Authorization: `Bearer ${key}` } : {}) },
         // 9router selects its own search model; a chat model ID is not a search provider ID.
-        body: JSON.stringify({ provider: 'antigravity', query: `${idea.slice(0, 2500)}\nFind peer-reviewed research and scientific institutions (NOAA, universities). Return sources supporting the underlying mechanisms.`, max_results: 6 }),
+        body: JSON.stringify({ provider: 'antigravity', query: `${idea.slice(0, 3500)}\nFind evidence for these specific claims. Preserve named places, dates, events and populations. Prefer the relevant local scientific authority, official investigation or peer-reviewed study. General mechanisms must be labelled background, not proof of a particular event. Return article pages, not institutional homepages or profiles.`, max_results: 6 }),
         signal: AbortSignal.timeout(45_000)
       })
     } catch {

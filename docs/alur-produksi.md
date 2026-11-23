@@ -191,7 +191,9 @@ layer/keyframe asli atau menjamin hasil identik dengan video sumber.
 
 - **Sumber fakta** (panel di langkah Ide, `ResearchPanel.tsx`; `src/main/research.ts`, IPC `story:research`):
   sebelum naskah disusun, *Cari sumber* mencari publikasi dan sumber web secara otomatis.
-  - LLM aktif menyusun dua kata pencarian Inggris; Crossref dan OpenAlex dicari paralel tanpa kunci Gemini.
+  - LLM aktif menyusun dua pencarian Inggris untuk klaim spesifik: yang pertama mempertahankan lokasi,
+    peristiwa, spesies/populasi dan tahun bila ada; yang kedua mencari mekanisme dengan subjek dan kondisi
+    yang sesuai. Crossref dan OpenAlex dicari paralel tanpa kunci Gemini.
     Untuk biologi/kedokteran, Europe PMC menambah hasil. Abstrak hanya dipakai jika benar-benar tersedia;
     metadata judul/DOI saja tidak menjadi bukti.
   - Model `ag/gemini-…` pada penyusun cerita custom/9router otomatis memakai Google Search Antigravity lewat
@@ -204,16 +206,30 @@ layer/keyframe asli atau menjamin hasil identik dengan video sumber.
     tautan dan redirect hanya boleh ke alamat publik, dengan DNS yang dipatok saat koneksi. PDF langsung,
     paywall, atau halaman yang gagal dibaca diberi status; gunakan halaman artikel atau DOI untuk abstrak.
   - `services/researchEvidence.ts` meminta fakta beserta kutipan asli. Kutipan harus cocok dengan teks yang
-    diambil sebelum fakta diterima; kecocokan teks tidak menjamin kesimpulan benar atau studi relevan.
+    diambil sebelum fakta diterima. Permintaan AI terpisah memeriksa setiap pasangan klaim/kutipan untuk
+    relevansi dan batas lokasi, tahun, angka, populasi dan sebab-akibat. Bukti langsung dibedakan dari latar
+    penjelasan. Klaim tidak didukung/tidak relevan tidak dicentang dan tidak bisa dipilih sampai diperiksa ulang.
+    Hasil AI tetap perlu ditinjau; pemeriksaan ini bukan jaminan kebenaran ilmiah.
   - **Baca sumber** (`story:readSource`) langsung membaca link yang ditempel dan menambahkan fakta berkutip.
     Sumber manual dipertahankan saat cari ulang. Panel menampilkan tahun, DOI, tingkat akses, kutipan, dan
     alasan penyedia/halaman tidak tersedia; hasil yang tiba setelah proyek/ide berubah tidak diterapkan.
   - Semua data tetap di `editor.research`, dengan field tambahan opsional agar proyek lama tetap terbaca.
-    Catatan akses dan kutipan juga ditulis ke `<video>-sumber.txt`.
+    Kandidat gagal dibaca tetap terlihat di panel, tetapi tidak otomatis menjadi referensi publik.
   - Kalau `useInScript` aktif dan ada fakta yang dicentang (`usableFacts`), `generateScript` menaruh fakta bernomor
     di prompt dengan aturan: hanya fakta itu yang boleh dinyatakan sebagai fakta, selebihnya ditulis sebagai
     legenda/dramatisasi. Skema adegan mendapat `facts: number[]` (`withFacts`). Setelah `replaceScript`, nomor
-    itu disimpan per ID klip di `research.usage` (`patchEditor`).
+    itu diperiksa lagi terhadap kutipan dan narasi final dalam kelompok empat adegan. Hanya potongan narasi
+    persis yang didukung masuk `research.usageReview`; `research.usage` mengikuti hasil pemeriksaan itu.
+    Sumber diturunkan dari ID kutipan, bukan URL buatan model. Perubahan narasi, konteks ide, sumber atau fakta
+    membuat pemeriksaan basi. **Cek fakta → Periksa ulang** memperbaruinya tanpa menyusun naskah lagi.
+    Proyek lama perlu **Cari ulang sumber** atau **Baca sumber** untuk memperoleh pemeriksaan bukti baru.
+  - `shared/research.ts` menjadi satu aturan pemilihan referensi untuk `<video>-sumber.txt`, deskripsi paket
+    upload dan ringkasan ekspor. Hanya kutipan yang cocok dengan narasi dan versi bukti saat ini yang keluar;
+    nomor sumber dirapatkan ulang, latar penjelasan diberi label. Kandidat belum terbaca, manual yang belum
+    digunakan, serta fakta yang tidak dipakai tidak masuk daftar publik. Link tambahan buatan AI di teks
+    paket upload dibuang. Sumber manual dari Cek fakta memerlukan konfirmasi pengguna yang terikat pada
+    klaim, sumber dan teks adegan; mengeditnya meminta konfirmasi lagi. Tidak ada panggilan AI tambahan untuk
+    pemeriksaan sumber saat ekspor: pemeriksaan terjadi ketika mencari fakta, menyusun naskah, dan Cek fakta.
     Bila riset aktif tanpa fakta bersumber yang dapat dipakai, penyusunan berhenti dengan pesan yang jelas.
     Pengguna bisa mencari ulang atau mematikan penggunaan riset. Skenario sains hipotetis dipisahkan dari
     mekanisme yang didukung sumber, tanpa menyamaratakan hasil studi spesies tertentu.
@@ -455,7 +471,7 @@ manual). Adegan yang kata-katanya berubah hanya dihitung dan tetap perlu rekam u
 - **Cek fakta** (`generateFactCheck`, IPC `story:factCheck`): klaim yang bisa diverifikasi per adegan dengan `verdict`
   dan kata kunci pencarian. AI sengaja tidak diminta link (sering mengarang); pengguna mencari lewat tombol Cari,
   menandai sudah dicek, dan mengisi sumbernya. Klaim yang sama di pemeriksaan ulang mempertahankan sumber dan tandanya.
-  Hasil disimpan di `editor.factCheck`; sumber yang diisi masuk ke deskripsi paket upload, dan klaim yang belum dicek
+  Hasil disimpan di `editor.factCheck`; sumber yang diisi dan dikonfirmasi untuk teks adegan saat ini masuk ke deskripsi paket upload, dan klaim yang belum dicek
   disebut di catatan upload. Kalau ada sumber fakta dari langkah Ide, fakta bersumber ikut dikirim bernomor dan skema
   klaim mendapat `fact`. Klaim yang didukung fakta itu langsung terisi sumbernya (`judul: link`), kecuali sumbernya
   sudah diisi pengguna.

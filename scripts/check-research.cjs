@@ -14,9 +14,20 @@ const text = 'Marine fish regulate the movement of water and ions across their g
 const abstract = 'Seawater density depends on temperature and salinity. Changes in water density contribute to ocean circulation. This study describes the physical mechanisms without predicting the consequences of instantaneous global salt removal.'
 const progress = []
 const requests = []
+const modelRequests = []
 let failCatalogs = false
 global.__researchGenerate = async options => {
+  modelRequests.push(options)
   if (options.name === 'research_queries') return { queries: ['marine fish salinity', 'ocean salinity density'], biomedical: true }
+  if (options.name === 'research_evidence_review') {
+    const { statements } = JSON.parse(options.prompt)
+    return { reviews: statements.flatMap(s => s.evidence.map(e => ({ fact: s.number, evidence: e.number, verdict: 'direct', note: 'Pernyataan sesuai kutipan.' }))) }
+  }
+  if (options.name === 'research_script_review') {
+    const { scenes, facts } = JSON.parse(options.prompt)
+    return { citations: scenes.map(s => ({ scene: s.number, fact: 1, evidence: [1], passage: s.narration, scope: facts[0].evidence[0].scope })) }
+  }
+  if (options.name === 'upload_kit') return { title: 'Test', description: 'Narasi. https://invented.test/fiction [Bacaan](https://invented.test/paper)', tags: [], hashtags: [], chapters: [] }
   const { excerpts } = JSON.parse(options.prompt)
   return { facts: excerpts.map(e => ({ text: e.title + ': fakta sesuai sumber', evidence: [{ excerpt: e.number, quote: e.text.slice(0, Math.min(160, e.text.length)) }] })) }
 }
@@ -70,6 +81,8 @@ async function bundle(entry, name, offline) {
 async function main() {
   const web = await bundle('src/main/services/researchWeb.ts', 'web', true)
   const evidence = await bundle('src/main/services/researchEvidence.ts', 'evidence', true)
+  const review = await bundle('src/main/services/researchReview.ts', 'review', true)
+  const shared = await bundle('src/shared/research.ts', 'selection', true)
   await check('local IPs, credentials, non-web protocols and private DNS answers are refused', async () => {
     for (const address of ['127.0.0.1', '10.0.0.1', '169.254.169.254', '100.64.0.1', '::1', '::ffff:127.0.0.1', 'fe80::1', '2001:db8::1']) assert.equal(web.isPublicAddress(address), false, address)
     assert.equal(web.isPublicAddress('8.8.8.8'), true)
@@ -93,6 +106,10 @@ async function main() {
     assert.ok(doc.text.includes(text)); assert.ok(!doc.text.includes('malicious')); assert.ok(!doc.text.includes('navigation'))
     const doi = await web.readResearchDocument({ source: { title: 'DOI', url: 'https://doi.org/10.1234/marine', site: 'doi.org' }, text: '' })
     assert.equal(doi.source.readStatus, 'abstract'); assert.equal(doi.source.year, 2021); assert.equal(doi.source.doi, '10.1234/marine')
+    const redirect = await web.readResearchDocument({ source: { title: 'Alias', url: 'https://public.test/redirect', site: 'public.test' }, text: '' })
+    assert.equal(redirect.source.url, 'https://public.test/article')
+    const alias = await web.readResearchDocument({ source: { title: 'Alias DOI', url: 'https://public.test/10.1234/marine', site: 'public.test' }, text: '' })
+    assert.equal(alias.source.url, 'https://doi.org/10.1234/marine'); assert.equal(alias.source.site, 'doi.org')
     for (const page of ['blocked', 'metadata', 'pdf']) {
       const bad = await web.readResearchDocument({ source: { title: page, url: 'https://public.test/' + page, site: 'public.test' }, text: '' })
       assert.equal(bad.text, ''); assert.equal(bad.source.readStatus, 'unavailable'); assert.ok(bad.source.readNote)
@@ -205,7 +222,7 @@ async function main() {
       assert.ok(result.research.facts.length)
     } finally { global.fetch = previousFetch; delete global.__researchProject; delete global.__researchSettings; delete global.__researchSecret }
   })
-  await check('legacy facts remain usable; removed or unread evidence cannot reach scripts and exported source notes', async () => {
+  await check('legacy projects remain writable, but old, unread and unmapped sources are not public citations', async () => {
     const research = { searchedAt: Date.now(), engine: 'academic', useInScript: true, sources: [
       { id: 'journal', title: 'Marine study', url: 'https://doi.org/10.1234/marine', site: 'doi.org', doi: '10.1234/marine', year: 2021, readStatus: 'abstract' },
       { id: 'old', title: 'Legacy source', url: 'https://institution.edu/old', site: 'institution.edu' },
@@ -220,8 +237,116 @@ async function main() {
     assert.equal(core.usableFacts({ ...research, useInScript: false }).length, 0)
     const result = core.writeSourceNotes({ project: { title: 'Research test', editor: { research } }, clips: [] }, path.join(work, 'video.mp4'), [])
     const notes = fs.readFileSync(result, 'utf8')
-    assert.ok(notes.includes('DOI: 10.1234/marine')); assert.ok(notes.includes('2021')); assert.ok(notes.includes('abstrak saja'))
-    assert.ok(notes.includes(text.slice(0, 80))); assert.ok(!notes.includes('Unread claim must not be used'))
+    assert.ok(!notes.includes('https://')); assert.ok(!notes.includes('DOI:'))
+    assert.ok(notes.includes('Belum ada sumber riset')); assert.ok(!notes.includes('Unread claim must not be used'))
+  })
+  await check('separate evidence review distinguishes background and rejects unsupported, irrelevant, duplicate and missing judgments', async () => {
+    const docs = [1, 2].map(i => ({ source: { id: 's' + i, url: 'https://institution.edu/' + i, readStatus: 'page' }, text }))
+    const raw = ['Background', 'Unsupported place-specific claim', 'Irrelevant', 'Missing review', 'Duplicate review'].map((value, i) => ({
+      id: 'f' + i, text: value, sourceIds: ['s1', 's2'], use: true, evidence: [{ sourceId: 's1', quote: text.slice(0, 100) }, { sourceId: 's2', quote: text.slice(0, 100) }]
+    }))
+    const previous = global.__researchGenerate
+    try {
+      global.__researchGenerate = async () => ({ reviews: [
+        { fact: 1, evidence: 1, verdict: 'background', note: 'Mekanisme umum, bukan bukti di Selat Malaka.' },
+        { fact: 1, evidence: 2, verdict: 'irrelevant', note: 'Sumber kedua tidak relevan.' },
+        { fact: 2, evidence: 1, verdict: 'unsupported', note: 'Lokasi dan sebab tidak didukung.' },
+        { fact: 3, evidence: 1, verdict: 'irrelevant', note: 'Topik berbeda.' },
+        { fact: 5, evidence: 1, verdict: 'direct', note: 'Conflicting' }, { fact: 5, evidence: 1, verdict: 'background', note: 'Conflicting' }
+      ] })
+      const checked = await review.reviewResearchFacts('Currents in the Strait of Malacca', 'Indonesian', raw, docs)
+      assert.equal(checked[0].review.verdict, 'background'); assert.equal(checked[0].use, true)
+      assert.deepEqual(checked[0].sourceIds, ['s1']); assert.equal(checked[0].evidence.length, 1)
+      assert(checked.slice(1).every(f => !f.use && f.review.verdict === 'rejected'))
+      assert(shared.reviewedResearchFact('Currents in the Strait of Malacca', checked[0], docs.map(d => d.source)))
+      assert(!shared.reviewedResearchFact('A different event', checked[0], docs.map(d => d.source)))
+      assert(!shared.reviewedResearchFact('Currents in the Strait of Malacca', { ...checked[0], text: 'Changed claim' }, docs.map(d => d.source)))
+    } finally { global.__researchGenerate = previous }
+  })
+
+  const exportFixture = () => {
+    const sources = [
+      { id: 'unread', title: 'Failed candidate', url: 'https://failed.test/home', site: 'failed.test', manual: true, readStatus: 'unavailable' },
+      { id: 'journal', title: 'Marine study', url: 'https://doi.org/10.1234/marine', site: 'doi.org', doi: '10.1234/marine', year: 2021, readStatus: 'abstract' },
+      { id: 'unused', title: 'Unused manual', url: 'https://unused.test/article', site: 'unused.test', readStatus: 'page', manual: true },
+      { id: 'wrong', title: 'Wrong support', url: 'https://wrong.test/article', site: 'wrong.test', readStatus: 'page' }
+    ]
+    const fact = { id: 'f1', text: 'Marine fish regulate water and ions.', use: true, sourceIds: ['journal'], evidence: [{ sourceId: 'journal', quote: text.slice(0, 100), scope: 'background' }] }
+    const idea = 'What if seawater lost its salt?'
+    fact.review = { verdict: 'background', note: 'Mekanisme umum.', revision: shared.researchFactRevision(idea, fact, sources) }
+    const research = { searchedAt: Date.now(), engine: 'academic', useInScript: true, facts: [fact], sources }
+    return { project: { title: 'Research test', synopsis: idea, language: 'id', styleId: 'cinematic', editor: { research } },
+      clips: [{ id: 'clip1', title: 'Marine life', story: '', narration: text, audioAssetId: null, imageAssetId: null, videoAssetId: null, shots: [] }], assets: [] }
+  }
+  await check('final script review accepts exact supported passages and refuses invented passages, indexes and promoted background', async () => {
+    const fixture = exportFixture(), previous = global.__researchGenerate
+    try {
+      global.__researchGenerate = async () => ({ citations: [
+        { scene: 1, fact: 1, evidence: [1], passage: text, scope: 'background' },
+        { scene: 1, fact: 1, evidence: [1], passage: text, scope: 'direct' },
+        { scene: 1, fact: 1, evidence: [99], passage: text, scope: 'background' },
+        { scene: 1, fact: 99, evidence: [1], passage: text, scope: 'background' },
+        { scene: 1, fact: 1, evidence: [1], passage: 'This passage never appeared in the narration.', scope: 'background' }
+      ] })
+      const r = await review.reviewScriptResearch(fixture.project, fixture.clips, fixture.project.editor.research)
+      assert.equal(r.usageReview.clip1.citations.length, 1)
+      fixture.project.editor.research = r
+      assert.deepEqual(shared.exportResearch(fixture).sources.map(s => s.id), ['journal'])
+      global.__researchGenerate = async () => { throw Error('Provider unavailable') }
+      const failed = await review.reviewScriptResearch(fixture.project, fixture.clips, r)
+      assert.deepEqual(failed.usageReview, {}); assert.deepEqual(failed.usage, {})
+      assert(failed.notes.some(n => n.includes('belum selesai')))
+    } finally { global.__researchGenerate = previous }
+  })
+  await check('both export files share only current reviewed citations, renumber sources and remove generated URLs', async () => {
+    const fixture = exportFixture()
+    fixture.project.editor.research = await review.reviewScriptResearch(fixture.project, fixture.clips, fixture.project.editor.research)
+    const file = core.writeSourceNotes(fixture, path.join(work, 'reviewed.mp4'), [0])
+    const notes = fs.readFileSync(file, 'utf8')
+    assert.match(notes, /\[1\] Marine study/); assert(notes.includes('DOI: 10.1234/marine'))
+    assert(notes.includes('abstrak saja')); assert(notes.includes('Latar penjelasan')); assert(notes.includes(text))
+    for (const host of ['failed.test', 'unused.test', 'wrong.test']) assert(!notes.includes(host), host)
+    const upload = await bundle('src/main/uploadKit.ts', 'upload', true)
+    await upload.writeUploadKit(fixture, path.join(work, 'reviewed.mp4'), [0], 30, false)
+    const kit = fs.readFileSync(upload.uploadKitPath(path.join(work, 'reviewed.mp4')), 'utf8')
+    assert(kit.includes('[Latar penjelasan] Marine study: https://doi.org/10.1234/marine'))
+    for (const host of ['failed.test', 'unused.test', 'wrong.test', 'invented.test']) assert(!kit.includes(host), host)
+    for (const mutate of [
+      b => { b.clips[0].narration += ' All fish die in one minute.' },
+      b => { b.project.synopsis = 'Another location' },
+      b => { b.project.editor.research.facts[0].text = 'A broader claim' },
+      b => { b.project.editor.research.facts[0].use = false },
+      b => { b.project.editor.research.facts[0].evidence[0].quote = 'Replaced quote' },
+      b => { b.project.editor.research.sources[1].url = 'https://wrong.test/new' },
+      b => { b.project.editor.research.sources[1].readStatus = 'unavailable' },
+      b => { b.project.editor.research.useInScript = false },
+      b => { b.clips = [] }
+    ]) {
+      const changed = structuredClone(fixture); mutate(changed)
+      assert.equal(shared.exportResearch(changed).sources.length, 0)
+    }
+    fixture.clips[0].narration += ' Edited.'
+    core.writeSourceNotes(fixture, path.join(work, 'reviewed.mp4'), [0])
+    assert(!fs.readFileSync(file, 'utf8').includes('https://doi.org/'))
+    await upload.writeUploadKit(fixture, path.join(work, 'reviewed.mp4'), [0], 30, false)
+    assert(!fs.readFileSync(upload.uploadKitPath(path.join(work, 'reviewed.mp4')), 'utf8').includes('https://doi.org/'))
+  })
+  await check('manual references require explicit confirmation for the same claim, source and current scene', async () => {
+    const fixture = exportFixture()
+    const claim = { id: 'manual', scene: 1, claim: 'Checked statement', source: 'https://manual.test/checked', done: false, verdict: 'check' }
+    fixture.project.editor.factCheck = { checkedAt: Date.now(), claims: [claim] }
+    assert.equal(shared.confirmedFactClaims(fixture).length, 0)
+    claim.done = true
+    assert.equal(shared.confirmedFactClaims(fixture).length, 0)
+    claim.verifiedRevision = shared.factClaimRevision(claim, fixture.clips)
+    assert.equal(shared.confirmedFactClaims(fixture).length, 1)
+    const file = core.writeSourceNotes(fixture, path.join(work, 'manual.mp4'), [0])
+    assert(fs.readFileSync(file, 'utf8').includes('https://manual.test/checked'))
+    claim.source = 'https://manual.test/changed'
+    assert.equal(shared.confirmedFactClaims(fixture).length, 0)
+    claim.verifiedRevision = shared.factClaimRevision(claim, fixture.clips)
+    fixture.clips[0].narration += ' Edited.'
+    assert.equal(shared.confirmedFactClaims(fixture).length, 0)
   })
   if (process.argv.includes('--live')) {
     const live = await bundle('src/main/services/researchWeb.ts', 'live', false)

@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { CheckCircle2, ExternalLink, RotateCcw, Search, ShieldCheck, Zap } from 'lucide-react'
-import type { FactCheck, FactClaim, HookIdea } from '@shared/types'
+import type { Clip, FactCheck, FactClaim, HookIdea } from '@shared/types'
+import { factClaimRevision, researchScriptRevision } from '@shared/research'
 import { Badge, Button, Modal, cx, inputCls } from '../../components/ui'
 import { clipNumber, errorText, relativeTime } from '../../lib/format'
 import { useElapsed } from '../../lib/progress'
@@ -87,7 +88,8 @@ const VERDICT: Record<FactClaim['verdict'], { label: string; tone: 'ok' | 'warn'
 }
 
 /** Claims still worth a look: anything not judged likely that the user has not ticked. */
-export const openClaims = (fc: FactCheck | undefined): number => (fc?.claims ?? []).filter((c) => c.verdict !== 'likely' && !c.done).length
+export const openClaims = (fc: FactCheck | undefined, clips: Clip[]): number => (fc?.claims ?? [])
+  .filter((c) => c.verdict !== 'likely' && (!c.done || c.verifiedRevision !== factClaimRevision(c, clips))).length
 
 /**
  * The script's checkable facts. The AI marks and explains them and suggests a search, but gives no links (it
@@ -95,6 +97,7 @@ export const openClaims = (fc: FactCheck | undefined): number => (fc?.claims ?? 
  */
 export function FactCheckDialog({ open, onClose, onGoTo }: { open: boolean; onClose: () => void; onGoTo: (clipIndex: number) => void }) {
   const project = useProject((s) => s.project)
+  const clips = useProject((s) => s.clips)
   const updateEditor = useProject((s) => s.updateEditor)
   const flush = useProject((s) => s.flush)
   const { toast } = useApp()
@@ -103,14 +106,25 @@ export function FactCheckDialog({ open, onClose, onGoTo }: { open: boolean; onCl
   const elapsed = useElapsed(busy)
   if (!project) return null
   const fc = project.editor.factCheck
-  const claims = (fc?.claims ?? []).filter((c) => !onlyOpen || (c.verdict !== 'likely' && !c.done))
+  const isConfirmed = (c: FactClaim): boolean => c.done && c.verifiedRevision === factClaimRevision(c, clips)
+  const claims = (fc?.claims ?? []).filter((c) => !onlyOpen || (c.verdict !== 'likely' && !isConfirmed(c)))
 
   const run = async (): Promise<void> => {
     setBusy(true)
     try {
       await flush()
+      const initial = useProject.getState(), revision = researchScriptRevision(initial.clips)
+      const researchBefore = JSON.stringify(initial.project?.editor.research)
       const result = await window.api.story.factCheck(project.id)
-      updateEditor({ factCheck: result })
+      const current = useProject.getState()
+      if (current.project?.id !== project.id || current.project.synopsis !== initial.project?.synopsis
+        || researchScriptRevision(current.clips) !== revision || JSON.stringify(current.project.editor.research) !== researchBefore) {
+        toast('info', 'Naskah atau sumber berubah selama pemeriksaan. Jalankan Periksa ulang untuk teks terbaru.')
+        return
+      }
+      const { research, ...factCheck } = result
+      updateEditor({ factCheck, ...(research ? { research } : {}) })
+      await flush()
       toast('success', result.claims.length ? `${result.claims.length} klaim ditemukan.` : 'Tidak ada klaim fakta yang perlu dicek di naskah ini.')
     } catch (e) {
       toast('error', errorText(e))
@@ -120,7 +134,13 @@ export function FactCheckDialog({ open, onClose, onGoTo }: { open: boolean; onCl
   }
 
   const patch = (id: string, p: Partial<FactClaim>): void => {
-    if (fc) updateEditor({ factCheck: { ...fc, claims: fc.claims.map((c) => (c.id === id ? { ...c, ...p } : c)) } })
+    if (fc) updateEditor({ factCheck: { ...fc, claims: fc.claims.map((c) => {
+      if (c.id !== id) return c
+      const next = { ...c, ...p }
+      if (p.source !== undefined && p.source !== c.source) next.done = false
+      next.verifiedRevision = next.done ? factClaimRevision(next, clips) : undefined
+      return next
+    }) } })
   }
 
   return (
@@ -128,7 +148,7 @@ export function FactCheckDialog({ open, onClose, onGoTo }: { open: boolean; onCl
       open={open}
       onClose={onClose}
       title="Cek fakta"
-      subtitle={fc ? `Diperiksa ${relativeTime(fc.checkedAt)} · ${openClaims(fc)} belum dicek` : 'AI menandai tahun, nama, angka, dan peristiwa yang sebaiknya kamu pastikan.'}
+      subtitle={fc ? `Diperiksa ${relativeTime(fc.checkedAt)} · ${openClaims(fc, clips)} belum dicek` : 'AI menandai tahun, nama, angka, dan peristiwa yang sebaiknya kamu pastikan.'}
       width={760}
     >
       <div className="flex flex-wrap items-center gap-2">
@@ -143,12 +163,13 @@ export function FactCheckDialog({ open, onClose, onGoTo }: { open: boolean; onCl
       </div>
       <p className="text-[13px] leading-relaxed text-muted">
         AI bisa salah dan sering mengarang link, jadi ia hanya memberi kata kunci pencarian. Klik <b className="text-ink-2">Cari</b>, pastikan faktanya, lalu
-        tempel link atau nama sumbernya. Sumber yang kamu isi otomatis masuk ke paket upload saat ekspor.
+        tempel link atau nama sumbernya, lalu tandai sudah dicek. Sumber manual ikut ekspor setelah kamu konfirmasi untuk teks adegan saat ini.
+        Pemeriksaan ini juga mencocokkan kutipan riset dengan narasi; setelah mengedit narasi, jalankan Periksa ulang.
       </p>
       <div className="scroll-thin flex max-h-[52vh] flex-col gap-2 overflow-y-auto pr-1">
         {fc && claims.length === 0 && <p className="py-4 text-center text-sm text-muted">{onlyOpen ? 'Semua klaim sudah dicek.' : 'Tidak ada klaim fakta di naskah ini.'}</p>}
         {claims.map((c) => (
-          <div key={c.id} className={cx('flex flex-col gap-1.5 rounded-xl border px-3.5 py-3', c.done ? 'border-ok-ink/30 bg-ok-soft/40' : 'border-line-2 bg-surface')}>
+          <div key={c.id} className={cx('flex flex-col gap-1.5 rounded-xl border px-3.5 py-3', isConfirmed(c) ? 'border-ok-ink/30 bg-ok-soft/40' : 'border-line-2 bg-surface')}>
             <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
@@ -175,15 +196,15 @@ export function FactCheckDialog({ open, onClose, onGoTo }: { open: boolean; onCl
               </button>
               <button
                 type="button"
-                aria-pressed={c.done}
-                onClick={() => patch(c.id, { done: !c.done })}
+                aria-pressed={isConfirmed(c)}
+                onClick={() => patch(c.id, { done: !isConfirmed(c) })}
                 className={cx(
                   'inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-semibold',
-                  c.done ? 'border-ok-ink bg-ok-soft text-ok-ink' : 'border-line-2 text-ink-2 hover:border-ink-2'
+                  isConfirmed(c) ? 'border-ok-ink bg-ok-soft text-ok-ink' : 'border-line-2 text-ink-2 hover:border-ink-2'
                 )}
               >
                 <CheckCircle2 className="size-3.5" />
-                {c.done ? 'Sudah dicek' : 'Tandai sudah dicek'}
+                {isConfirmed(c) ? 'Sudah dicek' : 'Tandai sudah dicek'}
               </button>
             </div>
             <span className="text-[14px] font-semibold leading-snug">{c.claim}</span>

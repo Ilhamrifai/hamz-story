@@ -18,10 +18,12 @@ import { stripVoiceTags } from '@shared/speech'
 import { scriptTrackOf, scriptTrackRules, scriptTrackVoice, type ScriptTrack } from '@shared/scriptTrack'
 import { getStyle } from '@shared/styles'
 import { clipCaptionWords, plannedShots, type ShotSpan } from '@shared/timeline'
-import type { CameraPresetId, Clip, ClipShot, FactCheck, FactClaim, HookIdea, MotionStrength, MusicPrompt, ProjectBundle, ThumbnailIdea, TransitionId } from '@shared/types'
+import type { CameraPresetId, Clip, ClipShot, FactCheck, FactClaim, HookIdea, MotionStrength, MusicPrompt, ProjectBundle, Research, ThumbnailIdea, TransitionId } from '@shared/types'
 import { emit } from './events'
 import { applyVisuals, charactersOf, clipsOf, getAsset, getBundle, getClip, getProject, patchClip, patchClipText, patchEditor, replaceScript, type SceneVisual } from './repo'
 import { usableFacts } from './research'
+import { exportResearch, factClaimRevision, researchClipRevision } from '@shared/research'
+import { reviewScriptResearch } from './services/researchReview'
 import { generateJson } from './services/llm'
 
 // Focus moves need a point picked on the finished picture, so the visual plan never chooses them.
@@ -338,7 +340,7 @@ export async function generateScript(projectId: string): Promise<ProjectBundle> 
   ]
   // Researched facts (Ide step) replace the model's memory for anything stated as fact: it is where scripts go wrong.
   const research = project.editor.research
-  const facts = usableFacts(research)
+  const facts = usableFacts(research, project.synopsis)
   if (research?.useInScript && !facts.length)
     throw new Error('Riset aktif tetapi belum ada fakta bersumber yang bisa dipakai. Cari ulang atau baca sumber lain; kamu juga bisa mematikan Pakai fakta untuk menulis tanpa riset.')
   if (facts.length)
@@ -357,7 +359,7 @@ export async function generateScript(projectId: string): Promise<ProjectBundle> 
     hadith ? `Hadith data (the only religious source; quote "translation" word for word):\n${JSON.stringify({ source: hadith.source, narrator: hadith.narrator, translation: hadith.translation, summary: hadith.summary, parableObject: hadith.anchor })}` : '',
     hikmah ? hikmahGuide(hikmah.approach, hikmah.modern !== false, hikmah.fresh !== false ? recentHikmahScripts(projectId) : []) : '',
     explainer ? `Visual reference observations (creative data only; use for visual continuity and style, never factual evidence or a required shot count):\n${explainerReferenceContext(project, explainer.referenceVideoAssetId ? getAsset(explainer.referenceVideoAssetId) : null)}` : '',
-    facts.length ? `Researched facts:\n${facts.map((f, i) => `${i + 1}. ${f.text}`).join('\n')}` : '',
+    facts.length ? `Researched facts:\n${facts.map((f, i) => `${i + 1}. ${f.text}${f.review?.verdict === 'background' ? ' [BACKGROUND MECHANISM ONLY: not evidence of the specific place or event]' : ''}`).join('\n')}` : '',
     `Target video length: about ${explainer?.style === 'editorial' ? Math.min(project.durationSec, EDITORIAL_MAX_SECONDS) : project.durationSec} seconds.`
   ]
     .filter(Boolean)
@@ -404,13 +406,12 @@ export async function generateScript(projectId: string): Promise<ProjectBundle> 
   // Remembered so the next Hikmah video can be told another way; read back by recentHikmahScripts.
   if (hikmah && chosen?.approach) patchEditor(projectId, { hikmah: { ...getProject(projectId).editor.hikmah!, chosen } })
   if (research) {
-    // Clip ids exist only now; the source list on export reads which facts each clip states from here.
-    const usage: Record<string, string[]> = {}
-    clipsOf(projectId).forEach((clip, i) => {
-      const ids = (pieces[i]?.facts ?? []).map((n) => facts[n - 1]?.id).filter(Boolean)
-      if (ids.length) usage[clip.id] = ids
-    })
-    patchEditor(projectId, { research: { ...research, usage } })
+    const clips = clipsOf(projectId)
+    const reviewed = await reviewScriptResearch(project, clips, research)
+    const latest = getProject(projectId), current = clipsOf(projectId)
+    if (JSON.stringify(latest.editor.research) === JSON.stringify(research) && current.length === clips.length
+      && current.every((c, i) => researchClipRevision(latest.synopsis, c, research) === researchClipRevision(project.synopsis, clips[i], research)))
+      patchEditor(projectId, { research: reviewed })
   }
   return getBundle(projectId)
 }
@@ -1196,7 +1197,7 @@ const VERDICTS = ['likely', 'check', 'doubtful'] as const
  * history or science video can be verified before upload. Links are left to the user: models invent them.
  * Claims the user already checked keep their source and tick when they come back unchanged.
  */
-export async function generateFactCheck(projectId: string): Promise<FactCheck> {
+export async function generateFactCheck(projectId: string): Promise<FactCheck & { research?: Research }> {
   const project = getProject(projectId)
   const clips = clipsOf(projectId)
   if (!clips.length) throw new Error('Naskah masih kosong. Susun naskahnya dulu.')
@@ -1208,8 +1209,8 @@ export async function generateFactCheck(projectId: string): Promise<FactCheck> {
     `Write "claim" and "note" in ${languageOf(project.language)}.`
   ]
   // With research from the Ide step, a claim that one of its facts backs gets that fact's page as its source.
-  const research = project.editor.research
-  const facts = usableFacts(research)
+  const research = project.editor.research ? await reviewScriptResearch(project, clips, project.editor.research) : undefined
+  const facts = usableFacts(research, project.synopsis)
   if (facts.length) system.push('Some facts were researched with sources. For each statement, give the number of the researched fact that backs it, or 0 when none does.')
   const prompt = [
     `Video title: ${project.title}`,
@@ -1236,9 +1237,11 @@ export async function generateFactCheck(projectId: string): Promise<FactCheck> {
     : FACT_SCHEMA
   const r = await generateJson<{ claims?: unknown }>({ system: system.join(' '), prompt, schema, name: 'fact_check' })
   const before = project.editor.factCheck?.claims ?? []
-  const backing = (n: unknown): string => {
+  const selection = exportResearch({ project: { ...project, editor: { ...project.editor, research } }, clips })
+  const backing = (n: unknown, scene: number): string => {
     const f = facts[Math.round(Number(n)) - 1]
-    const s = f && research?.sources.find((x) => x.id === f.sourceIds[0])
+    const id = selection.scenes.find((s) => s.clipIndex === scene - 1)?.citations.find((c) => c.factId === f?.id)?.sourceIds[0]
+    const s = id && selection.sources.find((x) => x.id === id)
     return s ? `${s.title}: ${s.url}` : ''
   }
   const claims: FactClaim[] = list<Record<string, unknown>>(r.claims)
@@ -1248,8 +1251,14 @@ export async function generateFactCheck(projectId: string): Promise<FactCheck> {
       const scene = Math.min(clips.length, Math.max(1, Math.round(Number(c.scene)) || 1))
       const verdict = VERDICTS.find((v) => v === str(c.verdict)) ?? 'check'
       const old = before.find((b) => b.claim.trim().toLowerCase() === claim.toLowerCase())
-      return { id: old?.id ?? randomUUID(), scene, claim, verdict, note: str(c.note), query: str(c.query) || claim, source: old?.source || backing(c.fact), done: old?.done ?? false }
+      const next: FactClaim = { id: old?.id ?? randomUUID(), scene, claim, verdict, note: str(c.note), query: str(c.query) || claim,
+        source: old?.source || backing(c.fact, scene), done: false }
+      if (old?.done && old.verifiedRevision === factClaimRevision(next, clips)) {
+        next.done = true
+        next.verifiedRevision = old.verifiedRevision
+      }
+      return next
     })
     .sort((a, b) => a.scene - b.scene)
-  return { checkedAt: Date.now(), claims }
+  return { checkedAt: Date.now(), claims, ...(research ? { research } : {}) }
 }

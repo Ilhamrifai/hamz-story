@@ -269,7 +269,7 @@ export function ScriptStep() {
             <span className="text-muted">Durasi akhir tiap adegan mengikuti panjang suara narasinya.</span>
             <span className="flex-1" />
             <Button size="sm" icon={<ShieldCheck className="size-4" />} onClick={() => setFactOpen(true)}>
-              {project.editor.factCheck ? `Cek fakta · ${openClaims(project.editor.factCheck) || 'semua dicek'}` : 'Cek fakta'}
+              {project.editor.factCheck ? `Cek fakta · ${openClaims(project.editor.factCheck, clips) || 'semua dicek'}` : 'Cek fakta'}
             </Button>
           </div>
           <FactCheckDialog

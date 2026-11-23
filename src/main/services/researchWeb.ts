@@ -195,13 +195,15 @@ export async function readResearchDocument(candidate: ResearchDocument): Promise
       try {
         const work = (await jsonAt(`https://api.crossref.org/works/${encodeURIComponent(doi)}`)).message
         const found = crossrefDocument(work)
-        if (found) {
-          Object.assign(source, { title: found.source.title, year: found.source.year })
+        if (found && found.source.doi?.toLowerCase() === doi.toLowerCase()) {
+          Object.assign(source, { title: found.source.title, year: found.source.year, url: found.source.url, site: found.source.site })
           if (found.text) return { source: { ...source, readStatus: 'abstract', evidenceUrl: found.source.evidenceUrl }, text: found.text.slice(0, 12_000) }
         }
       } catch { /* A publisher page may still have readable text when metadata is unavailable. */ }
     }
     const response = await fetchResearchPage(source.url)
+    source.url = response.url
+    source.site = siteOf(response.url)
     const $ = load(response.body)
     const meta = (name: string): string => $(`meta[name="${name}"], meta[property="${name}"]`).first().attr('content')?.trim() ?? ''
     const title = meta('citation_title') || meta('og:title') || $('title').first().text().trim()
@@ -209,7 +211,7 @@ export async function readResearchDocument(candidate: ResearchDocument): Promise
     if (title) source.title = cleanText(title).slice(0, 300)
     source.doi ??= doiOf(meta('citation_doi') || meta('dc.identifier') || '')
     source.year ??= yearOf(meta('citation_publication_date') || meta('article:published_time') || meta('dc.date'))
-    if (source.doi) source.kind = 'journal'
+    source.kind = source.doi ? 'journal' : sourceKind(response.url)
     $('script, style, nav, header, footer, aside, form, noscript, svg, [role="navigation"], .references, #references, .cookie-banner').remove()
     const abstract = $('[id="abstract"], .abstract, [class*="abstract-content"], [data-title="Abstract"]').first()
     let text = cleanText(abstract.text())

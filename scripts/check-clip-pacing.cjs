@@ -47,6 +47,7 @@ async function main() {
     'src/main/repo.ts': `export const getProject=()=>globalThis.__pacingProject;export const getBundle=()=>({project:globalThis.__pacingProject});export const replaceScript=(id,title,clips)=>globalThis.__pacingClips=clips;export const clipsOf=()=>[];export const charactersOf=()=>[];export const getAsset=()=>null;export const getClip=()=>null;export const patchEditor=()=>{};export const applyVisuals=()=>{};export const patchClip=()=>{};export const patchClipText=()=>{};`,
     'src/main/services/llm.ts': 'export const generateJson=req=>globalThis.__pacingGenerate(req);',
     'src/main/events.ts': 'export const emit={progress:()=>{}};',
+    'src/main/similarity.ts': 'export const recentHikmahScripts=()=>[];',
     'src/main/research.ts': 'export const usableFacts=()=>[];',
     'src/main/cooking.ts': "export const generateCookingPlan=()=>{throw Error('Unexpected cooking planner')};",
     'src/main/geo.ts': "export const generateGeoPlan=()=>{throw Error('Unexpected geo planner')};export const suggestGeoIdeas=()=>{throw Error('Unexpected geo ideas')};"

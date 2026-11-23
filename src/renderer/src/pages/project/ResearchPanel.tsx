@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react'
 import { Check, ExternalLink, Link2, Search, X } from 'lucide-react'
 import type { Research } from '@shared/types'
+import { researchFactRevision, usableResearchFacts } from '@shared/research'
 import { Badge, Button, Switch, confirmDialog, cx, inputCls } from '../../components/ui'
 import { errorText, relativeTime } from '../../lib/format'
 import { useElapsed, useVisualsProgress } from '../../lib/progress'
@@ -50,10 +51,10 @@ export function ResearchPanel() {
       if (useProject.getState().project?.id !== project.id || useProject.getState().project?.synopsis !== project.synopsis) return
       updateEditor({ research: r.research })
       await flush()
-      const plain = r.research.facts.filter((f) => !f.sourceIds.length).length
+      const plain = r.research.facts.filter((f) => f.review?.verdict === 'rejected' || !f.sourceIds.length).length
       toast(
         'success',
-        `${r.research.facts.length} fakta dari ${r.research.sources.filter((s) => !s.manual).length} sumber.${plain ? ` ${plain} fakta tanpa sumber tidak dicentang.` : ''}`
+        `${r.research.facts.length - plain} fakta lolos pemeriksaan kutipan dan relevansi.${plain ? ` ${plain} fakta belum didukung dan tidak dipilih.` : ''}`
       )
     } catch (e) {
       toast('error', errorText(e))
@@ -88,15 +89,21 @@ export function ResearchPanel() {
       const base: Research = latest.editor.research ?? { searchedAt: Date.now(), engine: 'manual', facts: [], sources: [], useInScript: true }
       const old = base.sources.find((s) => s.url === result.source.url)
       const source = { ...result.source, id: old?.id ?? result.source.id }
-      const facts = result.facts.map((f) => ({ ...f, sourceIds: f.sourceIds.map((id) => id === result.source.id ? source.id : id), evidence: f.evidence?.map((e) => ({ ...e, sourceId: e.sourceId === result.source.id ? source.id : e.sourceId })) }))
+      const sources = [...base.sources.filter((s) => s.id !== source.id), source]
+      const facts = result.facts.map((f) => {
+        const previous = base.facts.find((p) => p.text.toLowerCase() === f.text.toLowerCase() && p.sourceIds.includes(source.id))
+        const next = { ...f, id: previous?.id ?? f.id, use: f.use && (previous?.use ?? true), sourceIds: f.sourceIds.map((id) => id === result.source.id ? source.id : id), evidence: f.evidence?.map((e) => ({ ...e, sourceId: e.sourceId === result.source.id ? source.id : e.sourceId })) }
+        if (next.review) next.review = { ...next.review, revision: researchFactRevision(project.synopsis, next, sources) }
+        return next
+      })
       // A failed reread must not leave older claims from this source enabled.
       const previous = base.facts.map((f) => source.readStatus === 'unavailable' && f.sourceIds.includes(source.id) ? { ...f, use: false } : f)
-      updateEditor({ research: { ...base, sources: [...base.sources.filter((s) => s.id !== source.id), source],
-        facts: [...previous, ...facts.filter((f) => !previous.some((p) => p.text.toLowerCase() === f.text.toLowerCase() && p.sourceIds.includes(source.id)))] } })
+      updateEditor({ research: { ...base, sources,
+        facts: [...previous.filter((p) => !facts.some((f) => f.id === p.id)), ...facts] } })
       await flush()
       setLink('')
       if (result.note) toast('info', result.note)
-      else toast('success', `${facts.length} fakta dengan kutipan dari ${source.readStatus === 'abstract' ? 'abstrak' : 'artikel'}.`)
+      else toast('success', `${facts.filter((f) => f.use).length} fakta lolos pemeriksaan dari ${source.readStatus === 'abstract' ? 'abstrak' : 'artikel'}.`)
     } catch (e) {
       toast('error', errorText(e))
     } finally {
@@ -106,7 +113,8 @@ export function ResearchPanel() {
     }
   }
 
-  const ticked = research?.facts.filter((f) => f.use).length ?? 0
+  const selectedFacts = new Set(usableResearchFacts(research && { ...research, useInScript: true }, project.synopsis).map((f) => f.id))
+  const ticked = selectedFacts.size
   return (
     <fieldset disabled={busy} className="min-w-0 flex flex-col gap-3 rounded-2xl border border-line bg-surface px-[18px] py-4">
       <div className="flex items-start justify-between gap-3">
@@ -139,21 +147,22 @@ export function ResearchPanel() {
           </div>
           <ul className="flex flex-col gap-1.5">
             {research.facts.map((f) => (
-              <li key={f.id} className={cx('group flex items-start gap-2.5 rounded-xl border px-3 py-2', f.use ? 'border-line-2 bg-surface' : 'border-dashed border-line bg-paper')}>
+              <li key={f.id} className={cx('group flex items-start gap-2.5 rounded-xl border px-3 py-2', selectedFacts.has(f.id) ? 'border-line-2 bg-surface' : 'border-dashed border-line bg-paper')}>
                 <button
                   type="button"
                   role="checkbox"
-                  aria-checked={f.use}
+                  aria-checked={selectedFacts.has(f.id)}
                   aria-label="Pakai fakta ini"
+                  disabled={!!f.review && (f.review.verdict === 'rejected' || f.review.revision !== researchFactRevision(project.synopsis, f, research.sources))}
                   onClick={() => set({ facts: research.facts.map((x) => (x.id === f.id ? { ...x, use: !x.use } : x)) })}
                   className={cx(
                     'mt-0.5 flex size-[18px] shrink-0 items-center justify-center rounded-[5px] border-[1.5px]',
-                    f.use ? 'border-ink bg-ink text-paper' : 'border-line-2 bg-surface'
+                    selectedFacts.has(f.id) ? 'border-ink bg-ink text-paper' : 'border-line-2 bg-surface'
                   )}
                 >
-                  {f.use && <Check className="size-3" strokeWidth={3} />}
+                  {selectedFacts.has(f.id) && <Check className="size-3" strokeWidth={3} />}
                 </button>
-                <div className={cx('min-w-0 flex-1 text-[14px] leading-snug', !f.use && 'text-muted')}>
+                <div className={cx('min-w-0 flex-1 text-[14px] leading-snug', !selectedFacts.has(f.id) && 'text-muted')}>
                   {f.text}{' '}
                   {f.sourceIds.length ? (
                     f.sourceIds.map((id) => {
@@ -176,10 +185,16 @@ export function ResearchPanel() {
                   ) : (
                     <Badge tone="draft">tanpa sumber</Badge>
                   )}
+                  <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[12px] text-ink-2">
+                    <Badge tone={!f.review || f.review.revision !== researchFactRevision(project.synopsis, f, research.sources) ? 'warn' : f.review.verdict === 'direct' ? 'ok' : f.review.verdict === 'background' ? 'info' : 'warn'}>
+                      {!f.review || f.review.revision !== researchFactRevision(project.synopsis, f, research.sources) ? 'Perlu diperiksa ulang' : ({ direct: 'Bukti langsung', background: 'Latar penjelasan', rejected: 'Belum mendukung klaim' })[f.review.verdict]}
+                    </Badge>
+                    <span>{!f.review || f.review.revision !== researchFactRevision(project.synopsis, f, research.sources) ? 'Cari ulang sumber atau baca kembali artikelnya.' : f.review.note}</span>
+                  </div>
                   {!!f.evidence?.length && <details className="mt-2 text-[12px] text-ink-2">
                     <summary className="cursor-pointer">Kutipan pendukung ({f.evidence.length})</summary>
                     {f.evidence.map((e, i) => <blockquote key={i} className="mt-2 break-words border-l-2 border-line-2 pl-2">
-                      [{research.sources.findIndex((s) => s.id === e.sourceId) + 1}] “{e.quote}”
+                      [{research.sources.findIndex((s) => s.id === e.sourceId) + 1}] {e.scope === 'background' && <span>Latar penjelasan: </span>}“{e.quote}”
                     </blockquote>)}
                   </details>}
                 </div>
@@ -254,7 +269,7 @@ export function ResearchPanel() {
           Baca sumber
         </Button>
       </div>
-      <p className="text-[12px] leading-relaxed text-muted">Artikel terkunci atau PDF langsung bisa belum terbaca. Abstrak tidak dianggap teks lengkap. Kutipan perlu ditinjau agar kesimpulannya sesuai batas studi.</p>
+      <p className="text-[12px] leading-relaxed text-muted">Latar penjelasan membantu menjelaskan mekanisme, tetapi tidak membuktikan peristiwa atau lokasi tertentu. Artikel terkunci dan PDF bisa belum terbaca; abstrak bukan teks lengkap. Ekspor hanya menyertakan sumber yang lolos pemeriksaan untuk narasi saat ini. AI tetap bisa salah; periksa kutipannya.</p>
     </fieldset>
   )
 }

@@ -257,7 +257,7 @@ export interface StudioApi {
     /** Three alternative opening lines for scene 1. */
     hooks(projectId: string): Promise<HookIdea[]>
     /** The script's checkable facts with verdicts and search queries (keeps what the user already checked). */
-    factCheck(projectId: string): Promise<FactCheck>
+    factCheck(projectId: string): Promise<FactCheck & { research?: Research }>
     /** Earlier projects whose narration reads like this text (local, no AI), plus those on the same hadith. */
     similar(projectId: string, narration: string): Promise<ScriptMatch[]>
     /** One request to the active model with a frame of every clip: does each picture follow its narration? */

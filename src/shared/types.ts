@@ -440,6 +440,8 @@ export interface FactClaim {
   /** A link or reference the user confirmed; these go into the upload kit. */
   source: string
   done: boolean
+  /** Confirmation covers this claim, source and scene text; edits require another confirmation. */
+  verifiedRevision?: string
 }
 
 export interface FactCheck {
@@ -475,7 +477,9 @@ export interface ResearchFact {
   /** Ticked facts are the only ones the script may state as fact. */
   use: boolean
   /** Verbatim passages validated against retrieved text before accepting a new fact. */
-  evidence?: { sourceId: string; quote: string }[]
+  evidence?: { sourceId: string; quote: string; scope?: 'direct' | 'background' }[]
+  /** A separate evidence review, bound to the idea, statement, quotations and retrieved sources. */
+  review?: { verdict: 'direct' | 'background' | 'rejected'; note: string; revision: string }
 }
 
 /**
@@ -491,8 +495,17 @@ export interface Research {
   useInScript: boolean
   /** Which facts each clip states, by clip id; filled when the script is written from this research. */
   usage?: Record<string, string[]>
+  /** Only reviewed passages matching the current scene can contribute public export references. */
+  usageReview?: Record<string, { revision: string; citations: ResearchCitation[] }>
   /** Persistent explanations for unavailable providers and limited article access. */
   notes?: string[]
+}
+
+export interface ResearchCitation {
+  factId: string
+  sourceIds: string[]
+  passage: string
+  scope: 'direct' | 'background'
 }
 
 /** An alternative opening line for scene 1, written to keep viewers past the first seconds. */
