@@ -5,7 +5,7 @@ import { rmSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import ffmpegStatic from 'ffmpeg-static'
-import { openMotionFramingProblem, openMotionNumbersProblem, openMotionReadProblem, readOpenMotionSource, type OpenMotionModelData, type OpenMotionSample, type OpenMotionSource, type OpenMotionTextPiece } from '@shared/openMotion'
+import { openMotionExtraHides, openMotionFiguresProblem, openMotionFramingProblem, openMotionNumbersProblem, openMotionReadProblem, readOpenMotionSource, type OpenMotionExtra, type OpenMotionExtraHide, type OpenMotionModelData, type OpenMotionSample, type OpenMotionSource, type OpenMotionTextPiece } from '@shared/openMotion'
 import { binPath } from '../paths'
 import { isolateRenderer } from '../isolatedRenderer'
 import { chooseVideoEncoder, cpuVideoEncoder, type VideoEncoder } from '../videoEncoder'
@@ -84,24 +84,39 @@ export interface OpenMotionProbe {
   message: string
   /** Two frames of a scene that passed (JPEG, base64, at 30% and 65% of its length), for a model to look at. */
   frames?: string[]
+  /** The background people the scene built, as the kit dressed them; kept for the video's other clips. */
+  extras?: OpenMotionExtra[]
+  /** How long one frame took to draw while the scene was sampled, in milliseconds; absent when that pass did not run. */
+  frameMs?: number
+  /** The problem is worth a repair round but does not make the scene a failure. */
+  soft?: boolean
+  /** Beats in which the guard had to hide a background person: they are kept out of those beats whole. */
+  hides?: OpenMotionExtraHide[]
 }
+
+/** What a scene is told about the video's background people before it is built. */
+export interface OpenMotionStage { cast?: { id: string; look: string }[]; motion?: number; limit?: number; off?: boolean; hides?: OpenMotionExtraHide[] }
 
 /**
  * Runs a freshly written scene before anyone sees it: does it load, draw at several times without throwing, show more
  * than one flat colour, and change between two moments? A planner's source used to be saved unchecked, so a typo or
  * an empty stage only surfaced in the preview, and the user had to ask for the scene again by hand.
  */
-export async function probeOpenMotion(source: OpenMotionSource, duration: number, width: number, height: number, signal: AbortSignal, models: OpenMotionModelData[] = [], cuts: number[] = [], narration = ''): Promise<OpenMotionProbe> {
+export async function probeOpenMotion(source: OpenMotionSource, duration: number, width: number, height: number, signal: AbortSignal, models: OpenMotionModelData[] = [], cuts: number[] = [], narration = '', stage: OpenMotionStage = {}): Promise<OpenMotionProbe> {
   // A quarter-size stage is enough to see whether anything is drawn, and a software GPU answers quickly.
   const w = Math.round(width / 4), h = Math.round(height / 4)
   const { win, contents, open, privateSession, capture } = createStage(w, h)
   const destroy = (): void => { if (!win.isDestroyed()) win.destroy() }
   signal.addEventListener('abort', destroy, { once: true })
   const within = <T>(task: Promise<T>, ms = 30_000): Promise<T> => Promise.race([task, new Promise<never>((_r, reject) => setTimeout(() => reject(new Error('timed out: a frame took longer than 30 seconds')), ms))])
+  let extras: OpenMotionExtra[] = []
   try {
     await within(open(win))
     // The scene is written for the full size; the stage is scaled down around it so its own pixel maths still holds.
-    await within(contents.executeJavaScript(`document.body.style.zoom=${w / width};window.__openMotion.load(${JSON.stringify(source)}, ${width}, ${height}, ${duration}, ${JSON.stringify(models)})`), 60_000)
+    await within(contents.executeJavaScript(`document.body.style.zoom=${w / width};window.__openMotion.load(${JSON.stringify(source)}, ${width}, ${height}, ${duration}, ${JSON.stringify(models)}, ${JSON.stringify(stage)})`), 60_000)
+    extras = await within(contents.executeJavaScript('window.__openMotion.extras()') as Promise<OpenMotionExtra[]>)
+    let hides: OpenMotionExtraHide[] = []
+    const done = (result: OpenMotionProbe): OpenMotionProbe => ({ ...result, extras, hides })
     const pictures: Buffer[] = []
     const frames: string[] = []
     // A head's radius is reported as a share of the frame's width; this turns it into a share of the height. It was
@@ -132,9 +147,9 @@ export async function probeOpenMotion(source: OpenMotionSource, duration: number
     }
     const differ = (a: Buffer, b: Buffer): number => { let sum = 0; for (let i = 0; i < Math.min(a.length, b.length); i++) sum += Math.abs(a[i] - b[i]); return sum / Math.max(1, Math.min(a.length, b.length)) }
     if (pictures.slice(0, 4).filter((p) => spread(p) < 12).length >= 3)
-      return { problem: 'the picture is one flat colour at most sampled times: nothing visible is drawn (check that the renderer canvas is appended to root, the camera looks at the scene, lights exist and objects are in view)', message: 'Gambarnya kosong (satu warna rata).' }
+      return done({ problem: 'the picture is one flat colour at most sampled times: nothing visible is drawn (check that the renderer canvas is appended to root, the camera looks at the scene, lights exist and objects are in view)', message: 'Gambarnya kosong (satu warna rata).' })
     if (Math.max(differ(pictures[0], pictures[1]), differ(pictures[1], pictures[2]), differ(pictures[2], pictures[3])) < 0.6)
-      return { problem: 'nothing changes between t=0, 30%, 65% and 98% of the duration: render(t) does not animate from t', message: 'Tidak ada yang bergerak sepanjang adegan.' }
+      return done({ problem: 'nothing changes between t=0, 30%, 65% and 98% of the duration: render(t) does not animate from t', message: 'Tidak ada yang bergerak sepanjang adegan.' })
     // Near-black with no colour in it: an outline shell or an unlit mesh that has swallowed part of the picture. A
     // night sky is dark blue, so it does not count. One real scene showed a cart and a bowl as black slabs over half
     // the frame and passed every other test.
@@ -153,10 +168,10 @@ export async function probeOpenMotion(source: OpenMotionSource, duration: number
     }
     const pale = [0, 0.3, 0.65, 0.98].filter((_, i) => contrast(pictures[i]) < 9)
     if (pale.length)
-      return { problem: `the picture at ${pale.map((share) => (duration * share).toFixed(1)).join(', ')} s is washed out: the things in it are almost the same brightness as what is behind them. Give the main things a colour that stands out from the backdrop (a dark or saturated thing on a light page, or a darker page behind a pale thing)`, message: 'Gambar pucat: benda hampir sewarna dengan latarnya.' }
+      return done({ problem: `the picture at ${pale.map((share) => (duration * share).toFixed(1)).join(', ')} s is washed out: the things in it are almost the same brightness as what is behind them. Give the main things a colour that stands out from the backdrop (a dark or saturated thing on a light page, or a darker page behind a pale thing)`, message: 'Gambar pucat: benda hampir sewarna dengan latarnya.' })
     const slabs = pictures.slice(0, 4).map(inked)
     if (slabs.filter((share) => share > 0.3).length >= 2)
-      return { problem: `a flat black area covers ${Math.round(Math.max(...slabs) * 100)}% of the picture at several times: a mesh is drawn black (an outline on an open or very large shape, a material without light, or a huge dark object in front of the lens). Remove kit.outline from open, flat or large shapes and give every material a colour that the lights can show`, message: 'Sebagian besar gambar tertutup bidang hitam.' }
+      return done({ problem: `a flat black area covers ${Math.round(Math.max(...slabs) * 100)}% of the picture at several times: a mesh is drawn black (an outline on an open or very large shape, a material without light, or a huge dark object in front of the lens). Remove kit.outline from open, flat or large shapes and give every material a colour that the lights can show`, message: 'Sebagian besar gambar tertutup bidang hitam.' })
     // The lens has to keep moving: it is sampled every second (quickly, without capturing a picture), and a
     // second in which it neither travels, turns nor zooms is a static shot. Scenes without a 3D camera are not judged.
     const still: string[] = []
@@ -180,35 +195,42 @@ export async function probeOpenMotion(source: OpenMotionSource, duration: number
       before = lens
     }
     if (still.length >= 2)
-      return { problem: `the camera does not move at t = ${still.join(', ')} s (same position, direction and lens as a second earlier). Every beat needs a camera move for its whole length: call kit.shot(camera, t, start, end, type, target) for the beat that t falls in, with consecutive beats covering the whole duration`, message: 'Kamera diam di beberapa bagian.' }
+      return done({ problem: `the camera does not move at t = ${still.join(', ')} s (same position, direction and lens as a second earlier). Every beat needs a camera move for its whole length: call kit.shot(camera, t, start, end, type, target) for the beat that t falls in, with consecutive beats covering the whole duration`, message: 'Kamera diam di beberapa bagian.' })
     if (sliced.length >= 2 && sliced.length * 4 >= faced)
-      return { problem: `a person's face is cut in half by the edge of the frame at t = ${sliced.join(', ')} s. For a hand or a thing held, pass that hand or thing itself (an Object3D on the person) to kit.shot with action_close_up_follow and leave distance out: it then frames the thing together with the holder's whole head. Otherwise move the lens back or aim it at the head so the face is wholly in the picture, or keep the person wholly out of it`, message: 'Wajah tokoh terpotong tepi frame.' }
+      return done({ problem: `a person's face is cut in half by the edge of the frame at t = ${sliced.join(', ')} s. For a hand or a thing held, pass that hand or thing itself (an Object3D on the person) to kit.shot with action_close_up_follow and leave distance out: it then frames the thing together with the holder's whole head. Otherwise move the lens back or aim it at the head so the face is wholly in the picture, or keep the person wholly out of it`, message: 'Wajah tokoh terpotong tepi frame.' })
     // With a camera that pans and dives, a head crosses the edge now and then; only one cut at most sampled moments is bad framing.
     if (cut.length >= 3)
-      return { problem: `a person's head is cut by the edge of the frame at t = ${cut.join(', ')} s: move the camera back or aim it so every person in the shot has their whole head inside the picture with a little room around it, or move them fully out of frame`, message: 'Kepala tokoh terpotong tepi frame.' }
+      return done({ problem: `a person's head is cut by the edge of the frame at t = ${cut.join(', ')} s: move the camera back or aim it so every person in the shot has their whole head inside the picture with a little room around it, or move them fully out of frame`, message: 'Kepala tokoh terpotong tepi frame.' })
     // A close shot of a hand shows no head, so backs are counted against the moments that do show people.
     if (backs.length >= 2 && backs.length * 2 > peopled)
-      return { problem: `every person in the picture is seen in profile or from behind at t = ${backs.join(', ')} s. A kit person faces +z until its group.rotation.y is set, and kit.shot with a point as its target looks from the +z side: turn the people toward the lens side or toward each other (do not rotate anyone by Math.PI away from the lens), and pass a person's head or hand to kit.shot so the lens stands in front of them`, message: 'Tokoh terlihat dari belakang.' }
+      return done({ problem: `every person in the picture is seen in profile or from behind at t = ${backs.join(', ')} s. A kit person faces +z until its group.rotation.y is set, and kit.shot with a point as its target looks from the +z side: turn the people toward the lens side or toward each other (do not rotate anyone by Math.PI away from the lens), and pass a person's head or hand to kit.shot so the lens stands in front of them`, message: 'Tokoh terlihat dari belakang.' })
     if (differ(pictures[1], pictures[4]) > 2.5)
-      return { problem: 'render(t) at the same t gave a different picture the second time: state accumulates between calls instead of being computed from t (reset every transform, material and visibility from t)', message: 'Gambar di waktu yang sama berubah saat diulang.' }
+      return done({ problem: 'render(t) at the same t gave a different picture the second time: state accumulates between calls instead of being computed from t (reset every transform, material and visibility from t)', message: 'Gambar di waktu yang sama berubah saat diulang.' })
     // Every label text has to stay long enough to be read. Measured last and without capturing pictures; a GPU too
     // slow to draw the whole scene in time skips the check, since a scene that runs must not be thrown away for it.
     let survey: { texts: OpenMotionTextPiece[]; samples: OpenMotionSample[] } = { texts: [], samples: [] }
+    const surveyStart = Date.now()
     try { survey = await within(contents.executeJavaScript(`window.__openMotion.read(${READ_STEP_SEC})`) as Promise<typeof survey>, 90_000) } catch { /* Not measured. */ }
+    const surveyMs = Date.now() - surveyStart
     // The same pass shows how each shot frames what it films: the thing in focus in the picture and large enough,
     // an insert that kept the holder's head out, no jump cut and no leap of the lens inside a beat.
+    hides = openMotionExtraHides(survey.samples, cuts, duration)
     const framing = openMotionFramingProblem(survey.samples, cuts, READ_STEP_SEC)
-    if (framing.problem) return framing
+    if (framing.problem) return done(framing)
     // Only checked against a narration: a scene run without one (a test, a hand edit) has nothing to compare with.
     const invented = narration ? openMotionNumbersProblem(survey.texts, narration) : ''
-    if (invented) return { problem: invented, message: 'Label memuat angka yang tidak ada di narasi.' }
+    if (invented) return done({ problem: invented, message: 'Label memuat angka yang tidak ada di narasi.' })
     const unread = openMotionReadProblem(survey.texts, READ_STEP_SEC)
-    if (unread) return { problem: unread, message: 'Teks label tampil terlalu singkat untuk dibaca.' }
-    return { problem: '', message: '', frames }
+    if (unread) return done({ problem: unread, message: 'Teks label tampil terlalu singkat untuk dibaca.' })
+    // Background people are judged last: a scene whose story is wrong is sent back for that first.
+    const figures = openMotionFiguresProblem(survey.samples, READ_STEP_SEC, extras.length, stage.limit ?? 5, stage.off ? [] : extras.map((e) => e.id))
+    // A soft finding still hands over the frames: the scene is fit to be looked at and kept.
+    if (figures.problem) return done({ ...figures, ...(figures.soft ? { frames } : {}) })
+    return done({ problem: '', message: '', frames, ...(survey.samples.length ? { frameMs: Math.round((surveyMs / survey.samples.length) * 10) / 10 } : {}) })
   } catch (error) {
     if (signal.aborted) throw new Error('Penyusunan adegan dibatalkan.')
     const text = (error instanceof Error ? error.message : String(error)).replace(/\s+/g, ' ').slice(0, 400)
-    return { problem: `the code threw when it was run: ${text}`, message: `Kode adegan error: ${text.slice(0, 160)}` }
+    return { problem: `the code threw when it was run: ${text}`, message: `Kode adegan error: ${text.slice(0, 160)}`, extras }
   } finally {
     signal.removeEventListener('abort', destroy)
     destroy()

@@ -194,6 +194,7 @@ selama ekspor berjalan.
 ## Pengujian video referensi
 
 Mode OpenMotion dan pengujiannya dijelaskan di [openmotion.md](openmotion.md). Setelah build,
+`node scripts/check-openmotion-actors.cjs` menguji figuran di mesin render asli tanpa AI, dan
 `node scripts/check-openmotion-ui.cjs` menguji alur unggah → analisis → narasi terpisah → pratinjau → render dan
 ekspor melalui dev harness. `node scripts/check-openmotion-render.cjs` memeriksa seek DOM/Three.js/GSAP,
 portrait/landscape 30/60 fps, error, pembatalan dan output FFmpeg. Keduanya memakai data sementara tanpa API berbayar.

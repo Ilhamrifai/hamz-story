@@ -9,6 +9,21 @@ Cara menaikkan versi ada di [docs/pengembangan.md](docs/pengembangan.md#versi-da
 ## [Belum dirilis]
 
 ### Ditambahkan
+- **OpenMotion: figuran dan karakter anomali.** Tiap klip sekarang ditimbang apakah perlu orang di latar: yang
+  menjalani kehidupan tempat itu, yang bereaksi pada kejadian utama, yang membantu tokoh utama, yang memperagakan
+  perbandingan, atau satu karakter unik untuk humor kecil. AI boleh memutuskan klip lebih baik tanpa figuran, dan
+  alasannya tertulis di panduan gerak. Figuran digerakkan kit sendiri (berjalan, duduk, menonton, membawa barang,
+  mengobrol, bekerja, bereaksi), tidak pernah menutupi wajah tokoh utama, benda yang difilmkan, atau label, dan
+  tidak ikut menentukan posisi kamera. Figuran yang sama memakai pakaian yang sama di klip lain. Pengaturan baru di
+  panel adegan: Figuran (Otomatis/Manual), Kepadatan (Minim, Seimbang, Ramai), Karakter anomali (Otomatis, Nyala,
+  Mati), dan Gerak latar (Halus, Sedang, Hidup). Anomali tidak muncul di narasi duka atau pengingat agama.
+  Keputusan figuran berangkat dari isi narasi (tempat, kata yang menyebut orang lain, dan kandidat yang wajar ada di
+  sana); figuran yang akan menutupi tokoh utama tidak ikut di segmen itu sejak potongan kamera, jadi tidak hilang di
+  tengah shot; figuran yang menembus gerobak, pagar, meja, atau bangunan dikembalikan ke AI; dan sepuluh kelakuan
+  anomali dipilih menurut tempat serta riwayat pemakaiannya, tidak diulang dalam satu video.
+  Semua kandidat wajib dipertimbangkan beserta alasannya; tabrakan juga diperiksa untuk animasi manual.
+  Identitas figuran unik dipertahankan saat klipnya disusun ulang. Draf menyimpan durasi per putaran dan status
+  validasi; panel memberi peringatan jika adegan terakhir tersimpan meski uji otomatis belum lolos.
 - **OpenMotion: cara menjelaskan dipilih dari isi narasi.** Tiap segmen sekarang punya metode visual dan alasannya:
   peragaan tokoh, potong-buka, layar terbagi, simulasi partikel, selang waktu, ledak-urai, tembus pandang, diorama,
   sebab-akibat, evolusi sejarah, perbandingan skala, atau pengungkapan misteri. Tiap metode punya potongan kit

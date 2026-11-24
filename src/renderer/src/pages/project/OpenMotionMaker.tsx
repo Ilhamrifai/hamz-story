@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { Box, Film, Pause, Play, Sparkles, Square, Trash2, Upload } from 'lucide-react'
-import { OPEN_MOTION_MAX_MODELS, openMotionModeOf, readOpenMotionSource, type OpenMotionDraft, type OpenMotionMode, type OpenMotionModel, type OpenMotionModelData, type OpenMotionSource } from '@shared/openMotion'
+import { OPEN_MOTION_EXTRA_LIMIT, OPEN_MOTION_MAX_MODELS, openMotionExtrasOf, openMotionModeOf, readOpenMotionSource, type OpenMotionDraft, type OpenMotionExtraSettings, type OpenMotionMode, type OpenMotionModel, type OpenMotionModelData, type OpenMotionSource } from '@shared/openMotion'
 import type { AspectRatio, Clip } from '@shared/types'
 import { Button, Chip, Field, Modal, Progress, Segmented, inputCls } from '../../components/ui'
 import { errorText } from '../../lib/format'
@@ -104,6 +104,8 @@ function OpenMotionMaker({ clip, onClose }: { clip: Clip; onClose: () => void })
   const elapsed = useElapsed(busy || running), progress = useVisualsProgress(project?.id, busy, 'openMotionPlan')
   const changed = !!draft && !!source && ['title', 'guide', 'html', 'css', 'code'].some((key) => draft[key as keyof OpenMotionSource] !== source[key as keyof OpenMotionSource])
   const blocked = busy || running
+  const crowd = openMotionExtrasOf(project?.editor.openMotion?.extras)
+  const setCrowd = (patch: Partial<OpenMotionExtraSettings>): void => { if (!blocked) updateEditor({ openMotion: { ...project?.editor.openMotion, extras: { ...crowd, ...patch } } }) }
   useEffect(() => {
     let live = true
     void window.api.openMotion.draft(clip.id).then((value) => { if (live) { setDraft(value); setSource(value); setDirection(value?.direction ?? '') } }).catch((e) => { if (live) setError(errorText(e)) })
@@ -167,6 +169,34 @@ function OpenMotionMaker({ clip, onClose }: { clip: Clip; onClose: () => void })
             ? 'Gaya, warna, dan tokoh dipertahankan, tapi tiap bagian dijelaskan dengan cara yang paling cocok untuk narasimu. Berlaku saat adegan disusun.'
             : 'Hanya gaya gambar dan fakta yang dipertahankan; cara menjelaskan, penataan, dan kamera bebas. Berlaku saat adegan disusun.'}</p>
       </div>
+      <div aria-label="Figuran OpenMotion" className="flex flex-col gap-2 rounded-lg border border-line p-3 text-xs">
+        <span className="font-semibold">Figuran dan karakter latar</span>
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+          <div role="group" aria-label="Figuran" className="flex items-center gap-2"><span className="text-ink-2">Figuran</span>
+            <Segmented<OpenMotionExtraSettings['mode']> size="sm" value={crowd.mode} onChange={(next) => setCrowd({ mode: next })} options={[
+              { id: 'auto', label: 'Otomatis', title: 'AI menimbang tiap klip: perlu figuran atau lebih baik tanpa.' },
+              { id: 'manual', label: 'Manual', title: 'Hanya figuran yang kamu tulis sendiri.' }]} /></div>
+          <div role="group" aria-label="Kepadatan" className="flex items-center gap-2"><span className="text-ink-2">Kepadatan</span>
+            <Segmented<OpenMotionExtraSettings['density']> size="sm" value={crowd.density} onChange={(next) => setCrowd({ density: next })} options={[
+              { id: 'minimal', label: 'Minim', title: `Paling banyak ${OPEN_MOTION_EXTRA_LIMIT.minimal} figuran per klip.` },
+              { id: 'balanced', label: 'Seimbang', title: `Paling banyak ${OPEN_MOTION_EXTRA_LIMIT.balanced} figuran per klip.` },
+              { id: 'lively', label: 'Ramai', title: `Paling banyak ${OPEN_MOTION_EXTRA_LIMIT.lively} figuran per klip.` }]} /></div>
+          <div role="group" aria-label="Karakter anomali" className="flex items-center gap-2"><span className="text-ink-2">Karakter anomali</span>
+            <Segmented<OpenMotionExtraSettings['anomaly']> size="sm" value={crowd.anomaly} onChange={(next) => setCrowd({ anomaly: next })} options={[
+              { id: 'auto', label: 'Otomatis', title: 'Hanya kalau ceritanya santai dan leluconnya cocok dengan tempatnya.' },
+              { id: 'on', label: 'Nyala', title: 'Satu karakter unik per klip, selama suasananya memungkinkan.' },
+              { id: 'off', label: 'Mati', title: 'Tidak ada karakter anomali.' }]} /></div>
+          <div role="group" aria-label="Gerak latar" className="flex items-center gap-2"><span className="text-ink-2">Gerak latar</span>
+            <Segmented<OpenMotionExtraSettings['activity']> size="sm" value={crowd.activity} onChange={(next) => setCrowd({ activity: next })} options={[
+              { id: 'subtle', label: 'Halus', title: 'Figuran bergerak pelan dan tidak menarik perhatian.' },
+              { id: 'normal', label: 'Sedang', title: 'Gerak figuran wajar.' },
+              { id: 'lively', label: 'Hidup', title: 'Figuran lebih banyak bergerak dan berjalan lebih cepat.' }]} /></div>
+        </div>
+        {crowd.mode === 'manual' && <textarea aria-label="Figuran yang kamu mau" value={crowd.request} maxLength={300} rows={2} disabled={blocked} onChange={(e) => setCrowd({ request: e.target.value })} className={`${inputCls} py-2`} placeholder="Contoh: dua pembeli antre di samping gerobak, satu anak kecil lewat di belakang. Kosongkan kalau tidak mau figuran." />}
+        <p className="leading-relaxed text-muted">{crowd.mode === 'manual'
+          ? 'Hanya figuran yang kamu tulis di atas yang muncul. Kalau kosong, adegan disusun tanpa figuran.'
+          : `AI menimbang tiap klip dan boleh memutuskan tanpa figuran, paling banyak ${OPEN_MOTION_EXTRA_LIMIT[crowd.density]} orang.`} Figuran yang sama memakai pakaian yang sama di klip lain. Karakter anomali tidak muncul di narasi duka atau pengingat agama. Berlaku saat adegan disusun.</p>
+      </div>
       <div aria-label="Model 3D OpenMotion" className="flex flex-col gap-2 rounded-lg border border-line p-3 text-xs">
         <div className="flex flex-wrap items-center gap-2">
           <span className="font-semibold">Model 3D kamu</span>
@@ -178,6 +208,7 @@ function OpenMotionMaker({ clip, onClose }: { clip: Clip; onClose: () => void })
       </div>
       {error && <p role="alert" className="break-words text-sm text-bad-ink">{error}</p>}
       {draft?.stale && <p role="alert" className="text-xs text-sun-ink">Narasi, waktu suara, atau referensi berubah. Susun ulang sebelum merender.</p>}
+      {draft?.validation?.passed === false && <p role="alert" className="text-xs text-sun-ink">Adegan tersimpan, tetapi uji otomatis belum lolos setelah {draft.validation.attempts.length} putaran. Periksa pratinjau atau susun ulang sebelum memakai hasilnya.</p>}
       {draft && <>
         {modelData && <OpenMotionPreview draft={draft} aspect={project.aspectRatio} models={modelData} onReady={setReady} />}
         <details className="rounded-lg border border-line p-3 text-xs"><summary className="cursor-pointer font-semibold">Panduan gerak · {draft.title}</summary><p className="mt-2 whitespace-pre-wrap leading-relaxed">{draft.guide}</p></details>

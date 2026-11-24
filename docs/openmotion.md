@@ -28,7 +28,7 @@ Kode adegan menerima argumen kedelapan, `kit` (`renderer/src/openmotion/kit.ts`)
 berbingkai garis, yaitu `kit.person` (kepala bulat putih, badan kapsul polos/berkancing/batik, peci, rambut, caping,
 hijab, kumis, sembilan ekspresi, lengan dan kaki bersendi lewat `pose` dan `walk`), dan tempatnya: `sky`, `ground`,
 `bed`, `plant`, `plantRow`, `pot`, `fence`, `house`, `tree`, `palm`, `board`, `hoe`, `cloud`, `outline`, dan benda
-sehari-hari `table`, `stool`, `bowl`, `glass`, `cart` (gerobak), `motorbike`; kota: `road`, `shop`, `streetLamp`;
+sehari-hari `table`, `stool`, `bowl`, `glass`, `cart` (gerobak), `motorbike`; figuran: `extra`; kota: `road`, `shop`, `streetLamp`;
 ruangan: `room`, `indoorLight`; penampang penjelasan: `soilSection`, `potSection` (dengan `setWater`), `roots`, `flow`.
 Semuanya
 deterministik. Sumber lama tetap jalan karena `kit` ada di urutan terakhir.
@@ -145,6 +145,126 @@ diulang. Percobaan terakhir tetap disimpan supaya bisa dibuka dan diperbaiki lew
 Klip berikutnya menerima `previousScene`: HTML, CSS, dan kode klip sebelumnya (kode sampai 24.000 karakter), dengan
 aturan memakai tokoh dan tempat yang sama dan hanya mengganti penataan, kamera, dan aksi.
 
+## Figuran dan karakter anomali
+
+Tiap klip ditimbang apakah perlu orang di latar. Jawaban model memuat `extras: {use, reason, actors}`; keputusan dan
+alasannya ikut ditulis di panduan gerak ("Figuran:" atau "Tanpa figuran:"). Jenisnya (`OPEN_MOTION_EXTRA_KINDS`):
+`ambient` (menjalani kehidupan tempat itu), `reactive` (bereaksi pada kejadian utama), `supporting` (membantu aksi
+tokoh utama), `anomaly` (satu orang dengan kelakuan ganjil yang tidak berbahaya) dan `demonstrator` (orang kedua
+untuk memperagakan perbandingan).
+
+Figuran dibuat dengan satu panggilan, `kit.extra(id, {kind, role, look, at, to, facing, y, activity, pace, once, from,
+watch, with, carry, task, react, anomaly})`, lalu **digerakkan kit sendiri** dari waktu yang sedang digambar. Kode
+adegan tidak memanggil `pose`, `face`, atau `walkTo` untuk mereka, kecuali `activity: "manual"` (untuk `supporting`
+dan `demonstrator` yang aksinya mengikuti narasi). Aktivitas: `idle`, `walk` (bolak-balik dengan jeda, atau sekali
+dengan `once`), `sit` (kit menambah bangku), `watch`, `carry` (peti bawaan atau benda dari `carry`), `chat`
+(bergantian bicara dengan `with`), `work` (`sweep`, `wipe`, `hammer`, `stir`, `lift`). Reaksi ditumpangkan di atas
+aktivitas lewat `react: [{at, how, to, hold}]` dengan `how`: `turn`, `shock`, `laugh`, `clap`, `cheer`, `point`,
+`nod`; reaksi menghentikan langkah selama berlangsung. Anomali: `umbrella`, `silly_walk`, `overreact`, `peek`,
+`dance`, `backwards`.
+
+Penggeraknya (`kitDrivers`) dijalankan tepat sebelum tiap gambar, sesudah kode adegan selesai menata semua tokoh
+(`kitBeforeDraw`, dipanggil dari `Scene.onBeforeRender`), jadi kepala yang mengikuti tokoh utama mengikuti posisi
+tokoh di frame ini dan waktu yang sama selalu memberi gambar yang sama. Wajah diatur sebelum pose: pose membaca
+status "sedang bicara", dan urutan terbalik membuat anggukan memakai status frame sebelumnya (ditemukan oleh
+`check-openmotion-actors.cjs`).
+
+**Kamera tidak diatur figuran.** `kit.shot` mengeluarkan figuran dari perhitungan sisi lensa, tokoh utama terdekat,
+dan uji halangan, kecuali figuran itu sendiri yang difilmkan. Figuran berjalan, jadi lensa yang ikut menimbang
+mereka melompat di tengah segmen. Sebagai gantinya figuranlah yang mengalah (`guardExtras`): figuran yang menutupi
+wajah tokoh utama, benda yang difilmkan, atau label tidak digambar di frame itu (`cover`); begitu juga yang berdiri
+lebih dekat ke lensa daripada 55% jarak tokoh utama (`front`); shot dekat, insert, dan diagram menampilkan paling
+banyak satu figuran latar (`tight`); dan jumlahnya tidak pernah melebihi batas kepadatan (`limit`). `supporting` dan
+`demonstrator` tidak ikut dikurangi. Figuran lebih dari 18 m dari lensa tidak menggerakkan mulut atau tangan dan
+tidak melempar bayangan. Kepala figuran tidak ikut uji "kepala terpotong" dan "tokoh membelakangi".
+
+**Tokoh yang sama di seluruh video.** Uji otomatis mencatat figuran yang benar-benar dibangun (`window.__openMotion.
+extras()`: id, jenis, peran, dan tanda tangan tampilannya) ke `OpenMotionDraft.extras`. Saat klip lain disusun,
+`supportingCast` mengumpulkannya menurut urutan klip, termasuk klip yang disusun ulang, mengirimkannya ke model, dan
+meneruskannya ke kit lewat `setKitCast`: id yang sudah dikenal memakai tampilan pertamanya apa pun `look` yang
+ditulis kode. Id baru tanpa `look` mendapat tampilan dari namanya sendiri. Draf juga menyimpan `extraMotion` dan
+`extraLimit`, jadi pratinjau dan render memakai nilai yang sama dengan uji. Rencana yang membuat id baru untuk peran
+yang sudah ada di video (sementara pemilik peran itu tidak dipakai) dikembalikan ke model.
+
+Pengaturan ada di `editor.openMotion.extras` (dibaca dengan `openMotionExtrasOf`), tanpa kolom database baru:
+
+| Pengaturan | Pilihan | Bawaan |
+| --- | --- | --- |
+| Figuran | Otomatis, Manual (hanya yang ditulis pengguna; kosong berarti tanpa figuran) | Otomatis |
+| Kepadatan | Minim 0–1, Seimbang 0–3, Ramai 0–5 per klip | Seimbang |
+| Karakter anomali | Otomatis (hanya cerita santai), Nyala (satu per klip), Mati | Otomatis |
+| Gerak latar | Halus 0,5, Sedang 1, Hidup 1,5 (amplitudo gerak, dan langkah bawaan) | Halus |
+
+Narasi duka, bahaya, atau pengingat agama (`openMotionSombre`, dari kata-katanya) tidak pernah mendapat anomali,
+juga saat pengaturannya Nyala. Anomali yang sama tidak dipakai dua klip berturut-turut.
+
+Yang diperiksa sebelum adegan dijalankan (`openMotionExtrasPlanProblem`): jumlah melebihi batas, id yang direncanakan
+tetapi tidak dibangun atau sebaliknya, `kit.extra` dengan id yang bukan string biasa atau dipakai dua kali, anomali
+saat dimatikan atau di narasi serius, lebih dari satu anomali, anomali yang mengulang klip sebelumnya, figuran saat
+mode Manual tanpa permintaan, dan wajah baru untuk peran lama. Yang diukur saat adegan dijalankan
+(`openMotionFiguresProblem`, dari sampel `read(0.25)`): figuran di bawah lantai, figuran yang harus disembunyikan
+karena menutupi tokoh atau benda utama selama 1 detik atau lebih, dua orang di titik yang sama selama 1 detik, dan
+figuran di luar `kit.ground` selama 0,5 detik. Figuran yang berada di dalam gambar kurang dari 1 detik sepanjang klip
+juga dilaporkan, tetapi sebagai temuan lunak (`soft`): model diminta memperbaikinya selama masih ada jatah, dan kalau
+jatah habis adegannya tetap dianggap lolos. Uji pertama dengan model sungguhan menaruh figuran berpayung di tempat
+yang tidak pernah dilihat lensa. Uji ini dijalankan terakhir, sesudah uji cerita dan bingkai. Benda
+selain orang yang ditembus figuran (gerobak, pagar) juga diukur lewat kotak mesh lokal, seperti dijelaskan di bawah.
+
+**Keputusan dari isi narasi, bukan selera model.** Sebelum model ditanya, `openMotionExtraBrief` membaca narasi:
+jenis tempat (`harbour`, `ship`, `market`, `stall`, `street`, `village`, `workshop`, `school`, `house`, dari daftar
+kata `PLACES`), kata yang menyebut orang lain (warga, pembeli, awak, antre, berkerumun), apakah kalimatnya membahas
+cara kerja sesuatu (`focus`), dan kandidat figuran yang wajar ada di tempat itu beserta alasannya. Hasilnya dikirim
+sebagai `extraBrief`, dan model wajib menjawab tiap kandidat di `extras.considered` (`{role, use, why}`); jawabannya
+ditulis di panduan gerak ("Dipertimbangkan:"). `expects` bernilai `likely` kalau narasi menyebut orang lain di
+tempat yang memang berorang. Rencana tanpa figuran untuk narasi `likely` yang punya segmen lebar (pan, crane, atau
+diorama) dan kurang dari tiga tokoh utama dikembalikan **satu kali**; jawaban "tidak" yang kedua diterima sebagai
+keputusan. Klip yang seluruhnya diagram atau shot dekat tidak pernah didorong menambah orang. Uji pertama dengan
+model sungguhan menolak kerumunan pelabuhan yang disebut narasinya sendiri; melonggarkan kalimat aturan tidak
+mengubahnya.
+
+**Anomali dipilih per tempat dan riwayat.** Sepuluh kelakuan (`OPEN_MOTION_ANOMALY_NOTES`: yang lama ditambah
+`sleepy`, `wave`, `stack`, `stretch`), masing-masing dengan jenis tempat yang cocok. `extraBrief.anomalies` berisi
+tiga yang cocok dengan tempat narasi, diurutkan dari yang belum pernah dipakai video ini, lalu yang paling lama
+tidak dipakai di video lain (`openmotion-anomalies.json` di folder data, 20 terakhir). Anomali yang sudah dipakai
+klip lain di video yang sama ditolak selama masih ada pilihan lain. Dua uji pertama sama-sama memilih payung karena
+payung ada di urutan pertama daftar.
+
+**Tidak hilang di tengah shot.** Pengaman per frame tetap ada sebagai jaring terakhir, tetapi uji otomatis sekarang
+mengubah hasilnya menjadi jadwal (`openMotionExtraHides`): tiap segmen (dari satu potongan ke potongan berikutnya)
+yang di dalamnya pengaman harus menyembunyikan seorang figuran menjadi segmen yang tidak diikutinya sama sekali.
+Jadwal disimpan di `OpenMotionDraft.extraHides` dan diteruskan ke kit, jadi figuran pergi dan kembali tepat di
+potongan kamera, saat seluruh gambar memang berganti. Tidak ada pudar: figuran setengah tembus pandang di depan
+wajah tetap mengganggu. Penutupan 1 detik atau lebih tetap dikembalikan ke model untuk dipindah.
+
+**Tembus benda.** Tiga titik tubuh figuran (lutut, perut, dada) diuji terhadap kotak tiap mesh adegan di ruang mesh
+itu sendiri, jadi pagar yang miring tidak dianggap balok persegi. Tanah, jalan, langit, ruangan, dan benda setinggi
+kurang dari 30 cm tidak dihitung, begitu juga bangku dan bawaan figuran itu sendiri. Berada di dalam benda selama
+1 detik atau lebih dikembalikan ke model. Tidak ada mesin fisika; figuran tidak menghindar sendiri.
+
+**Bingkai figuran.** Dua ukuran lagi dari sampel yang sama, keduanya temuan lunak dan keduanya meminta figuran
+dipindah, bukan kamera diubah. `cropped`: kepala figuran yang besar di gambar (jari-jari minimal 8% setengah lebar
+frame) dan teriris tepi frame lebih dari seperempat diameternya; dilaporkan kalau terjadi 1 detik dalam 1,5 detik
+pertama klip, atau 1,5 detik di mana pun. Figuran yang berjalan masuk atau keluar melintasi tepi lebih cepat dari
+itu dan dibiarkan, begitu juga badan yang terpotong: itu komposisi biasa. Segmen yang memuat kepala teriris lebih
+dari 1,25 detik ikut masuk jadwal absen. `masked`: wajah figuran `reactive`, `supporting`, atau `demonstrator`
+yang berada di balik tiang, atap, atau benda lain selama 1 detik (sinar dari lensa ke kepala diuji terhadap kotak
+tiap mesh). Figuran `ambient` tidak diuji, karena wajahnya tidak membawa cerita. Video uji lima klip memuat kepala
+teriris di pembuka klip 1 selama 1,2 detik, dan itu lolos semua uji sebelumnya.
+
+Batas: di adegan yang diedit tangan tanpa uji ulang, figuran yang disembunyikan pengaman masih hilang seketika. Sudut pandang dua belahan `splitScreen`
+dinilai terpisah. Pilihan Manual bergantung pada model mengikuti teks permintaan; yang diuji keras hanya "kosong
+berarti tidak ada figuran".
+
+Penyempurnaan 24 November: setiap kandidat harus dijawab dengan peran yang cocok dan alasan tidak kosong;
+satu jawaban saja tidak lagi meloloskan daftar kandidat lainnya. Pemeriksaan tabrakan juga berlaku untuk
+`activity: manual`. Jadwal absen mencakup pengaman `tight` dan `limit`, selain `cover`/`front`, agar pembatasan
+shot dekat dan kepadatan tidak menghilangkan orang di tengah segmen yang sudah diuji.
+
+`OpenMotionDraft.validation` menyimpan status akhir, temuan terakhir, dan waktu model, uji, serta penilaian gambar
+per putaran. Draf terakhir tetap boleh disimpan dan ditinjau ketika gagal; panel memberi peringatan bahwa uji
+belum lolos. Draf lama atau sumber yang diedit tangan tidak memiliki status lolos yang terukur. Jumlah retry
+tetap dua; pengukuran model sungguhan menunjukkan waktu menulis ulang lebih dominan daripada biaya figuran.
+
 ## Penilaian gambar oleh model
 
 Adegan yang lolos pengukuran masih bisa salah isi: gerobak tidak ada di kalimat tentang gerobak, tokoh tertutup
@@ -222,6 +342,10 @@ session sementara dengan unduhan serta izin dinonaktifkan. API key tetap melalui
   penolakan hasil basi dan ekspor komposisi. Screenshot, log dan frame hasil disimpan di `tmp/openmotion-ui-*`.
 - `node scripts/check-openmotion-render.cjs`: Chromium/Three.js/GSAP/FFmpeg asli; seek maju-mundur identik, frame
   bergerak, portrait/landscape 30/60 fps, pengecekan error menjelang akhir, pembatalan dan pembersihan output.
+- `node scripts/check-openmotion-actors.cjs`: figuran di mesin asli tanpa AI: aturan rencana, gambar yang sama di
+  waktu yang sama untuk tiap aktivitas, reaksi, dan anomali, tampilan yang diingat antar-klip, pengaman kamera
+  (figuran di depan wajah tidak digambar dan hasilnya sama piksel demi piksel dengan adegan tanpa figuran itu),
+  tabrakan, lantai, area, batas kepadatan, lensa yang tidak berubah karena figuran, dan biaya per frame.
 - `node scripts/check-video-reference.cjs`: regresi alur referensi affiliate dan explainer lama.
 
 Fixture menguji mekanisme integrasi, bukan mutu rekonstruksi AI dari video nyata. Pengujian ini tidak memakai akun,

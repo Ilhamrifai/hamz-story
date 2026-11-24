@@ -138,7 +138,12 @@ export interface MotionSoundEdit {
 
 export interface EditorSettings {
   /** Reconstruct reference motion with editable Three.js code; reference storage and script pacing use explainer. */
-  openMotion?: { /** How far a scene may depart from its reference; balanced when absent. */ creative?: 'faithful' | 'balanced' | 'creative' }
+  openMotion?: {
+    /** How far a scene may depart from its reference; balanced when absent. */
+    creative?: 'faithful' | 'balanced' | 'creative'
+    /** Background people: who decides, how many, whether an odd one may appear and how lively they move. Read with openMotionExtrasOf. */
+    extras?: { mode?: 'auto' | 'manual'; density?: 'minimal' | 'balanced' | 'lively'; anomaly?: 'auto' | 'on' | 'off'; activity?: 'subtle' | 'normal' | 'lively'; request?: string }
+  }
   /** Optional object-explainer planning and motion art direction; old projects keep their existing pacing. */
   explainer?: ExplainerSettings
   /** Present only for affiliate projects; stored with the other project settings in editor_json. */

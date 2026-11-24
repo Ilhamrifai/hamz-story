@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { OPEN_MOTION_ANOMALIES, OPEN_MOTION_EXTRA_ACTIVITIES, OPEN_MOTION_EXTRA_KINDS } from '@shared/openMotion'
 
 /**
  * Ready-made models for OpenMotion scenes, in the look of the diorama Shorts users bring as references: people with a
@@ -15,10 +16,10 @@ import * as THREE from 'three'
 const INK = 0x1c1620
 
 /** Heads of the people in the scene now on stage, for the app's framing check; emptied when a scene loads. */
-export const kitPeople: { head: THREE.Object3D; radius: number; refresh(): void }[] = []
+export const kitPeople: { head: THREE.Object3D; radius: number; refresh(): void; root: THREE.Object3D; extra?: boolean }[] = []
 // What the last kit.shot was asked to show and what it could show, for the host's framing checks. `close` marks the
 // two close moves, whose target has to stay in the picture.
-export const kitShot: { focus: { target: THREE.Object3D; asked: string; used: string; close: boolean } | null } = { focus: null }
+export const kitShot: { focus: { target: THREE.Object3D; asked: string; used: string; close: boolean } | null; tight: boolean } = { focus: null, tight: false }
 // Things held upright in a hand (person.hold). The host runs these just before each draw, after every pose and turn
 // of the frame is set, so a bowl keeps its opening up whatever the arm does.
 export const kitHolds: ((camera?: THREE.Camera) => void)[] = []
@@ -29,7 +30,32 @@ export const kitLabels: { plate: THREE.Object3D; width: number; height: number; 
 // The time being drawn. The host sets it before each render(t), so blinking, breathing and a talking mouth follow t
 // without the scene's code having to animate them: the first finished film stood still between its poses.
 let clock = 0
-export function setKitClock(t: number): void { clock = t; for (const person of kitPeople) person.refresh() }
+export function setKitClock(t: number): void { clock = t; kitShot.focus = null; kitShot.tight = false; for (const person of kitPeople) person.refresh() }
+/** One background person made by kit.extra, for the host's checks: who it is, how it is dressed, and why the kit hid it in the last draw. */
+export interface KitExtra { id: string; kind: string; role: string; look: string; anomaly: string; person: KitPerson; manual: boolean; floor: number; hidden: string; /** Drawn and inside the frame in the last draw. */ seen: boolean; /** Far from the lens they cast no shadow. */ shade(on: boolean): void }
+export const kitExtras: KitExtra[] = []
+/** The grounds a scene built, so the host can tell when a background person has walked off the world. */
+export const kitGrounds: { ground: THREE.Object3D; radius: number }[] = []
+// What moves the background people: run just before each draw, after the scene's own code has posed everyone, so a
+// head that follows a main person follows where that person is in this frame and the same t gives the same picture.
+const kitDrivers: ((camera?: THREE.Camera) => void)[] = []
+// What the host tells the kit before a scene is built: how the video's known background people are dressed, how
+// lively they move, how many may show at once, and a switch that hides them all (for comparing a scene with and without).
+let remembered = new Map<string, string>(), liveliness = 1, most = 5, noExtras = false
+// Beats a background person sits out, measured by the host's test run: they leave and come back on a cut.
+let absences: { id: string; from: number; to: number }[] = []
+export function setKitCast(cast: { id: string; look: string }[] = [], motion = 1, limit = 5, off = false, hides: { id: string; from: number; to: number }[] = []): void {
+  absences = (Array.isArray(hides) ? hides : []).filter((h) => h && typeof h.id === 'string' && Number.isFinite(h.from) && Number.isFinite(h.to))
+  remembered = new Map(cast.filter((c) => c && typeof c.id === 'string' && typeof c.look === 'string').map((c) => [c.id, c.look]))
+  liveliness = Number.isFinite(motion) ? Math.max(0.3, Math.min(2, motion)) : 1
+  most = Number.isFinite(limit) ? Math.max(0, Math.min(8, Math.round(limit))) : 5
+  noExtras = off
+}
+/** Empties what kit.extra and kit.ground registered; called when a scene loads. */
+export function resetKitExtras(): void { kitExtras.length = 0; kitGrounds.length = 0; kitDrivers.length = 0 }
+// Shapes shared by every person: five background people would otherwise each upload their own copy of the same sphere.
+const shapes = new Map<string, THREE.BufferGeometry>()
+const shape = <T extends THREE.BufferGeometry>(key: string, make: () => T): T => { let made = shapes.get(key) as T | undefined; if (!made) { made = make(); shapes.set(key, made) } return made }
 const mat = (color: THREE.ColorRepresentation, extra: THREE.MeshStandardMaterialParameters = {}): THREE.MeshStandardMaterial =>
   new THREE.MeshStandardMaterial({ color, roughness: 0.82, metalness: 0, ...extra })
 
@@ -228,8 +254,10 @@ export interface KitPersonOptions {
   build?: 'slim' | 'normal' | 'stout'
 }
 
+let sharedLimb: THREE.MeshStandardMaterial | undefined
+
 /** A person in the reference look: round white head, capsule body, thin black limbs with joints. */
-function person(options: KitPersonOptions = {}): KitPerson {
+function person(options: KitPersonOptions = {}, lite = false): KitPerson {
   const shirt = options.shirt ?? '#1f9e8f', pattern = options.pattern ?? 'plain'
   const wide = options.build === 'stout' ? 0.36 : options.build === 'slim' ? 0.25 : 0.3
   const group = new THREE.Group(), body = new THREE.Group()
@@ -237,18 +265,18 @@ function person(options: KitPersonOptions = {}): KitPerson {
   body.position.y = legTop
   group.add(body)
   const torsoMaterial = pattern === 'batik' ? mat('#ffffff', { map: batik(shirt, options.motif ?? '#e8b23a') }) : mat(shirt)
-  const torso = outline(new THREE.Mesh(new THREE.CapsuleGeometry(wide, 0.42, 8, 20), torsoMaterial), 0.045)
+  const torso = outline(new THREE.Mesh(shape(`torso${wide}${lite}`, () => new THREE.CapsuleGeometry(wide, 0.42, lite ? 5 : 8, lite ? 14 : 20)), torsoMaterial), 0.045)
   torso.position.y = 0.42
   body.add(torso)
   if (pattern === 'buttons') for (let i = 0; i < 4; i++) {
-    const button = new THREE.Mesh(new THREE.SphereGeometry(0.028, 10, 8), mat('#f4efe2'))
+    const button = new THREE.Mesh(shape('button', () => new THREE.SphereGeometry(0.028, 10, 8)), mat('#f4efe2'))
     button.position.set(0, 0.62 - i * 0.13, wide + 0.005)
     body.add(button)
   }
   const head = new THREE.Group()
   head.position.y = 1.16
   body.add(head)
-  const skull = outline(new THREE.Mesh(new THREE.SphereGeometry(0.42, 32, 24), mat('#fbfaf6', { roughness: 0.6 })), 0.03)
+  const skull = outline(new THREE.Mesh(shape(`skull${lite}`, () => new THREE.SphereGeometry(0.42, lite ? 20 : 32, lite ? 14 : 24)), mat('#fbfaf6', { roughness: 0.6 })), 0.03)
   head.add(skull)
   // Each expression is drawn when first shown, with eyes open or shut and the mouth closed or speaking.
   const faces = new Map<string, THREE.CanvasTexture>()
@@ -269,7 +297,7 @@ function person(options: KitPersonOptions = {}): KitPerson {
   }
   const faceMaterial = new THREE.MeshBasicMaterial({ map: faceOf('neutral', false, false), transparent: true, depthWrite: false })
   // A cap of the sphere just outside the skull, so the face wraps the head and turns with it.
-  const facePatch = new THREE.Mesh(new THREE.SphereGeometry(0.426, 24, 16, Math.PI / 2 - 0.75, 1.5, Math.PI / 2 - 0.72, 1.44), faceMaterial)
+  const facePatch = new THREE.Mesh(shape('face', () => new THREE.SphereGeometry(0.426, 24, 16, Math.PI / 2 - 0.75, 1.5, Math.PI / 2 - 0.72, 1.44)), faceMaterial)
   head.add(facePatch)
   const hat = options.hat ?? 'none', hatColor = options.hatColor ?? '#15131a'
   if (hat === 'peci') {
@@ -292,17 +320,17 @@ function person(options: KitPersonOptions = {}): KitPerson {
     drape.position.y = -0.42
     head.add(drape)
   }
-  const limb = mat(INK, { roughness: 0.6 })
+  const limb = lite ? (sharedLimb ??= mat(INK, { roughness: 0.6 })) : mat(INK, { roughness: 0.6 })
   const arm = (side: number): { shoulder: THREE.Group; elbow: THREE.Group; hand: THREE.Group } => {
     const shoulder = new THREE.Group(), elbow = new THREE.Group(), hand = new THREE.Group()
     shoulder.position.set(side * (wide + 0.01), 0.66, 0)
-    const upper = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.026, 0.34, 10), limb)
+    const upper = new THREE.Mesh(shape('upper', () => new THREE.CylinderGeometry(0.026, 0.026, 0.34, 10)), limb)
     upper.position.y = -0.17
     elbow.position.y = -0.34
-    const lower = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.024, 0.32, 10), limb)
+    const lower = new THREE.Mesh(shape('lower', () => new THREE.CylinderGeometry(0.024, 0.024, 0.32, 10)), limb)
     lower.position.y = -0.16
     hand.position.y = -0.34
-    hand.add(new THREE.Mesh(new THREE.SphereGeometry(0.05, 12, 10), limb))
+    hand.add(new THREE.Mesh(shape('hand', () => new THREE.SphereGeometry(0.05, 12, 10)), limb))
     elbow.add(lower, hand)
     shoulder.add(upper, elbow)
     body.add(shoulder)
@@ -313,12 +341,12 @@ function person(options: KitPersonOptions = {}): KitPerson {
   const leg = (side: number): { hip: THREE.Group; knee: THREE.Group } => {
     const hip = new THREE.Group(), knee = new THREE.Group(), half = legTop / 2
     hip.position.set(side * 0.1, legTop + 0.04, 0)
-    const thigh = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.028, half, 10), limb)
+    const thigh = new THREE.Mesh(shape('leg', () => new THREE.CylinderGeometry(0.028, 0.028, half, 10)), limb)
     thigh.position.y = -half / 2
     knee.position.y = -half
-    const shin = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.028, half, 10), limb)
+    const shin = new THREE.Mesh(shape('leg', () => new THREE.CylinderGeometry(0.028, 0.028, half, 10)), limb)
     shin.position.y = -half / 2
-    const foot = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.05, 0.2), limb)
+    const foot = new THREE.Mesh(shape('foot', () => new THREE.BoxGeometry(0.09, 0.05, 0.2)), limb)
     foot.position.set(0, -half - 0.015, 0.06)
     knee.add(shin, foot)
     hip.add(thigh, knee)
@@ -417,7 +445,7 @@ function person(options: KitPersonOptions = {}): KitPerson {
     }
   }
   api.pose({})
-  kitPeople.push({ head, radius: 0.42, refresh })
+  kitPeople.push({ head, radius: 0.42, refresh, root: group, ...(lite ? { extra: true } : {}) })
   return api
 }
 
@@ -503,6 +531,7 @@ function ground(options: { radius?: number; color?: string; rim?: string } = {})
   far.rotation.x = -Math.PI / 2
   far.position.y = -0.02
   group.add(far)
+  kitGrounds.push({ ground: group, radius })
   return group
 }
 
@@ -1490,11 +1519,16 @@ function shot(camera: THREE.PerspectiveCamera, t: number, start: number, end: nu
   const raw = clamp01((t - start) / Math.max(1e-6, end - start))
   // Held things are stood upright and every position brought up to date first: the lens is placed from where things
   // are in this frame, and a matrix left over from the frame drawn before made the same t give two pictures.
+  for (const drive of kitDrivers) drive()
   for (const steady of kitHolds) steady(camera)
   if (!Array.isArray(target) && !(target instanceof THREE.Vector3)) target.updateWorldMatrix(true, true)
   const a = pointOf(target), b = options.to ? pointOf(options.to) : a
   // Everyone on stage: the child of the scene each person belongs to, and the way their face points.
-  const cast = kitPeople.flatMap(({ head }) => {
+  // Background people have no say in where the lens stands, unless one of them is what is being filmed: they walk,
+  // and a lens that followed their faces or stepped round them leapt in the middle of a beat.
+  const filmedExtra = (root: THREE.Object3D): boolean => { for (let o: THREE.Object3D | null = Array.isArray(target) || target instanceof THREE.Vector3 ? null : target; o; o = o.parent) if (o === root) return true; return false }
+  const cast = kitPeople.flatMap(({ head, extra: background, root }) => {
+    if (background && !filmedExtra(root)) return []
     let top: THREE.Object3D = head
     for (let o: THREE.Object3D | null = head; o; o = o.parent) { if (!o.visible) return []; if (o.parent && !o.parent.parent) top = o }
     const stage = top.parent
@@ -1525,7 +1559,7 @@ function shot(camera: THREE.PerspectiveCamera, t: number, start: number, end: nu
     // Whole things are tested by their box, not by their triangles: a ray slips between the rails of a fence and
     // past the tip of a roof, and the picture is still filmed through them.
     return world.children.some((thing) => {
-      if (thing === own || !thing.visible) return false
+      if (thing === own || !thing.visible || thing.userData.kitExtra) return false
       const box = bounds.setFromObject(thing)
       // The ground, a road, a sky dome or a room hold the whole shot; they are not in its way. A cart the person leans
       // on does count, though the hand filmed is inside its box.
@@ -1674,7 +1708,7 @@ function shot(camera: THREE.PerspectiveCamera, t: number, start: number, end: nu
   }
   // The lens must not stand inside a house or a tree either: a wide shot swung to the faces' side can land in one.
   const inside = (look: THREE.Vector3, from: THREE.Vector3): boolean => !!world && world.children.some((thing) => {
-    if (thing === own || !thing.visible) return false
+    if (thing === own || !thing.visible || thing.userData.kitExtra) return false
     const box = bounds.setFromObject(thing)
     return !box.isEmpty() && box.max.y - box.min.y >= 0.3 && box.containsPoint(from) && !box.containsPoint(look)
   })
@@ -1700,6 +1734,394 @@ function shot(camera: THREE.PerspectiveCamera, t: number, start: number, end: nu
   camera.position.y += Math.sin(t * 1.7 + 1) * now.reach * 0.005
   camera.lookAt(now.look)
   kitShot.focus = !Array.isArray(target) && !(target instanceof THREE.Vector3) ? { target, asked, used, close } : null
+  // A close shot, an insert or a diagram has no room for a crowd behind it.
+  kitShot.tight = close || diagram || used === 'object' || used === 'detail'
+}
+
+type KitLook = { shirt: string; pattern: 'plain' | 'batik' | 'buttons'; motif: string; hat: 'none' | 'peci' | 'hair' | 'caping' | 'hijab'; hatColor: string; moustache: boolean; scale: number; build: 'slim' | 'normal' | 'stout' }
+const hashOf = (text: string): number => { let h = 2166136261; for (let i = 0; i < text.length; i++) { h ^= text.charCodeAt(i); h = Math.imul(h, 16777619) } return h >>> 0 }
+// The same lists the planner is given and the plan is checked against.
+const EXTRA_KINDS: readonly string[] = OPEN_MOTION_EXTRA_KINDS, EXTRA_ACTIVITIES: readonly string[] = OPEN_MOTION_EXTRA_ACTIVITIES, EXTRA_ANOMALIES: readonly string[] = OPEN_MOTION_ANOMALIES
+const SHIRTS = ['#c9536b', '#3d7fc4', '#e0a43a', '#5a9e58', '#8a62b8', '#d9713a', '#3aa6a0', '#7d8a96', '#b8443a', '#4f6fae']
+
+/**
+ * How a background person is dressed. An id the video already knows keeps the look it was first given (`known`, the
+ * signature the host remembered), whatever this scene's code passes: asked in words to "keep the same buyer", a
+ * planner drew a different shirt in every clip. A new id takes what the code gives and fills the rest from the id
+ * itself, so the same name is the same person even when nothing was passed.
+ */
+function lookOf(id: string, role: string, given: unknown, known?: string): KitLook {
+  const random = seeded(hashOf(id) || 1), pick = <T>(list: readonly T[]): T => list[Math.floor(random() * list.length)]
+  let raw: Record<string, unknown> = {}
+  if (known) { try { raw = JSON.parse(known) as Record<string, unknown> } catch { /* An unreadable memory falls back to the id's own look. */ } }
+  else if (given && typeof given === 'object') raw = given as Record<string, unknown>
+  const colour = (v: unknown, fallback: string): string => (typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v) ? v.toLowerCase() : fallback)
+  const one = <T extends string>(v: unknown, allowed: readonly T[], fallback: T): T => ((allowed as readonly unknown[]).includes(v) ? (v as T) : fallback)
+  const shirt = pick(SHIRTS), pattern = pick(['plain', 'plain', 'buttons', 'batik'] as const), build = pick(['slim', 'normal', 'normal', 'stout'] as const)
+  const hat = one(raw.hat, ['none', 'peci', 'hair', 'caping', 'hijab'] as const, pick(['none', 'hair', 'hair', 'hair', 'peci', 'hijab', 'caping'] as const))
+  const hatColor = hat === 'hair' ? pick(['#2a2018', '#3b2a1c', '#15131a']) : hat === 'hijab' ? pick(['#c9536b', '#5a7fb8', '#6d9e6a']) : hat === 'caping' ? '#d9b46a' : '#15131a'
+  const whiskers = random() < 0.3, size = 0.94 + random() * 0.1
+  const scale = typeof raw.scale === 'number' && Number.isFinite(raw.scale) ? raw.scale : /\b(anak|bocah|murid|child|kid)\b/i.test(role) ? 0.66 : size
+  return { shirt: colour(raw.shirt, shirt), pattern: one(raw.pattern, ['plain', 'batik', 'buttons'] as const, pattern), motif: colour(raw.motif, '#e8b23a'), hat, hatColor: colour(raw.hatColor, hatColor),
+    moustache: typeof raw.moustache === 'boolean' ? raw.moustache : hat !== 'hijab' && whiskers, scale: Math.round(Math.max(0.5, Math.min(1.15, scale)) * 100) / 100, build: one(raw.build, ['slim', 'normal', 'stout'] as const, build) }
+}
+
+export interface KitExtraOptions {
+  kind?: string; role?: string; look?: Partial<KitLook>
+  /** Where they stand or start, [x, z]; `to` is the other end of a walk; `facing` the way they look (radians, 0 is +z); `y` the floor's height. */
+  at?: [number, number]; to?: [number, number]; facing?: number; y?: number
+  activity?: string
+  pace?: KitGait; once?: boolean; from?: number
+  watch?: ShotTarget; with?: ShotTarget | { group: THREE.Object3D }; carry?: THREE.Object3D; task?: string
+  react?: { at: number; how?: string; to?: ShotTarget; hold?: number }[] | { at: number; how?: string; to?: ShotTarget; hold?: number }
+  anomaly?: string
+}
+
+const blendPose = (a: KitPose, b: KitPose, u: number): KitPose => {
+  const n = (x?: number, y?: number): number => (x ?? 0) + ((y ?? 0) - (x ?? 0)) * u
+  const arm = (x?: [number, number?, number?], y?: [number, number?, number?]): [number, number, number] => [n(x?.[0], y?.[0]), n(x?.[1], y?.[1]), n(x?.[2], y?.[2])]
+  const pair = (v: number | [number, number?] | undefined): [number, number] => (Array.isArray(v) ? [v[0], v[1] ?? 0] : [v ?? 0, 0])
+  const leg = (x: KitPose['legL'], y: KitPose['legL']): [number, number] => { const p = pair(x), q = pair(y); return [n(p[0], q[0]), n(p[1], q[1])] }
+  return { lean: n(a.lean, b.lean), sway: n(a.sway, b.sway), bob: n(a.bob, b.bob), headTurn: n(a.headTurn, b.headTurn), headNod: n(a.headNod, b.headNod), headTilt: n(a.headTilt, b.headTilt),
+    twist: n(a.twist, b.twist), armL: arm(a.armL, b.armL), armR: arm(a.armR, b.armR), legL: leg(a.legL, b.legL), legR: leg(a.legR, b.legR) }
+}
+/** The shortest way round from one heading to another, as a signed angle. */
+const swing = (from: number, to: number): number => Math.atan2(Math.sin(to - from), Math.cos(to - from))
+
+/**
+ * A background person: someone who belongs to the place and is not who the story is about. Built once and then moved
+ * by the kit from the time being drawn, so a scene gets a living world from one line and the planner's answer goes to
+ * the main action. Everything is computed from t, never accumulated.
+ *
+ * `activity` is what they do unprompted (idle, walk, sit, watch, carry, chat, work, or manual to pose them from the
+ * scene's code); `react` lays timed reactions over it; `anomaly` gives one of them a harmless odd behaviour.
+ */
+function extra(id: string, options: KitExtraOptions = {}): KitPerson & { id: string } {
+  const name = String(id).slice(0, 40), role = String(options.role ?? '').slice(0, 60)
+  const kind = EXTRA_KINDS.includes(String(options.kind)) ? String(options.kind) : 'ambient'
+  const look = lookOf(name, role, options.look, remembered.get(name)), api = person(look, true), { group } = api, s = look.scale
+  group.userData.kitExtra = name
+  const number = (v: unknown, fallback: number): number => (typeof v === 'number' && Number.isFinite(v) ? v : fallback)
+  const spot = (v: unknown, fallback: [number, number]): [number, number] => (Array.isArray(v) && Number.isFinite(v[0]) && Number.isFinite(v[1]) ? [v[0] as number, v[1] as number] : fallback)
+  const anomaly = kind === 'anomaly' && EXTRA_ANOMALIES.includes(String(options.anomaly)) ? String(options.anomaly) : ''
+  let activity = EXTRA_ACTIVITIES.includes(String(options.activity)) ? String(options.activity) : 'idle'
+  // A gag that is a way of walking needs a walk, and a dance needs someone standing.
+  if ((anomaly === 'silly_walk' || anomaly === 'backwards') && activity !== 'carry') activity = 'walk'
+  if (anomaly === 'dance' || anomaly === 'stretch') activity = 'idle'
+  if (anomaly === 'stack') activity = 'carry'
+  if (anomaly === 'sleepy' && activity !== 'sit') activity = 'idle'
+  const at = spot(options.at, [0, 0]), floor = number(options.y, 0), facing = number(options.facing, 0)
+  let to = spot(options.to, at)
+  const walks = activity === 'walk' || activity === 'carry'
+  if (walks && Math.hypot(to[0] - at[0], to[1] - at[1]) < 0.5) to = [at[0] + Math.sin(facing) * 3, at[1] + Math.cos(facing) * 3]
+  const pace: KitGait = options.pace && GAITS[options.pace] ? options.pace : liveliness > 1.2 ? 'normal' : 'santai'
+  const metres = { santai: 0.8, normal: 1.2, cepat: 1.8, lari: 3 }[pace] * s
+  const phase = ((hashOf(name) % 1000) / 1000) * Math.PI * 2, wide = look.build === 'stout' ? 0.36 : look.build === 'slim' ? 0.25 : 0.3
+  const pointOr = (target: KitExtraOptions['with']): (() => THREE.Vector3) | null => {
+    if (!target) return null
+    const held = target as { group?: THREE.Object3D }
+    if (held.group instanceof THREE.Object3D) return () => held.group!.getWorldPosition(new THREE.Vector3())
+    if (Array.isArray(target) || target instanceof THREE.Vector3 || target instanceof THREE.Object3D) return () => pointOf(target)
+    return null
+  }
+  const watched = pointOr(options.watch), partner = pointOr(options.with)
+  const partnerName = String((options.with as { id?: unknown } | undefined)?.id ?? '')
+  // Two people who talk take turns: the one whose name sorts first speaks first, so both agree without being told.
+  const turnOf = partnerName && partnerName < name ? 1 : 0, pairPhase = ((hashOf([name, partnerName].sort().join('+')) % 100) / 100) * 2.4
+  const task = ['sweep', 'wipe', 'hammer', 'stir', 'lift'].includes(String(options.task)) ? String(options.task) : 'wipe'
+
+  if (activity === 'sit') {
+    // The hips come down to the seat; a stool is added so nobody sits on air.
+    api.legL.position.y = api.legR.position.y = 0.34
+    const seat = stool(0.3)
+    seat.position.z = -0.04
+    group.add(shadowed(seat))
+  }
+  let tower: THREE.Object3D | null = null
+  if (activity === 'carry') {
+    let load = options.carry instanceof THREE.Object3D ? options.carry : null
+    if (!load || anomaly === 'stack') {
+      load = new THREE.Group()
+      // One crate, or for the gag a tower of them, each a little askew.
+      for (let i = 0; i < (anomaly === 'stack' ? 5 : 1); i++) {
+        const box = outline(new THREE.Mesh(shape('crate', () => new THREE.BoxGeometry(0.46, 0.32, 0.34)), mat(i % 2 ? '#a9773f' : '#b98a4e')), 0.03)
+        box.position.set(Math.sin(i * 2.1) * 0.04, 0.16 + i * 0.33, 0)
+        box.rotation.y = Math.sin(i * 1.3) * 0.2
+        load.add(shadowed(box))
+      }
+      tower = anomaly === 'stack' ? load : null
+    } else {
+      // Whatever the scene hands over is carried at a size two arms can hold.
+      const size = new THREE.Box3().setFromObject(load).getSize(new THREE.Vector3()), longest = Math.max(size.x, size.y, size.z, 1e-3)
+      if (longest > 0.6) load.scale.multiplyScalar(0.6 / longest)
+    }
+    load.position.set(0, 0.36, wide + 0.26)
+    api.body.add(load)
+  }
+  if (activity === 'work' && (task === 'sweep' || task === 'hammer')) {
+    const tool = new THREE.Group(), wood = mat('#a8703f')
+    if (task === 'sweep') {
+      const stick = new THREE.Mesh(shape('broomStick', () => new THREE.CylinderGeometry(0.018, 0.018, 1.25, 8)), wood)
+      stick.position.y = -0.5
+      const brush = new THREE.Mesh(shape('broomBrush', () => new THREE.BoxGeometry(0.34, 0.2, 0.07)), mat('#d9b46a'))
+      brush.position.y = -1.2
+      tool.add(stick, brush)
+    } else {
+      const grip = new THREE.Mesh(shape('hammerGrip', () => new THREE.CylinderGeometry(0.016, 0.016, 0.34, 8)), wood)
+      grip.position.y = -0.14
+      const iron = new THREE.Mesh(shape('hammerHead', () => new THREE.BoxGeometry(0.16, 0.08, 0.08)), mat('#6b6f76', { roughness: 0.5 }))
+      iron.position.y = -0.32
+      tool.add(grip, iron)
+    }
+    api.handR.add(shadowed(tool))
+  }
+  if (anomaly === 'umbrella') {
+    const shade = new THREE.Group()
+    const pole = new THREE.Mesh(shape('umbrellaPole', () => new THREE.CylinderGeometry(0.014, 0.014, 1.15, 8)), mat('#3a3038'))
+    pole.position.y = 0.5
+    const canopy = new THREE.Mesh(shape('umbrellaCanopy', () => new THREE.SphereGeometry(0.78, 20, 8, 0, Math.PI * 2, 0, Math.PI / 2.7)), mat(SHIRTS[hashOf(name) % SHIRTS.length], { side: THREE.DoubleSide }))
+    canopy.position.y = 0.36
+    shade.add(pole, canopy)
+    api.hold(shadowed(shade), 'R', 1)
+  }
+
+  type Reaction = { at: number; how: string; to: (() => THREE.Vector3) | null; hold: number }
+  const big = anomaly === 'overreact'
+  const reactions: Reaction[] = (Array.isArray(options.react) ? options.react : options.react ? [options.react] : []).slice(0, 6).flatMap((r) => {
+    if (!r || typeof r !== 'object' || !Number.isFinite(r.at)) return []
+    return [{ at: r.at, how: ['turn', 'shock', 'laugh', 'clap', 'cheer', 'point', 'nod'].includes(String(r.how)) ? String(r.how) : 'turn', to: pointOr(r.to), hold: Math.max(0.6, Math.min(8, number(r.hold, 2.2))) * (big ? 1.5 : 1) }]
+  })
+  // Someone who overreacts with nothing to react to is startled by nothing at all, now and then.
+  if (big && !reactions.length) for (let time = 1.5; time < 60; time += 6) reactions.push({ at: time, how: 'shock', to: null, hold: 2.4 })
+  const casters: THREE.Object3D[] = []
+  group.traverse((o) => { if (o.castShadow) casters.push(o) })
+  const eye = new THREE.Vector3(), here = new THREE.Vector3()
+  let distant = false
+
+  const drive = (camera?: THREE.Camera): void => {
+    if (activity === 'manual') return
+    const t = clock
+    // Far from the lens nobody sees a mouth move or a hand fidget, so neither is drawn there.
+    // Without a lens (kit.shot poses everyone before it has placed its own) nobody counts as far: a lens that films
+    // a background person is placed from this pose, and a pose taken from where the lens stood a frame ago made
+    // the same t frame differently.
+    distant = !!camera && camera.getWorldPosition(eye).distanceTo(group.getWorldPosition(here)) > 18
+    const m = distant ? 0 : liveliness
+    // A reaction stops a walk for as long as it lasts: the time spent reacting is taken out of the walk's clock.
+    let paused = 0, now: { r: Reaction; u: number } | null = null
+    for (const r of reactions) {
+      const whole = r.hold + 0.75
+      paused += Math.max(0, Math.min(whole, t - r.at))
+      const u = t < r.at ? 0 : t < r.at + 0.25 ? (t - r.at) / 0.25 : t < r.at + r.hold ? 1 : Math.max(0, 1 - (t - r.at - r.hold) / 0.5)
+      if (u > (now?.u ?? 0)) now = { r, u }
+    }
+    let x = at[0], z = at[1], turn = facing, walking = false, lift = 0
+    let p: KitPose = {}, feel: KitFace = 'neutral', talk = false
+    // The steps of a walk, taken again once the face is set: a pose reads whether the person is talking, and that
+    // was still the frame before's answer, so the same t once gave two pictures.
+    let stride: (() => void) | null = null
+    const toward = (point: THREE.Vector3): number => Math.atan2(point.x - x, point.z - z)
+    if (walks) {
+      const length = Math.hypot(to[0] - at[0], to[1] - at[1]), leg = length / metres, rest = options.once ? 0 : 1.6 + (phase % 1), cycle = 2 * (leg + rest)
+      let c = t - paused - number(options.from, 0)
+      if (!options.once) c = ((c % cycle) + cycle) % cycle
+      const step = (): boolean => (options.once || c < leg + rest ? api.walkTo(at, to, c, 0, leg, pace) : api.walkTo(to, at, c - leg - rest, 0, leg, pace))
+      walking = step()
+      stride = step
+      x = group.position.x; z = group.position.z; turn = group.rotation.y
+      if (now && now.u > 0.02) walking = false
+      // At each end of the path they stop and look about before turning back.
+      if (!walking) p = { headTurn: Math.sin(t * 0.6 + phase) * 0.45 * m }
+      else if (anomaly === 'silly_walk') {
+        const a = (t - paused) * 7, up = Math.max(0, Math.sin(a)), other = Math.max(0, -Math.sin(a))
+        stride = () => api.pose({ legL: [-up * 1.3, up * 1.7], legR: [-other * 1.3, other * 1.7], armL: [1.3 + Math.sin(a * 2) * 0.5, 0.2, 0.4], armR: [1.3 - Math.sin(a * 2) * 0.5, 0.2, 0.4], bob: Math.abs(Math.sin(a)) * 0.05, lean: -0.1, headTilt: Math.sin(a) * 0.2 })
+        feel = 'smug'
+      }
+      if (anomaly === 'backwards') turn += Math.PI
+    } else if (activity === 'sit') {
+      const seen = watched ? Math.max(-1.1, Math.min(1.1, swing(turn, toward(watched())))) : Math.sin(t * 0.33 + phase) * 0.5 * m
+      p = { bob: -0.32, legL: [-1.5, 1.5], legR: [-1.5, 1.5], armL: [0.05, 0.55, 0.5], armR: [0.05, 0.55, 0.5], lean: 0.05, headTurn: seen, headNod: Math.sin(t * 0.5 + phase) * 0.05 * m }
+    } else if (activity === 'watch') {
+      if (watched) turn = toward(watched())
+      p = { armL: [0.2, 0.25, 1.5], armR: [0.25, 0.2, 1.3], sway: Math.sin(t * 0.45 + phase) * 0.03 * m, headNod: Math.sin(t * 0.9 + phase) * 0.06 * m, headTilt: Math.sin(t * 0.3 + phase) * 0.06 * m }
+      feel = 'smile'
+    } else if (activity === 'chat') {
+      if (partner) turn = toward(partner())
+      const speaking = Math.floor((t + pairPhase) / 2.4) % 2 === turnOf
+      talk = speaking && !distant
+      p = speaking ? { armR: [0.5 + Math.sin(t * 4 + phase) * 0.25 * m, 0.7, 0.9 + Math.sin(t * 3 + phase) * 0.3 * m], armL: [0.2, 0.3, 0.6], headNod: Math.sin(t * 2 + phase) * 0.05 * m, sway: Math.sin(t * 1.1 + phase) * 0.03 * m }
+        : { armL: [0.1, 0.15, 0.3], armR: [0.1, 0.15, 0.3], headNod: Math.sin(t * 2.2 + phase) * 0.1 * m, headTilt: 0.06 }
+      feel = speaking ? 'smile' : 'neutral'
+    } else if (activity === 'work') {
+      const k = 0.6 + 0.4 * liveliness
+      if (task === 'sweep') p = { lean: 0.22, twist: Math.sin(t * 2.4 * k + phase) * 0.25, armR: [0.1, 0.75 + Math.sin(t * 2.4 * k + phase) * 0.22, 0.35], armL: [0.1, 0.5, 0.9], headNod: 0.25 }
+      else if (task === 'hammer') { const hit = Math.abs(Math.sin(t * 3.2 * k + phase)); p = { lean: 0.15, armR: [0.15, 1.05, 1.3 - hit * 1.1], armL: [0.1, 0.7, 0.8], headNod: 0.2, bob: -hit * 0.015 } }
+      else if (task === 'stir') p = { lean: 0.14, armR: [0.15 + Math.sin(t * 3.4 * k + phase) * 0.1, 0.9, 0.8 + Math.cos(t * 3.4 * k + phase) * 0.12], armL: [0.1, 0.5, 0.7], headNod: 0.2 }
+      else if (task === 'lift') { const down = 0.5 - 0.5 * Math.cos(t * 1.5 * k + phase); p = { bob: -0.2 * down, lean: 0.35 * down, armL: [0.1, 0.9 + 0.3 * down, 0.3], armR: [0.1, 0.9 + 0.3 * down, 0.3], legL: [-0.5 * down, 0.9 * down], legR: [-0.5 * down, 0.9 * down], headNod: 0.2 * down } }
+      else p = { lean: 0.08, armR: [0.3 + Math.sin(t * 4.2 * k + phase) * 0.2, 1.15, 0.3 + Math.cos(t * 4.2 * k + phase) * 0.2], armL: [0.05, 0.2, 0.2], headNod: 0.12 }
+    } else {
+      // Standing about: the weight shifts, the head looks round, and now and then a hand goes up to scratch it.
+      const itch = (t + phase) % 7.5, scratch = m > 0.6 && itch < 1.4 ? Math.sin((Math.PI * itch) / 1.4) : 0
+      p = { sway: Math.sin(t * 0.5 + phase) * 0.05 * m, headTurn: Math.sin(t * 0.37 + phase) * 0.6 * m, headNod: Math.sin(t * 0.23 + phase) * 0.08 * m, armL: [0.02, 0, 0.1], armR: [0.02 + 2.2 * scratch, 0.2 * scratch, 0.1 + 2.1 * scratch] }
+    }
+    if (anomaly === 'dance' && !walking) {
+      const a = t * 6 + phase
+      p = { bob: -Math.abs(Math.sin(a)) * 0.07, sway: Math.sin(a / 2) * 0.12, twist: Math.sin(a / 2) * 0.4, armL: [1.2 + Math.sin(a) * 0.8, 0.2, 0.6], armR: [1.2 - Math.sin(a) * 0.8, 0.2, 0.6], legL: [Math.sin(a) * 0.25, Math.max(0, Math.sin(a)) * 0.5], legR: [-Math.sin(a) * 0.25, Math.max(0, -Math.sin(a)) * 0.5], headTilt: Math.sin(a / 2) * 0.15 }
+      feel = 'laugh'
+    }
+    if (anomaly === 'stretch') {
+      // Knee bends with the arms swung up overhead, as if the morning exercise class were here.
+      const down = 0.5 - 0.5 * Math.cos(t * 2.2 + phase)
+      p = { bob: -0.22 * down, lean: 0.12 * down, legL: [-0.7 * down, 1.4 * down], legR: [-0.7 * down, 1.4 * down], armL: [2.7 - 1.3 * down, 0.3 * down, 0.1], armR: [2.7 - 1.3 * down, 0.3 * down, 0.1] }
+      feel = 'smile'
+    }
+    if (anomaly === 'wave' && !walking) {
+      // Has seen the camera: turns to it and waves for all they are worth.
+      if (camera) turn = toward(camera.getWorldPosition(eye))
+      p = { ...p, armR: [2.4 + Math.sin(t * 8 + phase) * 0.35, 0, 0.3], armL: [0.1, 0.1, 0.2], bob: Math.abs(Math.sin(t * 4 + phase)) * 0.03, headTilt: Math.sin(t * 4 + phase) * 0.08 }
+      feel = 'laugh'
+    }
+    if (anomaly === 'sleepy') {
+      // The head sinks for three seconds and snaps up again, eyes wide for a moment.
+      const cycle = (t + phase) % 4.2, sink = cycle < 3.4 ? cycle / 3.4 : 1 - (cycle - 3.4) / 0.25
+      p = { ...p, headNod: 0.6 * Math.max(0, Math.min(1, sink)), headTurn: 0, sway: 0.05 * Math.max(0, sink), lean: (p.lean ?? 0) + 0.08 * Math.max(0, sink) }
+      feel = cycle > 3.4 && cycle < 3.9 ? 'shock' : 'smile'
+    }
+    if (anomaly === 'peek' && !walking) {
+      // Leans out sideways from where they stand, looks, and ducks back.
+      const k = Math.max(0, Math.sin(t * 1.1 + phase))
+      x += Math.cos(turn) * 0.5 * k * s; z -= Math.sin(turn) * 0.5 * k * s
+      p = { ...p, sway: (p.sway ?? 0) - 0.35 * k, headTilt: -0.2 * k }
+      if (k > 0.5) feel = 'think'
+    }
+    if (now) {
+      const { r, u } = now, amp = big ? 1.8 : 1
+      if (r.to) turn += swing(turn, toward(r.to())) * u
+      let q: KitPose = {}, mood: KitFace = 'neutral', loud = false
+      if (r.how === 'shock') { q = { lean: -0.12 * amp, armL: [0.9 * amp, 0.3, 0.9], armR: [0.9 * amp, 0.3, 0.9], headNod: -0.1 }; mood = 'shock'; lift = Math.max(0, Math.sin(Math.min(1, (t - r.at) / 0.4) * Math.PI)) * 0.06 * amp * amp }
+      else if (r.how === 'laugh') { q = { lean: -0.1, bob: Math.sin(t * 14) * 0.02 * amp, armL: [0.2, 0.6, 1.4], armR: [0.3, 0.2, 0.3], headNod: -0.12 }; mood = 'laugh'; loud = true }
+      else if (r.how === 'clap') { const beat = Math.sin(t * 16) * 0.12; q = { armL: [0.25 + beat, 1.1, 1], armR: [0.25 + beat, 1.1, 1], headNod: 0.05 }; mood = 'smile' }
+      else if (r.how === 'cheer') { q = { armL: [2.6, 0, 0.2], armR: [2.6, 0, 0.2], bob: Math.abs(Math.sin(t * 7)) * 0.08 * amp, headNod: -0.15 }; mood = 'laugh'; loud = true }
+      else if (r.how === 'point') { q = { armR: [0.2, 1.45, 0.05], armL: [0.1, 0.1, 0.2], lean: 0.06 }; mood = 'shock' }
+      else if (r.how === 'nod') { q = { headNod: 0.1 + Math.sin(t * 6) * 0.2 }; mood = 'smile' }
+      else q = { headNod: -0.04 }
+      // Someone sitting reacts from the seat: the legs and the height of the body are not the reaction's to change.
+      p = blendPose(p, { legL: p.legL, legR: p.legR, ...q, bob: (p.bob ?? 0) + (q.bob ?? 0) }, u)
+      if (u > 0.5) { feel = mood; talk = loud && !distant }
+    }
+    api.face(feel, talk)
+    if (walking) stride?.()
+    else api.pose(p)
+    group.position.set(x, floor + lift, z)
+    group.rotation.y = turn
+    if (activity === 'carry') {
+      // Both arms reach forward under the load, whatever the legs do.
+      api.armL.rotation.set(-1, 0, -0.14); api.armR.rotation.set(-1, 0, 0.14)
+      api.elbowL.rotation.x = api.elbowR.rotation.x = -0.75
+    }
+    if (anomaly === 'umbrella') { api.armR.rotation.set(-0.7, 0, 0.14); api.elbowR.rotation.x = -1.4 }
+    if (tower) tower.rotation.z = Math.sin(t * 3 + phase) * 0.07
+    group.updateMatrixWorld(true)
+  }
+  kitDrivers.push(drive)
+  kitExtras.push({ id: name, kind, role, look: JSON.stringify(look), anomaly, person: api, manual: activity === 'manual', floor, hidden: '', seen: false,
+    shade(on) { for (const o of casters) o.castShadow = on } })
+  drive()
+  return Object.assign(api, { id: name })
+}
+
+/** The top of the tree a thing hangs in, or null when it or anything above it is hidden. */
+export const stageOf = (thing: THREE.Object3D): THREE.Object3D | null => {
+  let top = thing
+  for (let o: THREE.Object3D | null = thing; o; o = o.parent) { if (!o.visible) return null; top = o }
+  return top
+}
+
+/**
+ * Keeps the background behind the story, whatever the planner placed where. Run with the lens that is about to draw:
+ * a background person who would cover a main face, the thing being filmed or a label is not drawn in that frame, nor
+ * is one standing between the lens and the main people; a close shot or a diagram shows at most one; and never more
+ * than the video's limit. Why each was hidden is kept for the host, which sends a scene back when it happens for long.
+ */
+function guardExtras(scene: THREE.Object3D, camera: THREE.Camera): void {
+  if (!kitExtras.length) return
+  const aspect = (camera as THREE.PerspectiveCamera).aspect || 1
+  camera.updateMatrixWorld()
+  const eye = camera.getWorldPosition(new THREE.Vector3()), right = new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 0)
+  // Everything is measured in the frame's x units, so a sphere is a circle whatever the frame's shape.
+  type Zone = { x0: number; x1: number; y0: number; y1: number; far: number }
+  const ball = (centre: THREE.Vector3, radius: number): { x: number; y: number; r: number; ahead: boolean } => {
+    const middle = centre.clone().project(camera), edge = centre.clone().addScaledVector(right, radius).project(camera)
+    return { x: middle.x, y: middle.y / aspect, r: Math.abs(edge.x - middle.x), ahead: middle.z > -1 && middle.z < 1 }
+  }
+  const zoneOf = (points: THREE.Vector3[], far: number): Zone | null => {
+    const seen = points.map((p) => p.clone().project(camera))
+    if (seen.some((p) => p.z > 1 || p.z < -1)) return null
+    const xs = seen.map((p) => p.x), ys = seen.map((p) => p.y / aspect)
+    return { x0: Math.min(...xs), x1: Math.max(...xs), y0: Math.min(...ys), y1: Math.max(...ys), far }
+  }
+  const guarded: Zone[] = []
+  let subject = Infinity
+  for (const one of kitPeople) {
+    if (one.extra || stageOf(one.head) !== scene) continue
+    const centre = one.head.getWorldPosition(new THREE.Vector3()), b = ball(centre, one.radius * one.head.getWorldScale(new THREE.Vector3()).x * 1.1)
+    if (!b.ahead || Math.abs(b.x) > 1.2 || Math.abs(b.y) > 1.2 / aspect) continue
+    const far = eye.distanceTo(centre)
+    guarded.push({ x0: b.x - b.r, x1: b.x + b.r, y0: b.y - b.r, y1: b.y + b.r, far })
+    subject = Math.min(subject, far)
+  }
+  const filmed = kitShot.focus?.target
+  // A beat can be about a background person (the buyer's face as she tastes it): the one being filmed is the subject
+  // of that shot and is never thinned out, and their own body is not something to keep clear of.
+  let starring = ''
+  for (let o: THREE.Object3D | null | undefined = filmed; o; o = o.parent) if (typeof o.userData.kitExtra === 'string') starring = o.userData.kitExtra
+  if (filmed && !starring && stageOf(filmed) === scene) {
+    const box = new THREE.Box3().setFromObject(filmed)
+    if (!box.isEmpty()) {
+      const far = eye.distanceTo(box.getCenter(new THREE.Vector3()))
+      const zone = zoneOf([0, 1, 2, 3, 4, 5, 6, 7].map((n) => new THREE.Vector3(n & 1 ? box.max.x : box.min.x, n & 2 ? box.max.y : box.min.y, n & 4 ? box.max.z : box.min.z)), far)
+      if (zone) { guarded.push(zone); subject = far }
+    }
+  }
+  for (const label of kitLabels) {
+    if (label.passing || stageOf(label.plate) !== scene) continue
+    label.plate.updateWorldMatrix(true, false)
+    const centre = label.plate.getWorldPosition(new THREE.Vector3())
+    if (label.plate.getWorldDirection(new THREE.Vector3()).dot(eye.clone().sub(centre)) <= 0) continue
+    const zone = zoneOf([[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([x, y]) => label.plate.localToWorld(new THREE.Vector3((x * label.width) / 2, (y * label.height) / 2, 0))), eye.distanceTo(centre))
+    if (zone && zone.x1 > -1 && zone.x0 < 1 && zone.y1 > -1 / aspect && zone.y0 < 1 / aspect) guarded.push(zone)
+  }
+  const touches = (b: { x: number; y: number; r: number }, zone: Zone): boolean => Math.hypot(b.x - Math.max(zone.x0, Math.min(zone.x1, b.x)), b.y - Math.max(zone.y0, Math.min(zone.y1, b.y))) < b.r
+  let shown = 0, background = 0
+  for (const one of kitExtras) {
+    const { group, head, body } = one.person
+    one.hidden = ''
+    one.seen = false
+    if (stageOf(group) !== scene) continue
+    const size = group.getWorldScale(new THREE.Vector3()).x, crown = head.getWorldPosition(new THREE.Vector3()), near = eye.distanceTo(crown)
+    const parts = [ball(crown, 0.46 * size), ball(body.getWorldPosition(new THREE.Vector3()).setY(body.getWorldPosition(new THREE.Vector3()).y + 0.42 * size), 0.36 * size), ball(group.getWorldPosition(new THREE.Vector3()).setY(group.getWorldPosition(new THREE.Vector3()).y + 0.3 * size), 0.16 * size)]
+    const inFrame = parts.some((b) => b.ahead && Math.abs(b.x) - b.r < 1 && Math.abs(b.y) - b.r < 1 / aspect)
+    // Someone the story works with (a helper, a demonstrator) stands where the story put them and is never thinned out.
+    const scenery = one.kind === 'ambient' || one.kind === 'reactive' || one.kind === 'anomaly'
+    if (noExtras) one.hidden = 'off'
+    else if (one.id === starring) one.hidden = ''
+    else if (absences.some((h) => h.id === one.id && clock >= h.from - 1e-4 && clock < h.to - 1e-4)) one.hidden = 'beat'
+    else if (shown >= most) one.hidden = 'limit'
+    else if (inFrame && guarded.some((zone) => near < zone.far - 0.3 && parts.some((b) => b.ahead && touches(b, zone)))) one.hidden = 'cover'
+    else if (inFrame && scenery && Number.isFinite(subject) && near < subject * 0.55) one.hidden = 'front'
+    else if (kitShot.tight && scenery && background >= 1) one.hidden = 'tight'
+    const show = !one.hidden
+    for (const child of group.children) child.visible = show
+    one.seen = show && inFrame
+    if (show) { shown++; if (scenery) background++; one.shade(near < 18) }
+  }
+}
+
+/** Everything the kit does on its own just before a draw: move the background people, steady held things, then thin the background. */
+export function kitBeforeDraw(scene: THREE.Object3D, camera: THREE.Camera): void {
+  for (const drive of kitDrivers) drive(camera)
+  for (const steady of kitHolds) steady(camera)
+  guardExtras(scene, camera)
 }
 
 const clamp01 = (v: number): number => Math.max(0, Math.min(1, v))
@@ -1707,7 +2129,7 @@ const clamp01 = (v: number): number => Math.max(0, Math.min(1, v))
 export const kit = {
   person, sky, ground, bed, plant, plantRow, pot, fence, house, tree, palm, board, hoe, cloud, outline, seeded,
   table, stool, bowl, glass, cart, motorbike, brick, bucket, shot, road, shop, streetLamp, room, indoorLight, soilSection, potSection, roots, flow, label, explainer, brickSection, heat, dial,
-  cutaway, xray, silhouette, highlight, explode, particles, arrow, measure, timeline, callout, splitScreen, daylight,
+  cutaway, xray, silhouette, highlight, explode, particles, arrow, measure, timeline, callout, splitScreen, daylight, extra,
   /** 0 before `from`, 1 after `to`, smooth in between: the usual way to turn t into a move. */
   ease: (t: number, from: number, to: number): number => { const u = clamp01((t - from) / Math.max(1e-6, to - from)); return u * u * (3 - 2 * u) },
   mix: (a: number, b: number, u: number): number => a + (b - a) * u

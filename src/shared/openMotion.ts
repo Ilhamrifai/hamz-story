@@ -32,6 +32,19 @@ export interface OpenMotionDraft extends OpenMotionSource {
   sounds?: MotionSoundCue[]
   /** The explanation methods this scene uses, so the next clip can avoid repeating one for no reason. */
   methods?: string[]
+  /**
+   * The background people this scene builds, as its test run measured them. The video's other clips are given these,
+   * and the kit dresses a known id the same way whatever the code passes, so a buyer keeps their shirt between clips.
+   */
+  extras?: OpenMotionExtra[]
+  /** How lively background people move (0.5 subtle, 1 normal, 1.5 lively), fixed when the scene was planned. */
+  extraMotion?: number
+  /** The most background people shown at once, fixed when the scene was planned. */
+  extraLimit?: number
+  /** Beats in which a background person stays out of the picture, so they never vanish in the middle of a shot. */
+  extraHides?: OpenMotionExtraHide[]
+  /** Measured generation rounds; a saved last attempt is not necessarily a passing one. */
+  validation?: { passed: boolean; problem: string; attempts: { modelMs: number; testMs: number; reviewMs: number; extras: number; problem: string }[] }
   revision: string
   sourceRevision: string
   direction?: string
@@ -189,6 +202,8 @@ export interface OpenMotionSample {
   focus: { asked: string; used: string; close: boolean; x: number; y: number; w: number; h: number } | null
   /** How many labels can be read at this moment. */
   crowd?: number
+  /** What the background people did at this moment; absent in a scene without any. */
+  figures?: OpenMotionFigures
 }
 
 /**
@@ -228,6 +243,310 @@ export function openMotionFramingProblem(samples: OpenMotionSample[], cuts: numb
   }
   if (jolts.length >= 2) return { problem: `the camera leaps in the middle of a beat at t = ${times(jolts)} s: call kit.shot with the start and end of the beat that t falls in, and keep one target for the whole beat`, message: 'Kamera melompat di tengah shot.' }
   return { problem: '', message: '' }
+}
+
+/** What a background person is there for. */
+export const OPEN_MOTION_EXTRA_KINDS = ['ambient', 'reactive', 'supporting', 'anomaly', 'demonstrator'] as const
+/** What the kit can make a background person do by itself; manual leaves the pose to the scene's code. */
+export const OPEN_MOTION_EXTRA_ACTIVITIES = ['idle', 'walk', 'sit', 'watch', 'carry', 'chat', 'work', 'manual'] as const
+/** The odd behaviours an anomaly actor can have; each is a small gag the kit plays. */
+export const OPEN_MOTION_ANOMALIES = ['umbrella', 'silly_walk', 'overreact', 'peek', 'dance', 'backwards', 'sleepy', 'wave', 'stack', 'stretch'] as const
+/** What each gag is, for the planner, and the kinds of place it suits; an empty list suits anywhere. */
+export const OPEN_MOTION_ANOMALY_NOTES: Record<(typeof OPEN_MOTION_ANOMALIES)[number], { does: string; fits: string[] }> = {
+  umbrella: { does: 'stands under an open umbrella on a clear day', fits: ['street', 'village', 'market'] },
+  silly_walk: { does: 'crosses the background with a high stepping walk', fits: ['street', 'village', 'market'] },
+  overreact: { does: 'reacts far too strongly to what the main people do', fits: ['market', 'stall', 'village', 'school'] },
+  peek: { does: 'leans out from behind something again and again to look', fits: ['stall', 'workshop', 'ship', 'house'] },
+  dance: { does: 'dances on the spot to music nobody else hears', fits: ['market', 'street', 'stall'] },
+  backwards: { does: 'walks its path backwards', fits: ['street', 'harbour', 'village'] },
+  sleepy: { does: 'nods off where it stands or sits and jerks awake', fits: ['ship', 'harbour', 'workshop', 'stall', 'school', 'house'] },
+  wave: { does: 'notices the camera and waves at it happily', fits: ['harbour', 'ship', 'street', 'market', 'village'] },
+  stack: { does: 'carries a wobbling tower of crates far too tall', fits: ['harbour', 'market', 'ship', 'workshop'] },
+  stretch: { does: 'does morning exercises in the middle of everyone working', fits: ['harbour', 'ship', 'workshop', 'village', 'school'] }
+}
+
+/** Kinds of place a narration can be set in: the words that give it away, and who is usually there doing what. */
+const PLACES: { key: string; test: RegExp; people: [role: string, activity: string, why: string][] }[] = [
+  { key: 'harbour', test: /\b(pelabuhan|dermaga|galangan|terminal peti kemas|bongkar muat|syahbandar)\b/i, people: [['buruh pelabuhan', 'carry', 'a harbour is never without someone moving cargo'], ['petugas dermaga', 'watch', 'someone on the quay watches the ship or the load'], ['warga penonton', 'watch', 'people stop to look at what arrives']] },
+  { key: 'ship', test: /\b(kapal|dek|geladak|anjungan|awak|abk|kru|nakhoda|kapten|pelaut|feri)\b/i, people: [['awak kapal', 'work', 'a crew member at work on deck shows the ship is manned'], ['awak jaga', 'watch', 'someone on watch looks out over the rail']] },
+  { key: 'market', test: /\b(pasar|lapak|kios|pedagang|dagangan|tawar[- ]menawar)\b/i, people: [['pembeli', 'walk', 'a market has shoppers passing between the stalls'], ['pedagang sebelah', 'work', 'the next stall is busy too'], ['kuli angkut', 'carry', 'goods are carried in']] },
+  { key: 'stall', test: /\b(warung|gerobak|penjual|jualan|kedai|angkringan|bakso|es keliling|pembeli|langganan|antre|antri)\b/i, people: [['pembeli', 'watch', 'someone waiting to buy shows the stall has customers'], ['pejalan', 'walk', 'people pass a stall on the road']] },
+  { key: 'street', test: /\b(jalan raya|jalanan|kota|trotoar|perempatan|lampu merah|macet|kampung|gang)\b/i, people: [['pejalan kaki', 'walk', 'a street has people going somewhere'], ['warga', 'chat', 'two neighbours talk at the roadside']] },
+  { key: 'village', test: /\b(desa|sawah|ladang|kebun|lahan|petani|panen|menanam|tetangga|warga)\b/i, people: [['tetangga', 'watch', 'a neighbour looks on from the path'], ['petani lain', 'work', 'someone works the next plot']] },
+  { key: 'workshop', test: /\b(bengkel|pabrik|mesin|teknisi|montir|mekanik|gudang|kamar mesin)\b/i, people: [['teknisi lain', 'work', 'a second pair of hands at work shows the size of the job'], ['pengawas', 'watch', 'someone checks the work']] },
+  { key: 'school', test: /\b(sekolah|kelas|murid|guru|kampus|mahasiswa)\b/i, people: [['murid', 'sit', 'a classroom has pupils in it'], ['murid lain', 'chat', 'pupils talk among themselves']] },
+  { key: 'house', test: /\b(rumah|dapur|ruang tamu|kamar|halaman)\b/i, people: [['anggota keluarga', 'sit', 'someone else is at home']] }
+]
+
+/** What the narration itself says about who is around, worked out before the planner is asked. */
+export interface OpenMotionExtraBrief {
+  /** The kinds of place the words point to, most telling first. */
+  places: string[]
+  /** Words in the narration that name people other than one main person (warga, pembeli, awak ...). */
+  crowdWords: string[]
+  /** The words dwell on the inside of a thing or on how it works: pictures of diagrams and details. */
+  focus: boolean
+  /** likely: the narration names a crowd at a peopled place; possible: a peopled place; unlikely: neither. */
+  expects: 'likely' | 'possible' | 'unlikely'
+  /** Who would plausibly be there, for the planner to take or turn down one by one. */
+  candidates: { role: string; activity: string; why: string }[]
+  /** The gags that suit this place and that the video (then other videos) used least recently, best first. */
+  anomalies: string[]
+}
+
+/**
+ * Reads the narration for where it happens and who it mentions. The first real runs left the choice to the planner's
+ * mood: asked to "consider" background people, it said no to a harbour crowd the narration itself described. With
+ * this the planner answers named candidates, and the app can tell a considered "no" from an overlooked one.
+ * `used` are the gags this video already has, `recent` those of the user's other videos, newest first.
+ */
+export function openMotionExtraBrief(narration: string, used: string[] = [], recent: string[] = []): OpenMotionExtraBrief {
+  const found = PLACES.map((place) => ({ place, hits: (narration.match(new RegExp(place.test.source, 'gi')) ?? []).length })).filter((f) => f.hits).sort((a, b) => b.hits - a.hits)
+  const crowdWords = [...new Set((narration.match(/\b(warga|orang-orang|pembeli|penonton|penumpang|tetangga|para \p{L}+|awak|kru|pekerja|buruh|pedagang|anak-anak|murid|ramai|berkerumun|kerumunan|antre|antri|antrean|rombongan|semua orang|seisi \p{L}+)\b/giu) ?? []).map((w) => w.toLowerCase()))]
+  const focus = /\b(di dalam|bagian dalam|pori|molekul|partikel|lapisan|penampang|serat|rongga|tekanan|suhu|getaran|arus|aliran|mekanisme|cara kerja)\b/i.test(narration)
+  const candidates: OpenMotionExtraBrief['candidates'] = []
+  for (const { place } of found.slice(0, 2)) for (const [role, activity, why] of place.people) if (candidates.length < 4 && !candidates.some((c) => c.role === role)) candidates.push({ role, activity, why })
+  const places = found.map((f) => f.place.key)
+  const fits = (gag: string): boolean => { const where = OPEN_MOTION_ANOMALY_NOTES[gag as keyof typeof OPEN_MOTION_ANOMALY_NOTES]?.fits ?? []; return !places.length || !where.length || where.some((w) => places.includes(w)) }
+  // Never used in this video first, then the one used longest ago elsewhere; a fixed order otherwise so runs agree.
+  const age = (gag: string): number => (used.includes(gag) ? 1000 + used.lastIndexOf(gag) : recent.includes(gag) ? 100 - recent.indexOf(gag) : 0)
+  const anomalies = [...OPEN_MOTION_ANOMALIES].filter(fits).sort((a, b) => age(a) - age(b) || hashText(narration + a) - hashText(narration + b)).slice(0, 3)
+  return { places, crowdWords, focus, expects: crowdWords.length && places.length ? 'likely' : places.length ? 'possible' : 'unlikely', candidates, anomalies }
+}
+const hashText = (text: string): number => { let h = 2166136261; for (let i = 0; i < text.length; i++) { h ^= text.charCodeAt(i); h = Math.imul(h, 16777619) } return h >>> 0 }
+
+/** One background person of a video: who they are, and how the kit dressed them (`look`, the kit's own signature). */
+export interface OpenMotionExtra {
+  id: string; kind: string; role: string; look: string; anomaly?: string
+  /** What they were doing and where, as planned: the next clip lets them carry on from there. */
+  activity?: string; place?: string
+}
+/** A stretch of a scene in which one background person is not drawn, from one cut to the next. */
+export interface OpenMotionExtraHide { id: string; from: number; to: number }
+
+/** First appearance owns the look, including when that very clip is replanned. Gag history excludes that clip. */
+export function openMotionActorRegistry(scenes: OpenMotionExtra[][], current: number): { cast: OpenMotionExtra[]; lastAnomaly: string; usedAnomalies: string[] } {
+  const cast: OpenMotionExtra[] = [], usedAnomalies = new Set<string>()
+  scenes.forEach((extras, index) => {
+    for (const extra of extras) {
+      if (index !== current && extra.anomaly) usedAnomalies.add(extra.anomaly)
+      if (cast.length < 24 && !cast.some((c) => c.id === extra.id)) cast.push(extra)
+    }
+  })
+  return { cast, lastAnomaly: scenes[current - 1]?.find((e) => e.anomaly)?.anomaly ?? '', usedAnomalies: [...usedAnomalies] }
+}
+
+export type OpenMotionExtraDensity = 'minimal' | 'balanced' | 'lively'
+export interface OpenMotionExtraSettings {
+  /** auto: the planner decides per clip; manual: only the people the user asks for in `request`. */
+  mode: 'auto' | 'manual'
+  density: OpenMotionExtraDensity
+  /** auto: only where the story is light enough; on: one is asked for wherever the tone allows; off: never. */
+  anomaly: 'auto' | 'on' | 'off'
+  activity: 'subtle' | 'normal' | 'lively'
+  /** Manual mode: who the user wants in the background, in their own words. */
+  request: string
+}
+/** The most background people in one clip, per density. A starting point: the scene and the GPU may allow fewer. */
+export const OPEN_MOTION_EXTRA_LIMIT: Record<OpenMotionExtraDensity, number> = { minimal: 1, balanced: 3, lively: 5 }
+export const OPEN_MOTION_EXTRA_MOTION: Record<OpenMotionExtraSettings['activity'], number> = { subtle: 0.5, normal: 1, lively: 1.5 }
+
+/** The settings as saved, with what is missing or unknown replaced by the defaults (auto, balanced, anomaly auto, subtle). */
+export function openMotionExtrasOf(value: unknown): OpenMotionExtraSettings {
+  const raw = (value && typeof value === 'object' ? value : {}) as Partial<Record<keyof OpenMotionExtraSettings, unknown>>
+  const one = <T extends string>(given: unknown, allowed: readonly T[], fallback: T): T => (allowed as readonly unknown[]).includes(given) ? (given as T) : fallback
+  return { mode: one(raw.mode, ['auto', 'manual'] as const, 'auto'), density: one(raw.density, ['minimal', 'balanced', 'lively'] as const, 'balanced'),
+    anomaly: one(raw.anomaly, ['auto', 'on', 'off'] as const, 'auto'), activity: one(raw.activity, ['subtle', 'normal', 'lively'] as const, 'subtle'),
+    request: typeof raw.request === 'string' ? raw.request.slice(0, 300) : '' }
+}
+
+/**
+ * A narration about death, disaster or grief, or a religious reminder: no gag belongs in its picture. Judged from the
+ * words so it does not depend on the planner's taste; it errs on the quiet side ("mesin mati" also counts).
+ */
+export function openMotionSombre(narration: string): boolean {
+  return /\b(meninggal|wafat|tewas|gugur|korban|jenazah|pemakaman|dimakamkan|duka|berduka|tragedi|tragis|bencana|musibah|tsunami|gempa|tenggelam|karam|kecelakaan|perang|pembantaian|kelaparan|wabah|kematian|mati|dibunuh|terbunuh|menangis|kehilangan|yatim|died|death|killed|victims?|tragedy|funeral|disaster|hadis|hadits|rasulullah|nabi|allah|shalat|sholat|salat|qur'?an|akhirat|surga|neraka|dosa|taubat|tobat|ibadah)\b/i.test(narration)
+}
+
+export const OPEN_MOTION_EXTRAS_SCHEMA = {
+  type: 'object', additionalProperties: false,
+  properties: { use: { type: 'boolean' }, reason: { type: 'string' },
+    considered: { type: 'array', items: { type: 'object', additionalProperties: false, properties: { role: { type: 'string' }, use: { type: 'boolean' }, why: { type: 'string' } }, required: ['role', 'use', 'why'] } },
+    actors: { type: 'array', items: { type: 'object', additionalProperties: false,
+      properties: { id: { type: 'string' }, kind: { type: 'string', enum: [...OPEN_MOTION_EXTRA_KINDS] }, role: { type: 'string' }, activity: { type: 'string', enum: [...OPEN_MOTION_EXTRA_ACTIVITIES] },
+        place: { type: 'string' }, relation: { type: 'string' }, anomaly: { type: 'string', enum: ['', ...OPEN_MOTION_ANOMALIES] } },
+      required: ['id', 'kind', 'role', 'activity', 'place', 'relation', 'anomaly'] } } },
+  required: ['use', 'reason', 'considered', 'actors']
+}
+
+/** One planned background person, as the planner returns it. */
+export interface OpenMotionExtraPlan { id: string; kind: string; role: string; activity: string; place: string; relation: string; anomaly: string }
+
+/** The paragraph of rules for background people, for these settings; `sombre` is openMotionSombre of the narration. */
+export function openMotionExtrasRules(settings: OpenMotionExtraSettings, sombre: boolean, brief?: OpenMotionExtraBrief): string {
+  const limit = OPEN_MOTION_EXTRA_LIMIT[settings.density]
+  const gag = settings.anomaly === 'off' ? 'Anomaly actors are switched off: plan none.'
+    : sombre ? 'This narration is serious (grief, danger, or a religious reminder): plan no anomaly actor and nothing comic in the background.'
+      : settings.anomaly === 'on' ? 'The user asked for an anomaly actor: plan exactly one where the scene has room for it, unless this clip is an explainer insert from start to end.'
+        : 'An anomaly actor is allowed only when the narration is light (casual, comic, a curious fact) and the gag fits the place; when in doubt plan none. Most clips have none.'
+  return [
+    'Background actors. A world with only its main people looks like a stage. For every clip decide whether background people would add something, and return that decision in extras: {use, reason, actors}. reason says in one Indonesian sentence why they help this clip or why it is better without them. Weigh: the place (a market or a harbour has people, a diagram has none), the time and period of the story, how many main people are already in the picture, what they do, the feeling of the narration, how full the frame already is, how close the camera is, whether a comparison needs a second person to demonstrate it, and who was in the clips before. A clip made only of explainer inserts and close shots of one thing, or a quiet, serious moment, is better with use false and no actors. A clip with at least one beat that shows the place (a pan, a crane, a walk, a medium shot of people at work) usually gains from one or two people who belong there; the kit keeps them out of close shots and inserts by itself, so those beats are no reason to leave them out. Never add someone only to fill space. A background person earns the place by showing something the beat does not show yet (a buyer fanning herself shows the heat the line speaks of, a crew member at the rail shows how big the ship is, a neighbour who stops laughing shows the turn of the story), and from clip to clip vary what they add (the place, a reaction, a helping hand, nobody) rather than how many there are.',
+    `Kinds: ambient (goes about the life of the place: walks past, carries goods, sits, works), reactive (reacts to what the main people do: turns to look, is startled, claps), supporting (helps the main action: takes the bowl, lifts the other end; posed by your code with activity manual), anomaly (one person with an odd, harmless behaviour, a small visual joke or an easter egg at the edge of the picture), demonstrator (a second person who acts out a comparison or an experiment). At most ${limit} background ${limit === 1 ? 'person' : 'people'} in this clip${limit > 1 ? ', and fewer when the frame is narrow or the beats are close shots' : ''}. ${gag} An anomaly never contradicts a fact of the story, of history or of science, is never the centre of the picture unless the narration is about it, and never repeats the gag of recentAnomalies.`,
+    'Build each one with kit.extra(id, options) and add its group to the scene: kit.extra("pembeli_1", {kind:"ambient", role:"pembeli", look:{shirt:"#c9536b", hat:"hijab", build:"slim", scale:1}, at:[x, z], facing: radians, activity:"walk", to:[x, z]}). It returns a kit person ({group, head, hold, ...}) that the KIT moves by itself from the time being drawn: do not call pose, face or walkTo on it and do not set its position in render(t), except for activity "manual". Activities: idle (stands with shifting weight and looks around), walk (goes from at to to and back with pauses; pace:"santai"|"normal"|"cepat"; once:true with from: seconds walks it a single time), sit (on a low stool the kit adds; give the place with at and the way they look with facing), watch (stands turned to watch: an Object3D or [x,y,z], the head following it), carry (walks from at to to holding carry: a thing you built, or a crate when left out), chat (talks with with: another extra, each taking turns; give both the same pair), work (a repeating task: task:"sweep"|"wipe"|"hammer"|"stir"|"lift"), manual (your code poses it in render(t) like any kit.person: for a supporting actor or a demonstrator whose action follows the narration). Reactions are laid over any activity: react:[{at: seconds, how:"turn"|"shock"|"laugh"|"clap"|"cheer"|"point"|"nod", to: Object3D or [x,y,z], hold: seconds}], timed to the beat in which the main thing happens. An anomaly actor takes anomaly:"umbrella" (an open umbrella on a clear day), "silly_walk" (a high stepping walk along its path), "overreact" (its reactions are far too big), "peek" (leans out from behind something again and again), "dance" (dances on the spot) or "backwards" (walks its path backwards). y: metres sets the height of the floor they stand on (a deck, a stage); leave it out on the ground.',
+    'Where they stand. Background people belong to the place: on the road, at the stall, on the deck, by the machine, never in the open middle of the frame. Keep each at least 2 m from every main person and from the thing a beat films, and on the far side of them from the lens or well to one side, so nobody crosses between the lens and a face, a label, an arrow or a diagram. Nobody stands nearer the lens than the main people. Two people never share a spot or walk through each other or through a cart, a wall or a fence: give walkers a clear path. Keep them inside the ground you built. A background head that is large in the picture is either whole in the frame or wholly out of it, above all in the first seconds of the clip, and the face of anyone who reacts or helps is clear of posts, roofs and awnings. Everyone you add has to be seen: stand each one inside the frame of at least one wide or medium beat for a second or more (the app measures it), not behind the lens or far off to the side of every shot. The kit hides any background person who would cover a main face, the filmed thing or a label, and all but one of them in a close shot, and the app sends the scene back when that happens for a second or more, so place them where it is not needed.',
+    'The same people through the video. supportingCast lists the background people of the other clips with their id, role and look. When this clip needs someone of a role that is already there, use that id again (the kit gives a known id the same clothes, hat and build whatever look you pass) and let them carry on with what they were doing where they were. Make a new id only for a new role or when the place has changed. ids are short lower case names with underscores (penjual_gorengan, awak_1). Every actor in extras.actors is built by exactly one kit.extra call with that id, and the code builds no kit.extra that is not listed.',
+    brief && settings.mode === 'auto' ? `Candidates. extraBrief is what the app read from the narration: the kinds of place, the words that name other people, whether the line dwells on how something works, and candidates, the people who would plausibly be there. Answer every candidate in extras.considered with {role, use, why}: use true and build them when a beat shows the place and they add what the beat lacks; use false with the reason (they are already main people, every beat is a diagram or a close shot of one thing, the moment is private or solemn, the frame is full). You may consider and add a role of your own. ${brief.expects === 'likely' ? 'This narration itself speaks of other people at a place where people are: unless they are already your main people, a clip with no one in the background will be sent back once.' : brief.expects === 'possible' ? 'This place usually has people in it; whether this clip needs them depends on its beats.' : 'Nothing in this narration calls for other people; add someone only for a clear reason.'}` : '',
+    brief && settings.anomaly !== 'off' && !sombre ? `Anomaly choice. When this clip has an anomaly actor, take the behaviour from extraBrief.anomalies (chosen for this place and for what the video and the user's other videos have not used lately; the first is preferred): ${brief.anomalies.map((a) => `${a} (${OPEN_MOTION_ANOMALY_NOTES[a as keyof typeof OPEN_MOTION_ANOMALY_NOTES].does})`).join('; ')}. Also: sleepy takes activity idle or sit, wave any standing activity, stack is carried along a path from at to to, stretch stands in place.` : '',
+    settings.mode === 'manual'
+      ? (settings.request.trim() ? 'The user chose the background people themselves: plan only who requestedExtras describes, placed and moving as it says, and no one else.' : 'The user chose to set background people by hand and asked for none: return use false with no actors and call kit.extra nowhere.')
+      : ''
+  ].filter(Boolean).join(' ')
+}
+
+/**
+ * What is wrong with the plan of background people, in English for the planner; empty when it holds. `cast` is who the
+ * other clips already have, `lastAnomaly` the gag of the clip before. A plan with no extras field at all (a source
+ * from before they existed) passes as long as the code builds none.
+ */
+export function openMotionExtrasPlanProblem(value: unknown, code: string, settings: OpenMotionExtraSettings, narration: string, cast: OpenMotionExtra[] = [], lastAnomaly = '', context: { brief?: OpenMotionExtraBrief; beats?: OpenMotionBeat[]; usedAnomalies?: string[] } = {}): { problem: string; actors: OpenMotionExtraPlan[]; considered: { role: string; use: boolean; why: string }[]; soft?: boolean } {
+  const raw = (value && typeof value === 'object' ? value : {}) as { use?: unknown; actors?: unknown; considered?: unknown }
+  const considered = (Array.isArray(raw.considered) ? raw.considered : []).filter((c): c is { role: string; use: boolean; why: string } => !!c && typeof c === 'object' && typeof c.role === 'string').slice(0, 8).map((c) => ({ role: c.role.slice(0, 60), use: c.use === true, why: String(c.why ?? '').slice(0, 200) }))
+  const actors = (Array.isArray(raw.actors) ? raw.actors : []).filter((a): a is OpenMotionExtraPlan => !!a && typeof a === 'object' && typeof a.id === 'string' && !!a.id.trim() && typeof a.kind === 'string')
+    .map((a) => ({ id: a.id.trim(), kind: a.kind, role: String(a.role ?? '').trim(), activity: String(a.activity ?? ''), place: String(a.place ?? ''), relation: String(a.relation ?? ''), anomaly: String(a.anomaly ?? '') }))
+  const say = (problem: string, soft = false): { problem: string; actors: OpenMotionExtraPlan[]; considered: { role: string; use: boolean; why: string }[]; soft?: boolean } => ({ problem, actors, considered, ...(soft ? { soft } : {}) })
+  const built = [...code.matchAll(/kit\.extra\(\s*(["'`])([^"'`]+)\1/g)].map((m) => m[2])
+  // An id the code makes up at run time cannot be matched to the plan or remembered for the next clip.
+  if ((code.match(/kit\.extra\(/g) ?? []).length !== built.length) return say('a kit.extra call does not have a plain string as its id: write kit.extra("pembeli_1", {...}) with the id from extras.actors, one call per person, not a call in a loop over generated names')
+  if (new Set(built).size !== built.length) return say(`kit.extra is called more than once with the same id (${built.find((id, i) => built.indexOf(id) !== i)}): build each background person once and move them from t`)
+  if (raw.use === false && actors.length) return say('extras.use is false but extras.actors lists people: return an empty actors list, or use true')
+  const limit = OPEN_MOTION_EXTRA_LIMIT[settings.density]
+  if (actors.length > limit) return say(`extras.actors has ${actors.length} people and this video allows at most ${limit} per clip: keep the ${limit} who add most and take the others out of the code as well`)
+  if (settings.mode === 'manual' && !settings.request.trim() && (actors.length || built.length)) return say('the user set background people by hand and asked for none: return extras.use false, no actors, and no kit.extra call')
+  const missing = actors.find((a) => !built.includes(a.id)), unplanned = built.find((id) => !actors.some((a) => a.id === id))
+  if (missing) return say(`extras.actors lists ${missing.id} but the code never builds it: add kit.extra("${missing.id}", {...}) and its group to the scene, or take it out of the list`)
+  if (unplanned) return say(`the code builds kit.extra("${unplanned}") but extras.actors does not list it: list every background person with kind, role, activity, place and relation, or remove the call`)
+  for (const actor of actors) {
+    if (!(OPEN_MOTION_EXTRA_KINDS as readonly string[]).includes(actor.kind)) return say(`the background person ${actor.id} has an unknown kind`)
+    if ((actor.kind === 'anomaly') !== !!actor.anomaly) return say(`the background person ${actor.id} must have kind anomaly together with one of the anomaly behaviours (${OPEN_MOTION_ANOMALIES.join(', ')}), or neither`)
+  }
+  const gags = actors.filter((a) => a.kind === 'anomaly')
+  if (gags.length && settings.anomaly === 'off') return say('anomaly actors are switched off for this video: make that person ambient with an ordinary activity, or remove them')
+  if (gags.length && openMotionSombre(narration)) return say('this narration is serious (grief, danger or a religious reminder) and the plan has an anomaly actor: remove it, or make that person ambient with a quiet activity')
+  if (gags.length > 1) return say('the plan has more than one anomaly actor: keep one small gag at most per clip')
+  const usedGags = context.usedAnomalies ?? [], free = OPEN_MOTION_ANOMALIES.filter((a) => !usedGags.includes(a))
+  if (gags.length && usedGags.includes(gags[0].anomaly) && free.length) return say(`this video already used the anomaly ${gags[0].anomaly} in another clip: choose one it has not had yet (${(context.brief?.anomalies.filter((a) => !usedGags.includes(a)) ?? free).slice(0, 4).join(', ') || free.slice(0, 4).join(', ')}) or plan none`)
+  if (gags.length && lastAnomaly && gags[0].anomaly === lastAnomaly) return say(`the clip before this one already used the anomaly ${lastAnomaly}: choose another (${OPEN_MOTION_ANOMALIES.filter((a) => a !== lastAnomaly).join(', ')}) or plan none`)
+  // A second buyer invented while the first one of the video is left out is a new face for no reason.
+  const role = (text: string): string => text.toLowerCase().replace(/[^a-z]+/g, ' ').trim()
+  for (const actor of actors) {
+    if (cast.some((c) => c.id === actor.id) || !role(actor.role)) continue
+    const known = cast.find((c) => role(c.role) === role(actor.role) && !actors.some((a) => a.id === c.id))
+    if (known) return say(`this plan makes a new ${actor.role} (${actor.id}) while supportingCast already has one (${known.id}) who is not in this clip: use the id ${known.id} again so the same person carries on, and make a new id only for a role the video does not have yet`)
+  }
+  // The narration names other people at a place where people are, a beat shows that place, and the plan has nobody:
+  // asked once more. A cast of three or more main people is taken as "they are the story" and let through.
+  const brief = context.brief, beats = context.beats ?? []
+  if (brief && settings.mode === 'auto' && limit > 0) {
+    if (raw.actors !== undefined) {
+      const normalize = (role: string): string => role.trim().toLocaleLowerCase('id')
+      const missing = brief.candidates.filter((candidate) => !considered.some((c) => normalize(c.role) === normalize(candidate.role) && c.why.trim()))
+      if (missing.length) return say(`${considered.length ? 'extras.considered is incomplete' : 'extras.considered is empty'}: answer each candidate of extraBrief.candidates (${missing.map((c) => c.role).join(', ')}) with use true or false and a nonempty why`)
+    }
+    const wide = beats.some((b) => b.camera_motion === 'lateral_pan_reveal' || b.camera_motion === 'crane_pull_back' || b.visual_method === 'diorama')
+    const mains = (code.match(/kit\.person\(/g) ?? []).length
+    if (brief.expects === 'likely' && !actors.length && wide && mains < 3 && !openMotionSombre(narration))
+      return say(`the narration speaks of other people (${brief.crowdWords.slice(0, 4).join(', ')}) at a place where people are (${brief.places.slice(0, 2).join(', ')}), a beat shows that place, and the plan has nobody in the background: add one or two of ${brief.candidates.slice(0, 3).map((c) => `${c.role} (${c.activity})`).join(', ')} inside the frame of the wide beat, behind and beside the main people. Keep the clip without them only if they would cover what the narration explains, and then say so in extras.reason`, true)
+  }
+  return say('')
+}
+
+/** What the background people did at one sampled moment of a scene, by id. */
+export interface OpenMotionFigures {
+  /** Every reactive guard decision, including density and tight-shot limits, for cut-aligned absences. */
+  withheld?: string[]
+  /** How many were drawn, in the picture or outside it. */
+  shown: number
+  /** Drawn and inside the frame. */
+  seen?: string[]
+  /** Hidden by the kit because they stood in front of a main face, the filmed thing or a label. */
+  covered: string[]
+  /** Standing below the floor. */
+  sunk: string[]
+  /** Standing in the same spot as someone else. */
+  bumped: string[]
+  /** Outside the ground the scene built. */
+  strayed: string[]
+  /** Standing or walking inside a thing of the place (a cart, a fence, a wall, a table). */
+  clipped?: string[]
+  /** A head large in the picture and sliced by the frame's edge. */
+  cropped?: string[]
+  /** The face of someone who reacts or helps, behind a post, a roof or another thing of the place. */
+  masked?: string[]
+}
+
+/**
+ * What is wrong with how the background people behaved, in English for the planner and Indonesian for the user; empty
+ * when nothing is. `samples` are the moments the scene was drawn at, `step` seconds apart; `built` is how many the
+ * code made and `limit` how many the video allows.
+ */
+export function openMotionFiguresProblem(samples: { t: number; figures?: OpenMotionFigures }[], step: number, built: number, limit: number, ids: string[] = []): { problem: string; message: string; soft?: boolean } {
+  if (built > limit) return { problem: `the code builds ${built} background people and this video allows ${limit} per clip (the kit shows only the first ${limit}): remove the others from the code and from extras.actors`, message: 'Figuran melebihi batas kepadatan.' }
+  const worst = (key: 'covered' | 'sunk' | 'bumped' | 'strayed' | 'clipped'): { id: string; seconds: number; times: string } | null => {
+    const counts = new Map<string, number[]>()
+    for (const sample of samples) for (const id of sample.figures?.[key] ?? []) counts.set(id, [...(counts.get(id) ?? []), sample.t])
+    const [id, at] = [...counts.entries()].sort((a, b) => b[1].length - a[1].length)[0] ?? []
+    return id && at ? { id, seconds: at.length * step, times: [...new Set(at.map((t) => t.toFixed(1)))].slice(0, 6).join(', ') } : null
+  }
+  const sunk = worst('sunk')
+  if (sunk) return { problem: `the background person ${sunk.id} stands below the ground at t = ${sunk.times} s: leave y out of kit.extra, or set it to the height of the floor they stand on`, message: 'Figuran menembus lantai.' }
+  const covered = worst('covered')
+  if (covered && covered.seconds >= 1) return { problem: `the background person ${covered.id} stood between the lens and a main face, the filmed thing or a label at t = ${covered.times} s and was hidden there: move its at and to behind the main people as seen from the lens, or well to one side of them, at least 2 m away`, message: 'Figuran menutupi tokoh atau benda utama.' }
+  const bumped = worst('bumped')
+  if (bumped && bumped.seconds >= 1) return { problem: `the background person ${bumped.id} stands or walks through another person at t = ${bumped.times} s: move it at least 1 m away from everyone, and keep walking paths clear of where people stand`, message: 'Figuran bertabrakan dengan tokoh lain.' }
+  const clipped = worst('clipped')
+  if (clipped && clipped.seconds >= 1) return { problem: `the background person ${clipped.id} stands or walks inside a thing of the place (a cart, a fence, a wall, a table, a house) at t = ${clipped.times} s: move its at and to onto open ground at least 0.6 m clear of every object, and lay a walking path round things, not through them`, message: 'Figuran menembus benda di adegan.' }
+  const strayed = worst('strayed')
+  if (strayed && strayed.seconds >= 0.5) return { problem: `the background person ${strayed.id} leaves the ground the scene built at t = ${strayed.times} s: keep at and to inside the radius of kit.ground`, message: 'Figuran keluar dari area adegan.' }
+  // Framing of the background itself. A body leaving the frame is ordinary; a big head cut in half in the opening
+  // seconds, or for long, is the first thing a viewer sees. Both findings ask for another place, never another lens.
+  const times = (key: 'cropped' | 'masked', keep: (t: number) => boolean = () => true): { id: string; seconds: number; at: string } | null => {
+    const counts = new Map<string, number[]>()
+    for (const sample of samples) if (keep(sample.t)) for (const id of sample.figures?.[key] ?? []) counts.set(id, [...(counts.get(id) ?? []), sample.t])
+    const [id, at] = [...counts.entries()].sort((a, b) => b[1].length - a[1].length)[0] ?? []
+    return id && at ? { id, seconds: at.length * step, at: [...new Set(at.map((t) => t.toFixed(1)))].slice(0, 6).join(', ') } : null
+  }
+  const opening = times('cropped', (t) => t < 1.5), sliced = times('cropped')
+  const cut = opening && opening.seconds >= 1 ? opening : sliced && sliced.seconds >= 1.5 ? sliced : null
+  if (cut) return { soft: true, problem: `the head of the background person ${cut.id} is large in the picture and cut in half by the edge of the frame at t = ${cut.at} s${cut === opening ? ', in the opening seconds' : ''}: move its at (and to) so it stands wholly inside that beat's frame, farther back and nearer the middle, or wholly outside it. Do not change the camera for it`, message: 'Kepala figuran terpotong tepi frame.' }
+  const masked = times('masked')
+  if (masked && masked.seconds >= 1) return { soft: true, problem: `the face of the background person ${masked.id}, who reacts to or helps the main action, is behind a post, a roof or another thing of the place at t = ${masked.at} s: move its at half a metre or more to the side so nothing stands between it and the lens. Do not change the camera for it`, message: 'Wajah figuran tertutup benda.' }
+  // Someone the lens never finds adds nothing and still costs a model. `soft`: worth one more try, but not a reason
+  // to call a scene that otherwise runs a failure.
+  const unseen = ids.filter((id) => samples.filter((sample) => sample.figures?.seen?.includes(id)).length * step < 1)
+  if (unseen.length && samples.some((sample) => sample.figures)) return { soft: true, problem: `the background ${unseen.length === 1 ? 'person' : 'people'} ${unseen.join(', ')} ${unseen.length === 1 ? 'is' : 'are'} in the picture for less than a second of the whole clip: stand them where a wide or medium beat looks (behind and to the side of the main people, inside that beat's frame), or take them out of the code and of extras.actors`, message: 'Figuran tidak pernah terlihat di gambar.' }
+  return { problem: '', message: '' }
+}
+
+/**
+ * The beats in which a background person is kept out of the picture. The kit's guard decides frame by frame, so
+ * someone who walked in front of a face vanished in the middle of a shot. Here every beat (from one cut to the next)
+ * in which the guard had to hide someone becomes a beat they are absent from: they leave and return on a cut, where
+ * the whole picture changes anyway. `cuts` are the starts of the beats after the first.
+ */
+export function openMotionExtraHides(samples: { t: number; figures?: OpenMotionFigures }[], cuts: number[], duration: number): OpenMotionExtraHide[] {
+  const edges = [0, ...cuts.filter((c) => c > 0.05 && c < duration - 0.05).sort((a, b) => a - b), duration]
+  const hides: OpenMotionExtraHide[] = []
+  for (let i = 0; i + 1 < edges.length; i++) {
+    const inside = samples.filter((s) => s.t >= edges[i] - 0.001 && s.t < edges[i + 1] - 0.001)
+    // A head cut by the frame's edge for more than a second sits that beat out too (someone walking in or out crosses it faster): the fix that needs no new answer.
+    const sliced = [...new Set(inside.flatMap((s) => s.figures?.cropped ?? []))].filter((id) => inside.filter((s) => s.figures?.cropped?.includes(id)).length >= 5)
+    for (const id of new Set([...inside.flatMap((s) => [...(s.figures?.covered ?? []), ...(s.figures?.withheld ?? [])]), ...sliced])) {
+      const last = hides.find((h) => h.id === id && Math.abs(h.to - edges[i]) < 0.001)
+      if (last) last.to = edges[i + 1]
+      else hides.push({ id, from: edges[i], to: edges[i + 1] })
+    }
+  }
+  return hides
 }
 
 /** What the sounds of a 3D scene mark, added to the shared rules for sounds written next to code. */
