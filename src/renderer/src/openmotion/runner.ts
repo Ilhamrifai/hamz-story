@@ -38,7 +38,9 @@ declare global {
 // What was drawn last: Three.js tells a scene just before it is rendered, with the camera used. A source can hold
 // several scenes (a street, a room, a cutaway) and cut between them, and only the people of the one on screen count.
 let drawn: { scene: THREE.Object3D; camera: THREE.Camera } | null = null
-THREE.Scene.prototype.onBeforeRender = function (this: THREE.Scene, _renderer, scene, camera): void { drawn = { scene, camera }; for (const steady of kitHolds) steady() }
+THREE.Scene.prototype.onBeforeRender = function (this: THREE.Scene, _renderer, scene, camera): void { drawn = { scene, camera }; for (const steady of kitHolds) steady(camera) }
+
+const painted = (): Promise<void> => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))
 
 window.__openMotion = {
   lens() {
@@ -73,7 +75,8 @@ window.__openMotion = {
         focus = { asked: filmed.asked, used: filmed.used, close: filmed.close, x: ahead ? (Math.min(...xs) + Math.max(...xs)) / 2 : 9, y: ahead ? (Math.min(...ys) + Math.max(...ys)) / 2 : 9,
           w: (Math.max(...xs) - Math.min(...xs)) / 2, h: (Math.max(...ys) - Math.min(...ys)) / 2 }
       }
-      samples.push({ t: i * step, lens: [eye.x, eye.y, eye.z, aim.x, aim.y, aim.z, (shot.camera as THREE.PerspectiveCamera).fov ?? 0], focus })
+      const sample: OpenMotionSample = { t: i * step, lens: [eye.x, eye.y, eye.z, aim.x, aim.y, aim.z, (shot.camera as THREE.PerspectiveCamera).fov ?? 0], focus, crowd: 0 }
+      samples.push(sample)
       kitLabels.forEach((label, index) => {
         if (label.passing) return
         let top: THREE.Object3D = label.plate
@@ -88,6 +91,7 @@ window.__openMotion = {
         const ys = points.map((p) => p.y), tall = (Math.max(...ys) - Math.min(...ys)) / 2
         // Whole in frame, turned to the lens, and at least a fiftieth of the frame tall: smaller letters are a blur on a phone.
         const readable = facing > 0.35 && tall >= 0.02 && points.every((p) => Math.abs(p.x) <= 1 && Math.abs(p.y) <= 1)
+        if (readable) sample.crowd = (sample.crowd ?? 0) + 1
         const text = label.text(), key = `${index}\n${text}`
         const piece = pieces.get(key) ?? { label: index, text, seen: 0, best: 0, run: 0, last: -2 }
         piece.seen += step
@@ -165,7 +169,7 @@ window.__openMotion = {
     setKitClock(at)
     draw(at)
     // Capture waits for browser paint, including DOM layout and the WebGL surface, at exactly the requested time.
-    await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))
+    await painted()
   }
 }
 
@@ -179,7 +183,10 @@ window.addEventListener('message', (event: MessageEvent) => {
   void (async () => {
     if (value.action === 'load') await window.__openMotion.load(value.source, value.width, value.height, value.duration, Array.isArray(value.models) ? value.models : [])
     else if (value.action !== 'seek') return
-    await window.__openMotion.frame(value.time ?? 0)
+    // The preview must not wait for a paint that never comes: a frame the browser has stopped painting (covered,
+    // scrolled away, the window in the background) gets no animation frame, and the panel then gave up on the scene
+    // as "too slow". The picture is drawn either way; the export still waits for the real paint.
+    await Promise.race([window.__openMotion.frame(value.time ?? 0), new Promise<void>((resolve) => setTimeout(resolve, 700))])
     parent.postMessage({ type: 'openmotion-result', channel, request: value.request, ready: true }, '*')
   })().catch((error) => parent.postMessage({ type: 'openmotion-result', channel, request: value.request,
     error: String(error instanceof Error ? error.message : error).slice(0, 300) }, '*'))

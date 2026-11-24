@@ -5,7 +5,7 @@ import { rmSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import ffmpegStatic from 'ffmpeg-static'
-import { openMotionFramingProblem, openMotionReadProblem, readOpenMotionSource, type OpenMotionModelData, type OpenMotionSample, type OpenMotionSource, type OpenMotionTextPiece } from '@shared/openMotion'
+import { openMotionFramingProblem, openMotionNumbersProblem, openMotionReadProblem, readOpenMotionSource, type OpenMotionModelData, type OpenMotionSample, type OpenMotionSource, type OpenMotionTextPiece } from '@shared/openMotion'
 import { binPath } from '../paths'
 import { isolateRenderer } from '../isolatedRenderer'
 import { chooseVideoEncoder, cpuVideoEncoder, type VideoEncoder } from '../videoEncoder'
@@ -91,7 +91,7 @@ export interface OpenMotionProbe {
  * than one flat colour, and change between two moments? A planner's source used to be saved unchecked, so a typo or
  * an empty stage only surfaced in the preview, and the user had to ask for the scene again by hand.
  */
-export async function probeOpenMotion(source: OpenMotionSource, duration: number, width: number, height: number, signal: AbortSignal, models: OpenMotionModelData[] = [], cuts: number[] = []): Promise<OpenMotionProbe> {
+export async function probeOpenMotion(source: OpenMotionSource, duration: number, width: number, height: number, signal: AbortSignal, models: OpenMotionModelData[] = [], cuts: number[] = [], narration = ''): Promise<OpenMotionProbe> {
   // A quarter-size stage is enough to see whether anything is drawn, and a software GPU answers quickly.
   const w = Math.round(width / 4), h = Math.round(height / 4)
   const { win, contents, open, privateSession, capture } = createStage(w, h)
@@ -143,6 +143,17 @@ export async function probeOpenMotion(source: OpenMotionSource, duration: number
       for (let i = 0; i < bytes.length; i += 4) if (Math.max(bytes[i], bytes[i + 1], bytes[i + 2]) < 44) dark++
       return dark / (bytes.length / 4)
     }
+    // Washed out: every part of the picture is nearly the same brightness, as when a white bowl is drawn on a cream
+    // page. The spread test above lets it through, since one dark line is enough to pass it.
+    const contrast = (bytes: Buffer): number => {
+      let sum = 0, squares = 0
+      const count = bytes.length / 4
+      for (let i = 0; i < bytes.length; i += 4) { const v = (bytes[i] + bytes[i + 1] + bytes[i + 2]) / 3; sum += v; squares += v * v }
+      return Math.sqrt(Math.max(0, squares / count - (sum / count) ** 2))
+    }
+    const pale = [0, 0.3, 0.65, 0.98].filter((_, i) => contrast(pictures[i]) < 9)
+    if (pale.length)
+      return { problem: `the picture at ${pale.map((share) => (duration * share).toFixed(1)).join(', ')} s is washed out: the things in it are almost the same brightness as what is behind them. Give the main things a colour that stands out from the backdrop (a dark or saturated thing on a light page, or a darker page behind a pale thing)`, message: 'Gambar pucat: benda hampir sewarna dengan latarnya.' }
     const slabs = pictures.slice(0, 4).map(inked)
     if (slabs.filter((share) => share > 0.3).length >= 2)
       return { problem: `a flat black area covers ${Math.round(Math.max(...slabs) * 100)}% of the picture at several times: a mesh is drawn black (an outline on an open or very large shape, a material without light, or a huge dark object in front of the lens). Remove kit.outline from open, flat or large shapes and give every material a colour that the lights can show`, message: 'Sebagian besar gambar tertutup bidang hitam.' }
@@ -188,6 +199,9 @@ export async function probeOpenMotion(source: OpenMotionSource, duration: number
     // an insert that kept the holder's head out, no jump cut and no leap of the lens inside a beat.
     const framing = openMotionFramingProblem(survey.samples, cuts, READ_STEP_SEC)
     if (framing.problem) return framing
+    // Only checked against a narration: a scene run without one (a test, a hand edit) has nothing to compare with.
+    const invented = narration ? openMotionNumbersProblem(survey.texts, narration) : ''
+    if (invented) return { problem: invented, message: 'Label memuat angka yang tidak ada di narasi.' }
     const unread = openMotionReadProblem(survey.texts, READ_STEP_SEC)
     if (unread) return { problem: unread, message: 'Teks label tampil terlalu singkat untuk dibaca.' }
     return { problem: '', message: '', frames }

@@ -2,7 +2,7 @@ import { app } from 'electron'
 import { createHash, randomUUID } from 'node:crypto'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
-import { OPEN_MOTION_BEAT_SCHEMA, OPEN_MOTION_RULES, OPEN_MOTION_SOUND_DENSITY, OPEN_MOTION_SOUND_RULES, openMotionBeatsProblem, openMotionCutTimes, readOpenMotionSource, type OpenMotionDraft, type OpenMotionSource } from '@shared/openMotion'
+import { OPEN_MOTION_BEAT_SCHEMA, OPEN_MOTION_MODE_RULES, OPEN_MOTION_RULES, OPEN_MOTION_SOUND_DENSITY, OPEN_MOTION_SOUND_RULES, openMotionBeatsProblem, openMotionCutTimes, openMotionMethodsOf, openMotionModeOf, readOpenMotionSource, type OpenMotionDraft, type OpenMotionSource } from '@shared/openMotion'
 import { CODE_SOUND_RULES, codeSoundSchema, readCodeSoundCues, soundDensityOf, type MotionSoundCue } from '@shared/motionSound'
 import { extraSoundRules } from '@shared/soundLibrary'
 import type { Clip, Project } from '@shared/types'
@@ -62,7 +62,7 @@ export function saveOpenMotionDraft(clipId: string, source: OpenMotionSource, ex
     throw new Error('Narasi atau referensi berubah. Susun ulang sebelum mengedit sumbernya.')
   // The sounds stay with a hand edit: most edits change a colour or a pose, not when things happen.
   const draft: OpenMotionDraft = { ...readOpenMotionSource(source), revision: current.revision, sourceRevision: sourceRevision(source), direction: before.direction, duration: current.narration.durationMs / 1000,
-    provider: before?.provider ?? 'local', model: before?.model ?? 'manual', ...(before.sounds ? { sounds: before.sounds } : {}) }
+    provider: before?.provider ?? 'local', model: before?.model ?? 'manual', ...(before.sounds ? { sounds: before.sounds } : {}), ...(before.methods ? { methods: before.methods } : {}) }
   writeDraft(current.clip, draft)
   return draft
 }
@@ -113,6 +113,21 @@ function previousScene(project: Project, clipId: string): { guide: string; sourc
   return { guide: '', source: null }
 }
 
+/** The explanation methods of the two clips before this one that have a scene, oldest first. */
+function recentMethods(project: Project, clipId: string): string[][] {
+  const ordered = clipsOf(project.id), position = ordered.findIndex((c) => c.id === clipId)
+  const found: string[][] = []
+  for (const clip of ordered.slice(0, position).reverse()) {
+    if (found.length === 2) break
+    try {
+      const methods = (JSON.parse(readFileSync(pathOf(clip), 'utf8')) as OpenMotionDraft).methods
+      // A scene from before methods were planned says nothing about what it used.
+      if (Array.isArray(methods)) found.unshift(methods.filter((m): m is string => typeof m === 'string').slice(0, 6))
+    } catch { /* No scene yet for that clip. */ }
+  }
+  return found
+}
+
 export async function planOpenMotion(clipId: string, direction: string): Promise<OpenMotionDraft> {
   if (typeof clipId !== 'string' || typeof direction !== 'string' || direction.length > 2000) throw new Error('Arahan OpenMotion tidak valid.')
   if (busy.has(clipId)) throw new Error('Adegan ini masih disusun. Tunggu sampai selesai.')
@@ -133,18 +148,19 @@ export async function planOpenMotion(clipId: string, direction: string): Promise
     // The planner knows when each thing happens in its own code, so it names the sounds too: each lands on its frame,
     // and the finished video needs no second look by a model to be given sounds.
     const extraSounds = installedExtraKinds()
-    const system = [OPEN_MOTION_RULES, CODE_SOUND_RULES, OPEN_MOTION_SOUND_RULES, OPEN_MOTION_SOUND_DENSITY[soundDensityOf(initial.project.editor.motionSound?.density)], extraSoundRules(extraSounds)].filter(Boolean).join('\n')
+    const recent = recentMethods(initial.project, clipId)
+    const system = [OPEN_MOTION_RULES, OPEN_MOTION_MODE_RULES[openMotionModeOf(initial.project.editor.openMotion?.creative)], CODE_SOUND_RULES, OPEN_MOTION_SOUND_RULES, OPEN_MOTION_SOUND_DENSITY[soundDensityOf(initial.project.editor.motionSound?.density)], extraSoundRules(extraSounds)].filter(Boolean).join('\n')
     const ask = (repair?: { problem: string; previousAttempt: OpenMotionSource | null }): Promise<unknown> => generateJson<unknown>({ name: 'openmotion_scene', maxOutputTokens: 24000,
       schema: { type: 'object', additionalProperties: false, properties: { ...Object.fromEntries(fields.map((f) => [f, { type: 'string' }])), beats: OPEN_MOTION_BEAT_SCHEMA, sounds: codeSoundSchema(extraSounds) }, required: [...fields, 'beats', 'sounds'] },
       system, images: initial.reference.images,
       prompt: JSON.stringify({ narration: initial.narration.narration, narrationCues: initial.narration.cues, cutTimes: cuts, language: initial.project.language,
-        width, height, duration, motionReference: initial.reference.context, previousDesign: before.guide, ...(before.source ? { previousScene: before.source } : {}), ...(models.length ? { userModels: models.map((m) => m.name) } : {}), direction,
+        width, height, duration, motionReference: initial.reference.context, previousDesign: before.guide, recentMethods: recent, ...(before.source ? { previousScene: before.source } : {}), ...(models.length ? { userModels: models.map((m) => m.name) } : {}), direction,
         ...(repair ? { repair: { problem: repair.problem }, ...(repair.previousAttempt ? { previousAttempt: repair.previousAttempt } : {}) } : {}) }) })
     // Every answer is run before it is kept. One that throws, shows nothing or does not move goes back to the planner
     // with what was measured; the last attempt is saved either way, so the user can still open it and fix it by hand.
     const controller = new AbortController()
     let source: OpenMotionSource | null = null, finding = '', judged = false
-    let sounds: MotionSoundCue[] = []
+    let sounds: MotionSoundCue[] = [], methods: string[] = []
     for (let attempt = 0; attempt <= REPAIRS; attempt++) {
       let problem = '', message = ''
       try {
@@ -152,13 +168,14 @@ export async function planOpenMotion(clipId: string, direction: string): Promise
         source = readOpenMotionSource(answer)
         sounds = readCodeSoundCues((answer as { sounds?: unknown } | null)?.sounds, duration, extraSounds)
         // The plan of beats is checked before anything is drawn, and kept in the guide where the user can read it.
-        const planned = openMotionBeatsProblem((answer as { beats?: unknown } | null)?.beats, duration, source.code, cuts)
-        if (planned.beats.length) source = { ...source, guide: `${source.guide}\n\nRencana per segmen:\n${planned.beats.map((b) => `${b.start.toFixed(1)}–${b.end.toFixed(1)} dtk · aksi: ${b.actor_action} · fokus: ${b.focus_target} · kamera: ${b.camera_motion}${b.framing ? ` · bingkai: ${b.framing}` : ''}`).join('\n')}`.slice(0, 16000) }
+        const planned = openMotionBeatsProblem((answer as { beats?: unknown } | null)?.beats, duration, source.code, cuts, recent)
+        methods = openMotionMethodsOf(planned.beats)
+        if (planned.beats.length) source = { ...source, guide: `${source.guide}\n\nRencana per segmen:\n${planned.beats.map((b) => `${b.start.toFixed(1)}–${b.end.toFixed(1)} dtk · aksi: ${b.actor_action} · fokus: ${b.focus_target} · kamera: ${b.camera_motion}${b.framing ? ` · bingkai: ${b.framing}` : ''}${b.visual_method ? ` · cara: ${b.visual_method}${b.reason ? ` (${b.reason.trim().slice(0, 160)})` : ''}` : ''}`).join('\n')}`.slice(0, 16000) }
         // Development only (STUDIO_OPENMOTION_BREAK): spoil the first answer so the repair round runs against a real model.
         if (!attempt && !app.isPackaged && process.env.STUDIO_OPENMOTION_BREAK) source = spoiled(source, process.env.STUDIO_OPENMOTION_BREAK)
         if (context(clipId).revision !== initial.revision) throw new Error('Narasi, suara, atau referensi berubah saat adegan disusun. Susun ulang untuk versi terbaru.')
         progress(attempt ? `Menguji perbaikan ${attempt}/${REPAIRS}` : 'Menguji adegan sebelum pratinjau')
-        const probe = planned.problem ? { problem: planned.problem, message: 'Rencana aksi dan kamera per segmen belum lengkap.' } : await probeOpenMotion(source, duration, width, height, controller.signal, models, planned.beats.map((b) => b.start).filter((start) => start > 0.05))
+        const probe = planned.problem ? { problem: planned.problem, message: 'Rencana aksi dan kamera per segmen belum lengkap.' } : await probeOpenMotion(source, duration, width, height, controller.signal, models, planned.beats.map((b) => b.start).filter((start) => start > 0.05), initial.narration.narration)
         ;({ problem, message } = probe)
         // Looked at once, and only while a repair round is still left to act on what it sees.
         if (!problem && !judged && attempt < REPAIRS && 'frames' in probe && probe.frames?.length) {
@@ -181,7 +198,7 @@ export async function planOpenMotion(clipId: string, direction: string): Promise
       if (attempt < REPAIRS) progress(`${message} Meminta AI memperbaiki (${attempt + 1}/${REPAIRS})`)
     }
     if (!source) throw new Error('AI belum menghasilkan adegan yang bisa dipakai. Coba susun ulang.')
-    const draft: OpenMotionDraft = { ...source, sounds, revision: initial.revision, sourceRevision: sourceRevision(source), direction, duration, ...writer }
+    const draft: OpenMotionDraft = { ...source, sounds, methods, revision: initial.revision, sourceRevision: sourceRevision(source), direction, duration, ...writer }
     writeDraft(initial.clip, draft)
     progress(finding ? 'Adegan tersimpan, tapi uji otomatisnya belum lolos. Periksa pratinjau atau susun ulang.' : 'Adegan lolos uji dan siap dipratinjau')
     return draft

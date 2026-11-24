@@ -9,6 +9,18 @@ Cara menaikkan versi ada di [docs/pengembangan.md](docs/pengembangan.md#versi-da
 ## [Belum dirilis]
 
 ### Ditambahkan
+- **OpenMotion: cara menjelaskan dipilih dari isi narasi.** Tiap segmen sekarang punya metode visual dan alasannya:
+  peragaan tokoh, potong-buka, layar terbagi, simulasi partikel, selang waktu, ledak-urai, tembus pandang, diorama,
+  sebab-akibat, evolusi sejarah, perbandingan skala, atau pengungkapan misteri. Tiap metode punya potongan kit
+  sungguhan (`kit.cutaway`, `kit.splitScreen`, `kit.particles`, `kit.explode`, `kit.xray`, `kit.arrow`,
+  `kit.highlight`, `kit.timeline`, `kit.measure`, `kit.silhouette`, `kit.daylight`, `kit.callout`) dan gerak kamera baru
+  `orbit_showcase`; adegan yang memilih metode tanpa membangunnya dikembalikan ke AI.
+- **OpenMotion: Kebebasan visual.** Pilihan baru di panel adegan: Setia referensi, Seimbang (bawaan), atau Kreatif.
+- **OpenMotion: tidak mengulang pola yang sama.** Penyusun diberi tahu metode yang dipakai dua klip sebelumnya. Tiga
+  klip berturut-turut dengan satu metode yang sama, atau tiga segmen berurutan dengan metode, kamera, dan bingkai yang
+  sama, dikembalikan ke AI.
+- **OpenMotion: uji mutu gambar baru.** Angka di label yang tidak ada di narasi, gambar pucat (benda hampir sewarna
+  latarnya), dan lebih dari empat label sekaligus sekarang ditolak.
 - **OpenMotion: bunyi ditulis bersama adegannya.** Saat menyusun adegan, AI sekarang ikut menulis daftar bunyi untuk
   tiap kejadian yang digambar kodenya (whoosh saat kamera pindah tempat, pop saat label atau diagram muncul, tick
   tiap hitungan, thud saat benda diletakkan), dengan waktu yang diambil dari kode itu sendiri. Video hasil render
@@ -153,6 +165,9 @@ Cara menaikkan versi ada di [docs/pengembangan.md](docs/pengembangan.md#versi-da
   bunyi kamu punya file Petir. Cuaca ini bisa diminta lewat chat ("jadikan badai").
 
 ### Diperbaiki
+- **Pratinjau OpenMotion terkunci dengan "Pratinjau terlalu lama menggambar".** Pratinjau tidak lagi menunggu
+  penggambaran layar yang tidak pernah datang (panel tertutup, tergulir, atau jendela di latar), dan satu bagian yang
+  lambat tidak lagi mengunci seluruh pratinjau: geser ke waktu lain dan ia pulih sendiri.
 - **Cari bunyi video gagal pada klip panjang.** Pemeriksaan bunyi kadang meminta satu cuplikan tepat di akhir video,
   yang kosong, sehingga seluruh video gagal dengan pesan "Bukti gambar tidak valid atau terlalu besar". Cuplikan
   sekarang berhenti sedikit sebelum akhir dan cuplikan kosong dilewati.

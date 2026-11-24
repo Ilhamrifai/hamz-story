@@ -90,6 +90,34 @@ dalam 0,25 detik). Awal segmen dari rencana dikirim ke `probeOpenMotion` sebagai
 potongan (sapuan masuk) tidak dinilai. Konsistensi tangan dan benda tidak diuji terpisah: benda `person.hold` adalah
 anak dari telapak, jadi tidak bisa lepas.
 
+Metode penjelasan (`visual_method` dan `reason` di beats): daftar di `OPEN_MOTION_METHODS`, aturannya di paragraf
+"Visual explanation" dan "Motion graphics" pada `OPEN_MOTION_RULES`. `METHOD_PIECES` memetakan tiap metode ke potongan
+kit yang wajib ada di kode, dan `openMotionBeatsProblem` menolak rencana yang memilih metode tanpa potongannya.
+`character_demonstration` dan `diorama` tidak butuh potongan khusus. Metode yang dipakai disimpan di
+`OpenMotionDraft.methods`; `recentMethods` membaca dua klip sebelumnya dan mengirimkannya ke model. Yang ditolak keras
+hanya dua pola: tiga klip berturut-turut dengan satu metode yang sama, dan tiga segmen berurutan dengan metode,
+gerak kamera, dan bingkai yang sama. Kemiripan komposisi, tata letak teks, dan transisi tidak diukur.
+
+Potongan kit untuk metode itu: `cutaway` (bidang potong pada salinan material; kulit garis disembunyikan saat dipotong
+karena sisi dalamnya hitam), `xray`, `silhouette`, `highlight` (ketiganya juga pada salinan material, lewat
+`ownMaterials`), `explode` (posisi asal anak disimpan di `userData.kitHome`), `particles`, `arrow`, `measure`,
+`timeline`, `callout` (mengikuti target dan menghadap lensa; diperbarui lewat `kitHolds`, yang kini menerima kamera),
+`splitScreen` (dua viewport dengan scissor; kamera tiap belahan diberi aspek belahannya) dan `daylight`. Gerak
+`orbit_showcase` membidik tengah kotak pembatas benda, bukan titik asalnya di tanah. Tokoh yang lebih dari 12 m dari
+titik bidik tidak lagi menentukan sisi lensa.
+
+Mode kreatif disimpan di `editor.openMotion.creative` (`faithful`, `balanced`, `creative`; kosong berarti `balanced`)
+dan masuk ke prompt sebagai satu paragraf dari `OPEN_MOTION_MODE_RULES`. Mengganti mode tidak membuat draf basi; ia
+berlaku pada penyusunan berikutnya.
+
+Uji tambahan di `probeOpenMotion`: `openMotionNumbersProblem` menolak angka di label yang tidak ada di narasi (dilewati
+kalau narasi mengeja angka dengan kata, karena tidak bisa dicocokkan, dan untuk label penghitung); kontras, yaitu
+simpangan baku kecerahan di bawah 9 pada salah satu dari empat cuplikan; dan lebih dari empat label terbaca sekaligus
+selama satu detik. Makna diagram dan benda yang saling menembus tidak diuji.
+
+Pratinjau: pesan `seek` dari panel berlomba dengan batas 700 ms, karena iframe yang tidak sedang digambar browser tidak
+mendapat `requestAnimationFrame` dan panel lalu menyerah. Ekspor tetap menunggu gambar sungguhan lewat `frame()`.
+
 Potongan gambar diikat ke suara: `openMotionCutTimes` (di `shared/openMotion.ts`) mengambil saat narator memulai
 frasa baru dari waktu kata (atau membaginya menurut jumlah kata kalau waktunya belum ada), mengirimkannya ke model
 sebagai `cutTimes`, dan `openMotionBeatsProblem` menolak segmen yang mulai lebih dari 0,4 detik dari salah satunya

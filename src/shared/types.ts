@@ -138,7 +138,7 @@ export interface MotionSoundEdit {
 
 export interface EditorSettings {
   /** Reconstruct reference motion with editable Three.js code; reference storage and script pacing use explainer. */
-  openMotion?: Record<string, never>
+  openMotion?: { /** How far a scene may depart from its reference; balanced when absent. */ creative?: 'faithful' | 'balanced' | 'creative' }
   /** Optional object-explainer planning and motion art direction; old projects keep their existing pacing. */
   explainer?: ExplainerSettings
   /** Present only for affiliate projects; stored with the other project settings in editor_json. */

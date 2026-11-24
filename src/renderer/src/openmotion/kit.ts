@@ -21,7 +21,7 @@ export const kitPeople: { head: THREE.Object3D; radius: number; refresh(): void 
 export const kitShot: { focus: { target: THREE.Object3D; asked: string; used: string; close: boolean } | null } = { focus: null }
 // Things held upright in a hand (person.hold). The host runs these just before each draw, after every pose and turn
 // of the frame is set, so a bowl keeps its opening up whatever the arm does.
-export const kitHolds: (() => void)[] = []
+export const kitHolds: ((camera?: THREE.Camera) => void)[] = []
 // Who holds what, so a shot of a face can tell when the thing in that person's hand is in front of it.
 export const kitHeld: { owner: THREE.Object3D; thing: THREE.Object3D }[] = []
 // Every text plate made by kit.label, so the host can measure how long each text can be read on screen.
@@ -1235,6 +1235,235 @@ function dial(size = 1.2, options: { color?: string; ink?: string } = {}): THREE
   return Object.assign(group, { set(hours: number) { hand.rotation.z = -(hours / 12) * Math.PI * 2 } })
 }
 
+/**
+ * The materials of a thing, each made its own on first use so that changing one does not change everything else built
+ * with it, and its outline shells: those are left alone (a copy loses the push along the normals that makes them a
+ * line) and are hidden while the thing is cut open or seen through, when their inside would show as a black slab.
+ */
+function ownMaterials(thing: THREE.Object3D): { materials: THREE.Material[]; shells: THREE.Object3D[] } {
+  const materials: THREE.Material[] = [], shells: THREE.Object3D[] = []
+  thing.traverse((o) => {
+    const mesh = o as THREE.Mesh
+    if (!mesh.isMesh || !mesh.material) return
+    if (!Array.isArray(mesh.material) && mesh.material.side === THREE.BackSide && (mesh.material as THREE.MeshBasicMaterial).isMeshBasicMaterial) { shells.push(mesh); return }
+    if (!mesh.userData.kitOwn) { mesh.material = Array.isArray(mesh.material) ? mesh.material.map((m) => m.clone()) : mesh.material.clone(); mesh.userData.kitOwn = true }
+    materials.push(...(Array.isArray(mesh.material) ? mesh.material : [mesh.material]))
+  })
+  return { materials, shells }
+}
+
+/**
+ * Cuts any solid open so its inside shows: the half toward +z (or +x, +y) is not drawn. set(amount) slides the cut in
+ * from nothing (0) to the middle (1). The general form of soilSection and potSection, for things the kit has no
+ * ready-made section of.
+ */
+function cutaway(thing: THREE.Object3D, renderer: THREE.WebGLRenderer, options: { axis?: 'x' | 'y' | 'z' } = {}): { set(amount: number): void } {
+  renderer.localClippingEnabled = true
+  const axis = options.axis ?? 'z', plane = new THREE.Plane(new THREE.Vector3(axis === 'x' ? -1 : 0, axis === 'y' ? -1 : 0, axis === 'z' ? -1 : 0), 0)
+  const { materials, shells } = ownMaterials(thing), box = new THREE.Box3()
+  for (const material of materials) { material.clippingPlanes = [plane]; material.side = THREE.DoubleSide; material.clipShadows = true }
+  const set = (amount: number): void => {
+    thing.updateWorldMatrix(true, true)
+    box.setFromObject(thing)
+    const low = box.min[axis], high = box.max[axis], u = clamp01(amount)
+    plane.constant = high + 0.01 - (high - low) * 0.5 * u
+    for (const shell of shells) shell.visible = u <= 0.01
+  }
+  set(1)
+  return { set }
+}
+
+/** Makes a thing see-through (amount 0..1) so what is inside it shows while it stays whole. */
+function xray(thing: THREE.Object3D, amount: number): void {
+  const { materials, shells } = ownMaterials(thing), u = clamp01(amount)
+  for (const material of materials) { material.transparent = u > 0.01; material.opacity = 1 - 0.78 * u; material.depthWrite = u < 0.5 }
+  for (const shell of shells) shell.visible = u <= 0.01
+}
+
+/** Turns a thing into a dark shape (amount 1) and back to its colours (0): a question first, its answer after. */
+function silhouette(thing: THREE.Object3D, amount: number): void {
+  const dark = new THREE.Color(INK), u = clamp01(amount)
+  for (const material of ownMaterials(thing).materials as (THREE.Material & { color?: THREE.Color })[]) {
+    if (!material.color) continue
+    material.userData.kitColor ??= material.color.clone()
+    material.color.copy(material.userData.kitColor as THREE.Color).lerp(dark, u)
+  }
+}
+
+/** Makes the part being talked about glow and pulse a little (amount 0..1). */
+function highlight(thing: THREE.Object3D, amount: number, color: THREE.ColorRepresentation = '#ffd34d'): void {
+  const u = clamp01(amount)
+  for (const material of ownMaterials(thing).materials as (THREE.Material & { emissive?: THREE.Color; emissiveIntensity?: number })[]) {
+    if (!material.emissive) continue
+    material.emissive.set(color)
+    material.emissiveIntensity = u * (0.55 + 0.2 * Math.sin(clock * 6))
+  }
+}
+
+/** Moves the parts of a group apart from its middle (amount 0 together, 1 apart by `spread` metres), for what a thing is made of. */
+function explode(group: THREE.Object3D, amount: number, spread = 1): void {
+  const middle = new THREE.Vector3()
+  for (const part of group.children) { part.userData.kitHome ??= part.position.clone(); middle.add(part.userData.kitHome as THREE.Vector3) }
+  middle.divideScalar(Math.max(1, group.children.length))
+  group.children.forEach((part, i) => {
+    const home = part.userData.kitHome as THREE.Vector3, way = home.clone().sub(middle)
+    // A part that sits at the middle has no direction of its own; it is lifted, each a little differently.
+    if (way.lengthSq() < 1e-6) way.set(Math.sin(i * 2.4) * 0.3, 1, Math.cos(i * 2.4) * 0.3)
+    part.position.copy(home).addScaledVector(way.normalize(), spread * clamp01(amount))
+  })
+}
+
+/**
+ * A flat cloud of dots for what is too small to see (heat, air, water, smell), facing +z with its middle at the
+ * origin. set(phase, energy, drift): phase is t times a speed, energy 0..1 is how hard the dots shake, and drift
+ * [x, y] carries them steadily that way, wrapping inside the box.
+ */
+function particles(options: { count?: number; width?: number; height?: number; color?: THREE.ColorRepresentation; size?: number; seed?: number } = {}): THREE.Group & { set(phase: number, energy?: number, drift?: [number, number]): void } {
+  const count = Math.min(160, options.count ?? 60), width = options.width ?? 1, height = options.height ?? 1, group = new THREE.Group()
+  const random = seeded(options.seed ?? 7), material = new THREE.MeshBasicMaterial({ color: options.color ?? '#ff7a1a' }), shape = new THREE.CircleGeometry(options.size ?? 0.045, 12)
+  const dots = Array.from({ length: count }, () => {
+    const dot = new THREE.Mesh(shape, material)
+    group.add(dot)
+    return { dot, x: random() - 0.5, y: random() - 0.5, a: random() * 6.28, f: 2 + random() * 3 }
+  })
+  const wrap = (v: number): number => v - Math.floor(v + 0.5)
+  const set = (phase: number, energy = 1, drift: [number, number] = [0, 0]): void => {
+    for (const p of dots) {
+      const shake = 0.05 * clamp01(energy)
+      p.dot.position.set((wrap(p.x + drift[0] * phase) + Math.sin(phase * p.f + p.a) * shake) * width, (wrap(p.y + drift[1] * phase) + Math.cos(phase * p.f * 1.3 + p.a) * shake) * height, 0)
+    }
+  }
+  set(0)
+  return Object.assign(group, { set })
+}
+
+const X_AXIS = new THREE.Vector3(1, 0, 0)
+/** An arrow from one point to another; set(progress) draws it out from its start, so it grows as the cause reaches the effect. */
+function arrow(from: [number, number, number], to: [number, number, number], options: { color?: THREE.ColorRepresentation; width?: number } = {}): THREE.Group & { set(progress: number): void } {
+  const a = new THREE.Vector3(...from), way = new THREE.Vector3(...to).sub(a), length = Math.max(0.05, way.length()), width = options.width ?? 0.07, group = new THREE.Group()
+  const material = new THREE.MeshBasicMaterial({ color: options.color ?? '#d2232a' }), tip = Math.min(length * 0.4, width * 3.2)
+  const shaft = new THREE.Mesh(new THREE.BoxGeometry(1, width, width * 0.5), material), head = new THREE.Mesh(new THREE.ConeGeometry(width * 1.6, tip, 16), material)
+  head.rotation.z = -Math.PI / 2
+  group.add(shaft, head)
+  group.position.copy(a)
+  group.quaternion.setFromUnitVectors(X_AXIS, way.normalize())
+  const set = (progress: number): void => {
+    const reach = length * clamp01(progress), body = Math.max(0.001, reach - tip)
+    group.visible = reach > tip * 0.6
+    shaft.scale.x = body
+    shaft.position.x = body / 2
+    head.position.x = body + tip / 2
+  }
+  set(1)
+  return Object.assign(group, { set })
+}
+
+/** A dimension line between two points with a short text, for a size or a distance compared with something known. */
+function measure(from: [number, number, number], to: [number, number, number], text: string, options: { color?: THREE.ColorRepresentation } = {}): THREE.Group {
+  const a = new THREE.Vector3(...from), way = new THREE.Vector3(...to).sub(a), length = Math.max(0.05, way.length()), group = new THREE.Group(), rule = new THREE.Group()
+  const material = new THREE.MeshBasicMaterial({ color: options.color ?? INK })
+  const bar = new THREE.Mesh(new THREE.BoxGeometry(length, 0.03, 0.03), material)
+  bar.position.x = length / 2
+  rule.add(bar)
+  for (const x of [0, length]) { const tick = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.24, 0.03), material); tick.position.x = x; rule.add(tick) }
+  const upright = Math.abs(way.clone().normalize().y) > 0.7
+  rule.quaternion.setFromUnitVectors(X_AXIS, way.clone().normalize())
+  const plate = label(text, { width: Math.max(0.7, Math.min(1.5, text.length * 0.16)), height: 0.3 })
+  plate.position.copy(way).multiplyScalar(0.5).add(new THREE.Vector3(upright ? 0.55 : 0, upright ? 0 : 0.3, 0.03))
+  group.add(rule, plate)
+  group.position.copy(a)
+  return group
+}
+
+/** Up to five stages down a rail, flat and facing +z; set(progress) brings them in one after another (0 none, 1 all). */
+function timeline(steps: string[], options: { height?: number; color?: THREE.ColorRepresentation } = {}): THREE.Group & { set(progress: number): void } {
+  const list = steps.slice(0, 5), height = options.height ?? 3.2, group = new THREE.Group(), gap = list.length > 1 ? height / (list.length - 1) : 0
+  const rail = new THREE.Mesh(new THREE.BoxGeometry(0.05, list.length > 1 ? height : 0.3, 0.02), new THREE.MeshBasicMaterial({ color: INK }))
+  rail.position.x = -0.95
+  group.add(rail)
+  const rows = list.map((text, i) => {
+    const row = new THREE.Group(), dot = new THREE.Mesh(new THREE.CircleGeometry(0.12, 24), new THREE.MeshBasicMaterial({ color: options.color ?? '#d2232a' }))
+    row.position.y = list.length > 1 ? height / 2 - i * gap : 0
+    dot.position.set(-0.95, 0, 0.03)
+    const plate = label(text, { width: 1.5, height: 0.36 })
+    plate.position.set(0.02, 0, 0.02)
+    row.add(dot, plate)
+    group.add(row)
+    return row
+  })
+  const set = (progress: number): void => rows.forEach((row, i) => {
+    const u = clamp01(clamp01(progress) * list.length - i)
+    row.visible = u > 0.02
+    row.scale.setScalar(0.6 + 0.4 * u)
+  })
+  set(1)
+  return Object.assign(group, { set })
+}
+
+/**
+ * A small label joined by a line to the thing it names. It follows the thing as it moves and always faces the lens,
+ * so text sits beside what it explains instead of on a panel of its own. Add it to the scene, not to the thing.
+ */
+function callout(target: THREE.Object3D, text: string, options: Parameters<typeof label>[1] & { offset?: [number, number, number] } = {}): THREE.Group & { set(text: string): void } {
+  const plate = label(text, { width: Math.max(0.7, Math.min(1.5, text.length * 0.16)), height: 0.32, ...options }), group = new THREE.Group()
+  const [ox, oy, oz] = options.offset ?? [0.7, 0.6, 0]
+  const line = new THREE.Mesh(new THREE.BoxGeometry(1, 0.025, 0.025), new THREE.MeshBasicMaterial({ color: INK }))
+  group.add(line, plate)
+  const at = new THREE.Vector3(), spot = new THREE.Vector3(), to = new THREE.Vector3()
+  kitHolds.push((camera) => {
+    if (!group.parent) return
+    target.getWorldPosition(at)
+    group.position.copy(group.parent.worldToLocal(spot.set(at.x + ox, at.y + oy, at.z + oz)))
+    if (camera) plate.quaternion.copy(camera.quaternion)
+    group.updateWorldMatrix(true, false)
+    group.worldToLocal(to.copy(at))
+    const length = to.length()
+    line.visible = length > 0.2
+    line.position.copy(to).multiplyScalar(0.5)
+    line.scale.x = Math.max(0.01, length - 0.12)
+    line.quaternion.setFromUnitVectors(X_AXIS, to.normalize())
+    group.updateMatrixWorld(true)
+  })
+  return Object.assign(group, { set: plate.set })
+}
+
+/**
+ * Draws two views in one picture, for two conditions compared (with and without, before and after): one above the
+ * other in a portrait frame, side by side in a landscape one, the first on top or on the left. Call it in place of
+ * renderer.render, after a kit.shot for each camera.
+ */
+function splitScreen(renderer: THREE.WebGLRenderer, first: [THREE.Scene, THREE.PerspectiveCamera], second: [THREE.Scene, THREE.PerspectiveCamera], options: { gap?: number; color?: THREE.ColorRepresentation } = {}): void {
+  const size = renderer.getSize(new THREE.Vector2()), tall = size.y >= size.x, gap = options.gap ?? Math.round(Math.min(size.x, size.y) * 0.008)
+  const wide = tall ? size.x : (size.x - gap) / 2, high = tall ? (size.y - gap) / 2 : size.y
+  const before = renderer.getClearColor(new THREE.Color()), alpha = renderer.getClearAlpha()
+  renderer.setScissorTest(false)
+  renderer.setViewport(0, 0, size.x, size.y)
+  renderer.setClearColor(options.color ?? INK, 1)
+  renderer.clear()
+  renderer.setClearColor(before, alpha)
+  renderer.setScissorTest(true)
+  ;[first, second].forEach(([scene, camera], i) => {
+    const x = tall ? 0 : i * (wide + gap), y = tall ? (1 - i) * (high + gap) : 0
+    renderer.setViewport(x, y, wide, high)
+    renderer.setScissor(x, y, wide, high)
+    camera.aspect = wide / high
+    camera.updateProjectionMatrix()
+    renderer.render(scene, camera)
+  })
+  renderer.setScissorTest(false)
+  renderer.setViewport(0, 0, size.x, size.y)
+}
+
+/** Moves the sun kit.sky returned across the sky for an hour of the day (6 sunrise, 12 noon, 18 sunset), for time passing. */
+function daylight(lights: { sun: THREE.DirectionalLight; fill: THREE.HemisphereLight }, hours: number): void {
+  const angle = ((hours - 6) / 12) * Math.PI, day = clamp01(Math.sin(angle))
+  lights.sun.userData.kitPower ??= lights.sun.intensity
+  lights.fill.userData.kitPower ??= lights.fill.intensity
+  lights.sun.position.set(Math.cos(angle) * 12, Math.max(0.8, Math.sin(angle) * 12), 6)
+  lights.sun.intensity = (lights.sun.userData.kitPower as number) * (0.1 + 0.9 * day)
+  lights.fill.intensity = (lights.fill.userData.kitPower as number) * (0.35 + 0.65 * day)
+}
+
 type ShotTarget = THREE.Object3D | THREE.Vector3 | [number, number, number]
 const sightline = new THREE.Ray(), bounds = new THREE.Box3(), reached = new THREE.Vector3(), UP = new THREE.Vector3(0, 1, 0)
 // Half the width of the cone in front of a face that the lens may stand in.
@@ -1261,7 +1490,7 @@ function shot(camera: THREE.PerspectiveCamera, t: number, start: number, end: nu
   const raw = clamp01((t - start) / Math.max(1e-6, end - start))
   // Held things are stood upright and every position brought up to date first: the lens is placed from where things
   // are in this frame, and a matrix left over from the frame drawn before made the same t give two pictures.
-  for (const steady of kitHolds) steady()
+  for (const steady of kitHolds) steady(camera)
   if (!Array.isArray(target) && !(target instanceof THREE.Vector3)) target.updateWorldMatrix(true, true)
   const a = pointOf(target), b = options.to ? pointOf(options.to) : a
   // Everyone on stage: the child of the scene each person belongs to, and the way their face points.
@@ -1307,7 +1536,10 @@ function shot(camera: THREE.PerspectiveCamera, t: number, start: number, end: nu
   }
   const flat = (o: THREE.Object3D): THREE.Vector3 => { const d = o.getWorldDirection(new THREE.Vector3()); d.y = 0; return d.lengthSq() > 1e-6 ? d.normalize() : d.set(0, 0, 1) }
   // The hero is the person filmed, or the one nearest to the point looked at.
-  const hero = cast.find((p) => p.top === own) ?? cast.slice().sort((p, q) => p.head.getWorldPosition(new THREE.Vector3()).distanceTo(a) - q.head.getWorldPosition(new THREE.Vector3()).distanceTo(a))[0]
+  // Someone far from what is filmed (the people on the set while the lens is at a diagram or a thing shown apart) has
+  // no say in where the lens stands: a pan across a thing once followed the face of a person eighty metres away.
+  const near = cast.slice().sort((p, q) => p.head.getWorldPosition(new THREE.Vector3()).distanceTo(a) - q.head.getWorldPosition(new THREE.Vector3()).distanceTo(a))[0]
+  const hero = cast.find((p) => p.top === own) ?? (near && near.head.getWorldPosition(new THREE.Vector3()).distanceTo(a) < 12 ? near : undefined)
   const close = type === 'action_close_up_follow' || type === 'medium_reaction_push'
   // The lens stands in front of what it films, measured from the way the thing faces and not from the world's +z:
   // in the first real scene every person happened to face away from +z and each shot showed the back of a white head.
@@ -1420,6 +1652,13 @@ function shot(camera: THREE.PerspectiveCamera, t: number, start: number, end: nu
       const reach = (options.distance ?? 7) * (1 - 0.22 * v)
       return { look: new THREE.Vector3(a.x, a.y + 1.6 * (1 - v), a.z), turn: offset + 0.06 * share, reach, height: a.y + 2.6 * (1 - v) + 0.15 }
     }
+    if (type === 'orbit_showcase') {
+      // A slow circle at three quarters, a little above: for a thing shown from several sides (taken apart, seen through).
+      // A kit thing has its base at its origin, so the lens looks at the middle of the thing, not at the ground under it.
+      const reach = options.distance ?? 4, middle = !Array.isArray(target) && !(target instanceof THREE.Vector3) ? new THREE.Box3().setFromObject(target) : null
+      const look = middle && !middle.isEmpty() ? middle.getCenter(new THREE.Vector3()) : a
+      return { look, turn: offset - 0.35 + 0.7 * share, reach, height: look.y + reach * 0.3 }
+    }
     // crane_pull_back, and the fallback for a name the kit does not know: rise and widen.
     const reach = (options.distance ?? 5) * (1 + 1.1 * v)
     return { look: a, turn: offset * (1 - 0.6 * v), reach, height: a.y + 0.8 + reach * 0.42 * v }
@@ -1468,6 +1707,7 @@ const clamp01 = (v: number): number => Math.max(0, Math.min(1, v))
 export const kit = {
   person, sky, ground, bed, plant, plantRow, pot, fence, house, tree, palm, board, hoe, cloud, outline, seeded,
   table, stool, bowl, glass, cart, motorbike, brick, bucket, shot, road, shop, streetLamp, room, indoorLight, soilSection, potSection, roots, flow, label, explainer, brickSection, heat, dial,
+  cutaway, xray, silhouette, highlight, explode, particles, arrow, measure, timeline, callout, splitScreen, daylight,
   /** 0 before `from`, 1 after `to`, smooth in between: the usual way to turn t into a move. */
   ease: (t: number, from: number, to: number): number => { const u = clamp01((t - from) / Math.max(1e-6, to - from)); return u * u * (3 - 2 * u) },
   mix: (a: number, b: number, u: number): number => a + (b - a) * u

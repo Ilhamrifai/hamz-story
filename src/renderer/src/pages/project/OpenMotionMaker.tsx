@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { Box, Film, Pause, Play, Sparkles, Square, Trash2, Upload } from 'lucide-react'
-import { OPEN_MOTION_MAX_MODELS, readOpenMotionSource, type OpenMotionDraft, type OpenMotionModel, type OpenMotionModelData, type OpenMotionSource } from '@shared/openMotion'
+import { OPEN_MOTION_MAX_MODELS, openMotionModeOf, readOpenMotionSource, type OpenMotionDraft, type OpenMotionMode, type OpenMotionModel, type OpenMotionModelData, type OpenMotionSource } from '@shared/openMotion'
 import type { AspectRatio, Clip } from '@shared/types'
-import { Button, Chip, Field, Modal, Progress, inputCls } from '../../components/ui'
+import { Button, Chip, Field, Modal, Progress, Segmented, inputCls } from '../../components/ui'
 import { errorText } from '../../lib/format'
 import { useElapsed, useVisualsProgress } from '../../lib/progress'
 import { isRunning, jobFor, useProject } from '../../store/project'
@@ -37,8 +37,10 @@ function OpenMotionPreview({ draft, aspect, models, onReady }: { draft: OpenMoti
     frame.current.contentWindow.postMessage({ type: 'openmotion', channel: channel.current, request: next, action, source: draft, width, height, duration: draft.duration, time: at, ...(action === 'load' ? { models } : {}) }, '*')
     currentTime.current = at
     timer.current = setTimeout(() => {
-      pending.current = false; setPlaying(false); setReady(false); onReady(false)
-      setError('Pratinjau terlalu lama menggambar. Periksa kode atau susun ulang adegannya.')
+      // The scene stays loaded and the slider stays usable: one slow moment used to lock the whole preview until the
+      // panel was reopened.
+      pending.current = false; setPlaying(false)
+      setError('Pratinjau lambat menggambar di bagian ini. Geser lagi ke waktu lain; kalau terus begini, susun ulang adegannya.')
     }, 12000)
   }
   useEffect(() => {
@@ -57,7 +59,7 @@ function OpenMotionPreview({ draft, aspect, models, onReady }: { draft: OpenMoti
       pending.current = false
       if (event.data.error) { setError(String(event.data.error)); setPlaying(false); setReady(false); onReady(false) }
       else {
-        setReady(true); onReady(true); setTime(currentTime.current)
+        setReady(true); onReady(true); setTime(currentTime.current); setError(null)
         if (queuedSeek.current !== null) { const at = queuedSeek.current; queuedSeek.current = null; send('seek', at) }
       }
     }
@@ -91,7 +93,8 @@ function OpenMotionPreview({ draft, aspect, models, onReady }: { draft: OpenMoti
 }
 
 function OpenMotionMaker({ clip, onClose }: { clip: Clip; onClose: () => void }) {
-  const { project, jobs } = useProject()
+  const { project, jobs, updateEditor } = useProject()
+  const mode = openMotionModeOf(project?.editor.openMotion?.creative)
   const [draft, setDraft] = useState<OpenMotionDraft | null>(null), [direction, setDirection] = useState('')
   const [busy, setBusy] = useState(false), [error, setError] = useState<string | null>(null), [ready, setReady] = useState(false)
   const [editing, setEditing] = useState(false), [source, setSource] = useState<OpenMotionSource | null>(null)
@@ -151,6 +154,19 @@ function OpenMotionMaker({ clip, onClose }: { clip: Clip; onClose: () => void })
     <div className="scroll-thin flex min-h-0 flex-col gap-3 overflow-y-auto pr-1">
       <p className="rounded-lg bg-sand p-3 text-sm leading-relaxed">{clip.narration || 'Tulis narasi di langkah Naskah dulu.'}</p>
       <Field label="Arahan rekonstruksi (opsional)"><textarea aria-label="Arahan OpenMotion" value={direction} maxLength={2000} rows={2} disabled={blocked} onChange={(e) => setDirection(e.target.value)} className={`${inputCls} py-2`} placeholder="Contoh: pertahankan kamera mengorbit dan gaya diorama; ganti isi adegan sesuai narasi saya." /></Field>
+      <div className="flex flex-col gap-1.5">
+        <span className="text-xs font-medium text-ink-2">Kebebasan visual</span>
+        <Segmented<OpenMotionMode> size="sm" className="self-start" value={mode} onChange={(next) => { if (!blocked) updateEditor({ openMotion: { ...project?.editor.openMotion, creative: next } }) }} options={[
+          { id: 'faithful', label: 'Setia referensi', title: 'Urutan shot dan tata letak mengikuti video referensi.' },
+          { id: 'balanced', label: 'Seimbang', title: 'Gaya dan informasi dipertahankan, cara menjelaskannya dipilih dari narasimu.' },
+          { id: 'creative', label: 'Kreatif', title: 'Hanya gaya gambar dan fakta yang dipertahankan.' }
+        ]} />
+        <p className="text-xs leading-relaxed text-muted">{mode === 'faithful'
+          ? 'Urutan shot, tata letak, dan jenis diagram mengikuti video referensi; hanya isinya yang diganti.'
+          : mode === 'balanced'
+            ? 'Gaya, warna, dan tokoh dipertahankan, tapi tiap bagian dijelaskan dengan cara yang paling cocok untuk narasimu. Berlaku saat adegan disusun.'
+            : 'Hanya gaya gambar dan fakta yang dipertahankan; cara menjelaskan, penataan, dan kamera bebas. Berlaku saat adegan disusun.'}</p>
+      </div>
       <div aria-label="Model 3D OpenMotion" className="flex flex-col gap-2 rounded-lg border border-line p-3 text-xs">
         <div className="flex flex-wrap items-center gap-2">
           <span className="font-semibold">Model 3D kamu</span>

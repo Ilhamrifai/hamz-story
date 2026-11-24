@@ -30,6 +30,8 @@ export interface OpenMotionDraft extends OpenMotionSource {
    * frame. Absent on a draft made before this existed; such a render is looked at for sounds instead.
    */
   sounds?: MotionSoundCue[]
+  /** The explanation methods this scene uses, so the next clip can avoid repeating one for no reason. */
+  methods?: string[]
   revision: string
   sourceRevision: string
   direction?: string
@@ -40,18 +42,54 @@ export interface OpenMotionDraft extends OpenMotionSource {
 }
 
 /** The camera moves a beat can ask for; kit.shot implements each. */
-export const OPEN_MOTION_SHOTS = ['action_close_up_follow', 'lateral_pan_reveal', 'medium_reaction_push', 'cutaway_vertical_dive', 'crane_pull_back', 'explainer_insert'] as const
+export const OPEN_MOTION_SHOTS = ['action_close_up_follow', 'lateral_pan_reveal', 'medium_reaction_push', 'cutaway_vertical_dive', 'crane_pull_back', 'explainer_insert', 'orbit_showcase'] as const
 
 /** One stretch of narration with what the person does, what the line is about and how the camera moves. */
-export interface OpenMotionBeat { start: number; end: number; line: string; actor_action: string; focus_target: string; camera_motion: string; framing?: string }
+export interface OpenMotionBeat { start: number; end: number; line: string; actor_action: string; focus_target: string; camera_motion: string; framing?: string; visual_method?: string; reason?: string }
+
+/**
+ * The ways a beat can explain its line. Each names what the code has to build (METHOD_PIECES), so choosing one is a
+ * commitment to a picture and not a tag: the first finished films explained everything with the same text panels.
+ */
+export const OPEN_MOTION_METHODS = ['character_demonstration', 'cutaway', 'split_comparison', 'particle_simulation', 'time_lapse', 'exploded_view', 'xray', 'diorama', 'cause_effect', 'historical_evolution', 'scale_comparison', 'mystery_reveal'] as const
+export type OpenMotionMethod = (typeof OPEN_MOTION_METHODS)[number]
+
+/** What the source must use for a method to be real. Acting and the wide view of the place need no special piece. */
+const METHOD_PIECES: Partial<Record<OpenMotionMethod, { test: RegExp; use: string }>> = {
+  cutaway: { test: /kit\.(cutaway|soilSection|potSection|brickSection)\(/, use: 'kit.cutaway(thing, renderer), kit.soilSection, kit.potSection or kit.brickSection' },
+  split_comparison: { test: /kit\.splitScreen\(/, use: 'kit.splitScreen(renderer, [sceneA, cameraA], [sceneB, cameraB])' },
+  particle_simulation: { test: /kit\.(particles|flow|heat)\(/, use: 'kit.particles, kit.flow or kit.heat' },
+  time_lapse: { test: /kit\.(dial|daylight|timeline)\(/, use: 'kit.dial, kit.daylight or kit.timeline' },
+  exploded_view: { test: /kit\.explode\(/, use: 'kit.explode(group, amount)' },
+  xray: { test: /kit\.xray\(/, use: 'kit.xray(thing, amount)' },
+  cause_effect: { test: /kit\.(arrow|flow|heat|highlight)\(/, use: 'kit.arrow(from, to) with set(progress), kit.flow, kit.heat or kit.highlight' },
+  historical_evolution: { test: /kit\.timeline\(/, use: 'kit.timeline([stage names])' },
+  scale_comparison: { test: /kit\.measure\(/, use: 'kit.measure(from, to, text)' },
+  mystery_reveal: { test: /kit\.silhouette\(/, use: 'kit.silhouette(thing, amount)' }
+}
+
+/** The explanation methods a plan uses, in order of first use: what the next clip is told and what a draft remembers. */
+export function openMotionMethodsOf(beats: OpenMotionBeat[]): string[] {
+  return [...new Set(beats.map((b) => b.visual_method).filter((m): m is string => !!m && m !== 'character_demonstration'))]
+}
+
+/** How far a scene may depart from its reference. */
+export const OPEN_MOTION_MODES = ['faithful', 'balanced', 'creative'] as const
+export type OpenMotionMode = (typeof OPEN_MOTION_MODES)[number]
+export const openMotionModeOf = (value: unknown): OpenMotionMode => (OPEN_MOTION_MODES as readonly unknown[]).includes(value) ? (value as OpenMotionMode) : 'balanced'
+export const OPEN_MOTION_MODE_RULES: Record<OpenMotionMode, string> = {
+  faithful: "Creative mode: faithful. Keep the reference's order of shots, its layouts and its kinds of diagram as closely as the narration allows, and change only what they show.",
+  balanced: "Creative mode: balanced. Keep the information, the art style, the palette and the characters of the reference, but give each beat the visual_method that explains THIS narration best, even where the reference used another layout at that point. Do not copy the reference's layout shot for shot.",
+  creative: "Creative mode: creative. Keep only the art style and the facts. Choose visual methods, staging and camera freely for each beat, as long as every picture stays true to the narration."
+}
 
 /** What a beat's picture has to show: a face, the held thing large, a person together with the thing, or the thing alone. */
 export const OPEN_MOTION_FRAMINGS = ['face', 'object', 'both', 'detail'] as const
 
 export const OPEN_MOTION_BEAT_SCHEMA = {
   type: 'array', items: { type: 'object', additionalProperties: false,
-    properties: { start: { type: 'number' }, end: { type: 'number' }, line: { type: 'string' }, actor_action: { type: 'string' }, focus_target: { type: 'string' }, camera_motion: { type: 'string', enum: [...OPEN_MOTION_SHOTS] }, framing: { type: 'string', enum: [...OPEN_MOTION_FRAMINGS] } },
-    required: ['start', 'end', 'line', 'actor_action', 'focus_target', 'camera_motion', 'framing'] }
+    properties: { start: { type: 'number' }, end: { type: 'number' }, line: { type: 'string' }, actor_action: { type: 'string' }, focus_target: { type: 'string' }, camera_motion: { type: 'string', enum: [...OPEN_MOTION_SHOTS] }, framing: { type: 'string', enum: [...OPEN_MOTION_FRAMINGS] }, visual_method: { type: 'string', enum: [...OPEN_MOTION_METHODS] }, reason: { type: 'string' } },
+    required: ['start', 'end', 'line', 'actor_action', 'focus_target', 'camera_motion', 'framing', 'visual_method', 'reason'] }
 }
 
 /** What is wrong with a plan of beats, in English for the planner; empty when every part of the scene has an action and a camera move. */
@@ -72,7 +110,7 @@ export function openMotionCutTimes(cues: { start: number; end: number; text: str
   return kept
 }
 
-export function openMotionBeatsProblem(value: unknown, duration: number, code: string, cuts: number[] = []): { problem: string; beats: OpenMotionBeat[] } {
+export function openMotionBeatsProblem(value: unknown, duration: number, code: string, cuts: number[] = [], recent: string[][] = []): { problem: string; beats: OpenMotionBeat[] } {
   const beats = (Array.isArray(value) ? value : []).filter((b): b is OpenMotionBeat => !!b && typeof b === 'object' && Number.isFinite(b.start) && Number.isFinite(b.end)
     && typeof b.actor_action === 'string' && typeof b.focus_target === 'string' && typeof b.camera_motion === 'string').sort((a, b) => a.start - b.start)
   const say = (problem: string): { problem: string; beats: OpenMotionBeat[] } => ({ problem, beats })
@@ -91,7 +129,35 @@ export function openMotionBeatsProblem(value: unknown, duration: number, code: s
   }
   if (duration - cursor > 0.6) return say(`no beat covers ${cursor.toFixed(1)} s to the end (${duration.toFixed(1)} s)`)
   if (!/kit\.shot\(/.test(code)) return say('the code never calls kit.shot: drive the camera of every beat with kit.shot(camera, t, start, end, type, target, options)')
+  // A method is a promise about the picture: the piece that makes it has to be in the source.
+  for (const method of openMotionMethodsOf(beats)) {
+    const piece = METHOD_PIECES[method as OpenMotionMethod]
+    if (piece && !piece.test.test(code)) return say(`a beat has visual_method ${method} but the code never builds it: use ${piece.use}, or choose the method the code really shows`)
+  }
+  // Three beats in a row that explain, frame and move alike are one picture held too long.
+  for (let i = 2; i < beats.length; i++) {
+    const same = (key: 'visual_method' | 'camera_motion' | 'framing'): boolean => !!beats[i][key] && beats[i][key] === beats[i - 1][key] && beats[i][key] === beats[i - 2][key]
+    if (same('visual_method') && same('camera_motion') && same('framing')) return say(`the beats at ${beats[i - 2].start.toFixed(1)}, ${beats[i - 1].start.toFixed(1)} and ${beats[i].start.toFixed(1)} s use the same visual_method, camera_motion and framing: give the middle one another view of the same information`)
+  }
+  // The same single explanation in three clips running is a template, not a choice.
+  const used = openMotionMethodsOf(beats)
+  if (used.length === 1 && recent.length >= 2 && recent.slice(-2).every((list) => list.length === 1 && list[0] === used[0]))
+    return say(`the two clips before this one explained with ${used[0]} alone and so does this plan: show this narration with another method that is equally clear (${OPEN_MOTION_METHODS.filter((m) => m !== used[0] && m !== 'character_demonstration').join(', ')}) or by a person acting it out`)
   return say('')
+}
+
+/**
+ * Which numbers on labels the narration never gave, in English for the planner; empty when there are none. A scene
+ * about heat once showed "36 C" and "BERTAHAN 1 JAM" for a narration with no figure in it. A narration that spells
+ * numbers out in words cannot be checked this way and is let through, as is a label that counts.
+ */
+export function openMotionNumbersProblem(pieces: OpenMotionTextPiece[], narration: string): string {
+  if (/\b(se|satu|dua|tiga|empat|lima|enam|tujuh|delapan|sembilan)(puluh|belas|ratus|ribu)?\b|\b(sepuluh|sebelas|seratus|seribu|setengah|sejuta|juta|miliar|persen)\b/i.test(narration)) return ''
+  const given = new Set(narration.match(/\d+(?:[.,]\d+)?/g) ?? [])
+  const texts = new Map<number, number>()
+  for (const piece of pieces) texts.set(piece.label, (texts.get(piece.label) ?? 0) + 1)
+  const invented = pieces.filter((piece) => (texts.get(piece.label) ?? 0) <= 2 && (piece.text.match(/\d+(?:[.,]\d+)?/g) ?? []).some((n) => !given.has(n)))
+  return invented.length ? `a label shows a number the narration never gives (${invented.slice(0, 3).map((p) => `"${p.text.replace(/\s+/g, ' ').slice(0, 30)}"`).join(', ')}): never invent a measurement, a duration, a price or a result. Take the figure out and show the change by the size, level, speed or colour of the thing, or use the words of the narration` : ''
 }
 
 /** One text a kit.label showed: how long it was in the picture and its longest readable stretch, in seconds. */
@@ -121,6 +187,8 @@ export interface OpenMotionSample {
   lens: number[]
   /** x, y: the object's middle in the frame (-1 to 1); w, h: the share of the frame's width and height it fills. */
   focus: { asked: string; used: string; close: boolean; x: number; y: number; w: number; h: number } | null
+  /** How many labels can be read at this moment. */
+  crowd?: number
 }
 
 /**
@@ -132,6 +200,8 @@ export function openMotionFramingProblem(samples: OpenMotionSample[], cuts: numb
   const settled = (t: number): boolean => !cuts.some((c) => t >= c - 0.01 && t < c + 0.35)
   const calm = samples.filter((s) => settled(s.t))
   const times = (list: OpenMotionSample[]): string => [...new Set(list.map((s) => s.t.toFixed(1)))].slice(0, 6).join(', ')
+  const busy = calm.filter((s) => (s.crowd ?? 0) > 4)
+  if (busy.length * step >= 1) return { problem: `more than four labels are in the picture at once at t = ${times(busy)} s: keep at most four, each one to three words, and bring the others in on later beats or drop them`, message: 'Terlalu banyak label dalam satu gambar.' }
   const fell = calm.filter((s) => s.focus && s.focus.asked !== s.focus.used)
   if (fell.length * step >= 1) return { problem: `the object or detail shot at t = ${times(fell)} s could not keep the holder's head out of the picture and fell back to a medium shot. In those beats call person.present("L"|"R") after pose so the arm holding the thing is stretched out toward the lens, or plan the beat as framing both`, message: 'Shot detail benda masih memuat kepala tokoh.' }
   const lost = calm.filter((s) => s.focus?.close && (Math.abs(s.focus.x) > 1 || Math.abs(s.focus.y) > 1))
@@ -198,6 +268,8 @@ export const OPEN_MOTION_RULES = [
   // Asked for by the user after a clip whose camera stood still while the narration moved on.
   'Explainer inserts. When a line explains HOW something works or gives an analogy or a quantity over time (soalnya, karena, ternyata, menyimpan, melepaskan, pori-pori, menyerap, selama berjam-jam, tinggal setengah, minggu pertama, ibarat, kayak), do not film people standing near the thing: cut to an explainer insert, a flat diagram like a printed page. Build it once on kit.explainer({width, height, color, pattern:"checker"|"plain"|"soil"}) (an unlit upright wall facing +z, middle at its origin) placed far from the story set (for example at x = 60, y = 20, high above the ground so no part of the set shows behind it) and add the pieces to it as children at z 0.1 or more: kit.brickSection({width, height}) with setHeat(0..1) for a cut-open brick whose pores glow; kit.potSection with setWater; kit.heat(width, height, color) with set(phase, amount) for rising heat, steam or smell (phase t * 0.5, amount small for slow release); kit.dial(size) with set(hours) for hours passing; kit.label(text, {width, height, color, ink, title, accent}) with set(text) for names, counts and calendar pages (title is the coloured band: title "KEMARAU", text "MINGGU\\n1"); plus your own flat boxes for a pan bottom, a shelf or a wall. Animate the quantity through the whole beat from t (heat rising then falling, water sinking, the dial turning, a label counting 1, 2, 3 jam) and show the cause and the effect in the same frame (the hot brick below, the pan bottom above, the heat between them). Its beat uses camera_motion explainer_insert with the backdrop as target and distance 6 to 9: the lens stands square on and eases in. A clip whose narration explains a mechanism has at least one explainer insert, two to five seconds long; in the frame keep the pieces inside a region a third of distance wide and 0.6 of distance tall round the point the lens looks at (2.3 m by 4.2 m at distance 7), since the lens eases in and a portrait frame is narrow.',
   'Staging. Words and numbers belong to things in the scene: put prices, names, counts and dates on kit.label or kit.board plates fixed to the cart, the pot, the shop or the diagram, facing the lens at eye level, never on floating HTML popups (HTML is only for nothing, since captions are added later by the editor). When a thing behind people animates (a board flips, a brick glows), move the people to the left and right edges or out of frame for that beat so the middle is clear. A label is read, so keep it whole in the frame, facing the lens and large, for about one second plus a second per 15 letters; the app measures this and sends the scene back when a text leaves too soon (a label that counts through values is exempt, and a sign that is only set dressing takes passing: true). crane_pull_back is the widest view: use it at most once in a clip and only as the last beat. Choose the sky from the tone of the line: "day" for the set-up and good news, "golden" when the story turns to a sobering fact or the bitter side, "night" only when the narration says night.',
+  "Visual explanation. Every beat has visual_method, the way its picture explains the line, and reason, one short sentence saying why that picture shows this information best. Before choosing, find in the line: the one fact to get across, the main object, any cause and effect, the feeling, whether a number or a name is needed, and whether an action, an object, a diagram or a simulation shows it most clearly. Choose by what the line says, never at random and never only to look different: character_demonstration (a person does the thing; the default for actions, speech and feelings; camera action_close_up_follow or medium_reaction_push). cutaway (what is inside or underneath: kit.cutaway(thing, renderer) slices any solid open and returns {set(amount)}, or kit.soilSection, kit.potSection, kit.brickSection; camera explainer_insert or cutaway_vertical_dive, slow). split_comparison (two conditions at once, with and without, before and after: build both, each in its own scene with its own camera, call kit.shot for each camera and then kit.splitScreen(renderer, [sceneA, cameraA], [sceneB, cameraB]) in place of renderer.render for that beat). particle_simulation (something too small to see, heat, air, water, smell, shown as moving dots: kit.particles({count, width, height, color}) with set(phase, energy, [driftX, driftY]), kit.flow, kit.heat; camera explainer_insert or a detail framing, pushing in slowly). time_lapse (a change over hours or days: kit.dial, a counting kit.label, kit.daylight(lights, hours) with the lights kit.sky returned; one steady view while the thing changes). exploded_view (what something is made of: build it as a group of parts and call kit.explode(group, amount, spread); camera orbit_showcase, a slow three-quarter circle round the thing). xray (a hidden part inside something that stays whole: kit.xray(thing, amount) makes the shell see-through; camera orbit_showcase or explainer_insert). diorama (the whole place, or how many: the built world seen small from above; camera crane_pull_back or lateral_pan_reveal). cause_effect (one thing makes another happen: kit.arrow(from, to, {color}) with set(progress) drawn from the cause to the effect as it happens, kit.highlight(thing, amount) on the part that matters; cause and effect in one frame). historical_evolution (stages named in the narration, then and now: kit.timeline([stage names]) with set(progress), or the same object rebuilt in each form; camera lateral_pan_reveal). scale_comparison (how big, how far, how many, beside something known: the two things side by side with kit.measure(from, to, text) and a person for scale; camera crane_pull_back, pulling out). mystery_reveal (a question, then its answer: kit.silhouette(thing, amount) keeps the thing a dark shape until the line answers, then eases to 0; camera action_close_up_follow or medium_reaction_push closing in on it). The code of a clip must build what its methods name: the app checks that the kit piece of every chosen method is used and sends the scene back otherwise. A clip uses one or two explanation methods, each where its line calls for it. recentMethods lists what the clips before this one used: where two methods show a line equally clearly, take the one not used there, and never make three clips in a row with the same single method. Never change who the people are, where or when the story happens, or any fact, in order to look different.",
+  "Motion graphics. Do not put a big text panel in every beat. Prefer: kit.callout(target, text, {offset:[x,y,z]}), a small label joined by a line to a thing, which follows it and always faces the lens (add it to the scene); a number on a kit.label that changes together with the thing it counts; kit.arrow along a flow or a movement; a diagram whose pieces appear one after another with kit.ease; kit.highlight on the part being talked about; kit.measure for a size or a distance; kit.timeline for stages. Use text only where it helps understanding: at most four labels in view at once, each one to three words. Numbers and measurements come only from the narration: never invent a temperature, a duration, a price, a percentage, a year or a test result. When the narration gives no number, show the change itself (more, less, faster, slower) by the size, level, speed or colour of the thing, with no figure. Every label and every main object stands clear of the frame edge in portrait, and things stand out from what is behind them: a pale object needs a darker or more saturated backdrop.",
   'Action-driven camera. Before writing code, plan the scene as beats and return them in beats: one beat per sentence or clause of narration (1.2 to 4.5 seconds, each starting at 0 or at one of the supplied cutTimes, the moments the narrator starts a new phrase, so the picture cuts with the voice; following one another from 0 to the end with no gap), each with line (the words it covers), actor_action (the specific physical thing a person or object does during it, such as hoeing, pouring water, pointing and mocking, walking with a brick, wiping sweat; never just standing), focus_target (the thing or body part the line is about: the hoe blade, the glowing brick, the rival\'s face, the price board, the well under the ground) and camera_motion. Choose camera_motion from what the line says: action_close_up_follow for a verb done to a thing or a detail of a thing (mengubur, membakar, menuang, memotong, mengangkat), closing in on the tip of the tool or the thing in the hand; lateral_pan_reveal for a comparison or a change of place (sementara, di sisi lain, tetangganya, seisi desa), sliding from person A past what divides them to person B; medium_reaction_push for speech, mockery or a feeling (ketawa, teriak, heran, diam saja), pushing slowly toward the face while the body keeps gesturing; cutaway_vertical_dive for a decline, a crisis or a hidden cause (di bawah tanah, sumur dangkal, soalnya, ternyata di dalam), sinking through the ground into a cut-open view built with kit.soilSection; crane_pull_back for scale or the ending (cuma satu ladang, seluruh kampung, akhirnya), rising and pulling away. The code implements exactly these beats: in render(t) find the beat that t falls in, pose its people for that actor_action, and call kit.shot(camera, t, beat.start, beat.end, beat.camera_motion, target, {to, side, distance}) with target the object, hand or head named by focus_target (an Object3D is followed as it moves). side is the angle from the front of the thing filmed (0 is straight in front of the person, 0.5 a three-quarter view, and for a person kit.shot keeps the lens inside the 45 degree cone in front of the face, never in profile or behind; pass fromBehind: true only when the narration itself says the person has their back to the viewer). When a cart, table or fence stands in front of the person, kit.shot rises to a high angle and looks down over it, so do not place the lens yourself at eye level there. lateral_pan_reveal and crane_pull_back end on the side the faces point to, the main person counting most: aim them at the middle of the people, never at empty ground; vary it a little between consecutive beats so cuts read as new angles, and turn people toward each other or toward the middle of the scene so their faces show. Leave at least 1.5 m of open ground between a person and any fence, wall, cart, lamp or other person on the side they face: a close shot films from that side, and a hand held over a fence is filmed through its rails. distance is in metres: 3 to 4 for a face, so the head and chest fill the frame (kit.shot does not go farther; leave distance out to get it). For a hand or a thing held, pass the hand or the held object itself as target to action_close_up_follow and leave distance out: kit.shot then stands just far enough back to show the thing together with the whole head of the person holding it, from a little above, so a bowl shows what is in it; never aim a close shot at a point in the air beside a person, which cuts their body in half. Pass what person.hold returned (or the hand) as that target. Each beat also has framing, what its picture must show: face (the face of a person: speech, a feeling), both (a person together with the thing they hold or show: a medium shot), object (the held thing large, the face of its holder out of the picture) or detail (an insert: the thing alone fills the frame). The camera serves the story: do not squeeze a face and a small thing into one close shot, a portrait frame is too narrow for that. When the narration stays on a held thing over two or more phrases, cut on the cutTimes from both (the person shows it) to object or detail (the thing itself) and back to both or face when the line returns to the person; a single phrase about the thing gets one beat. Pass it as frame with the held thing as target: kit.shot(camera, t, beat.start, beat.end, "action_close_up_follow", thing, {frame: beat.framing}). In a beat framed object or detail call person.present("L"|"R") after pose: it stretches the holding arm out toward the lens so the thing is clear of the head; when the head cannot be kept out, kit.shot falls back to both and the app sends the scene back. Beats without a held thing use face for medium_reaction_push and both otherwise. At least one beat in three is a medium_reaction_push or action_close_up_follow, and two beats in a row never use the same camera_motion on the same target. The camera never rests: the app samples the lens every second and sends the scene back when it has not moved.',
   'Implement the entire supplied duration with distinct motivated beats, readable reaction holds and transitions. Keep subjects in frame at both ends of each camera move: the app measures every kit person\'s head against the frame and sends the scene back when one is cut by its edge, so a person is either wholly in the picture or wholly out. In a vertical frame keep two people within about 2.5 m of each other and look at them from 6 to 9 m away with a 35 to 40 degree lens. A close shot of a small thing (a bowl, a glass, a pot) shows it where it belongs: standing on a kit.table, on the counter of the cart or held in a hand, with the place blurred into view behind it, never lying alone on bare ground. Fill the world: a scene has ground, kit.sky and at least three kinds of things around the people (beds and plants, a fence, a house, trees), never people on an empty plain and respect the supplied aspect ratio. Reserve the lower quarter for app captions. Do not burn narration captions into the scene. Text, when essential to the story, is in the narration language and large enough for a phone. The host handles narration, sound mixing and MP4 encoding separately.'
 ].join('\n')
